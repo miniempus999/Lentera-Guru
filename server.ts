@@ -1,0 +1,2974 @@
+import "dotenv/config";
+import express from "express";
+import path from "path";
+import fs from "fs";
+import crypto from "crypto";
+import { fileURLToPath } from "url";
+import { GoogleGenAI } from "@google/genai";
+import {
+  CustomModelRecord,
+  suggestModelMeta,
+} from "./src/utils/customModels";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+type EngineMode =
+  | "auto"
+  | "gemini_fast"
+  | "gemini_hydrogen"
+  | "gemini_lite"
+  | "gemini_25"
+  | "groq_priority";
+
+type UserRole = "superadmin" | "guru";
+
+interface LocalUserStored {
+  username: string;
+  nama: string;
+  role: UserRole;
+  active: boolean;
+  passwordSalt: string;
+  passwordHash: string;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+}
+
+interface LocalSession {
+  token: string;
+  username: string;
+  expiresAt: number;
+}
+
+interface VerifiedUser {
+  uid: string;
+  email: string;
+  username?: string;
+  name: string;
+  role: UserRole;
+  provider: "google" | "local";
+  idToken?: string;
+}
+
+const PORT = Number(process.env.PORT) || 3000;
+const MAX_PROMPT_LENGTH = 8000;
+const MAX_SYSTEM_LENGTH = 6000;
+const SUPER_ADMIN_EMAILS = new Set(["miniempus00@gmail.com", "miniempus@gmail.com"]);
+
+const USERNAME_PATTERN = /^[a-z0-9._-]{3,40}$/;
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const MAX_LOGIN_FAILS = 10;
+
+interface StudentStored {
+  username: string;
+  nama: string;
+  nisn: string;
+  kelas: number;
+  rombel: string;
+  jk?: "L" | "P" | "";
+  active: boolean;
+  passwordSalt: string;
+  passwordHash: string;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+}
+
+const DATA_DIR = path.resolve(__dirname, ".data");
+const LOCAL_USERS_FILE = path.join(DATA_DIR, "local_users.json");
+const STUDENTS_FILE = path.join(DATA_DIR, "students.json");
+const SOAL_RESULTS_FILE = path.join(DATA_DIR, "soal_results.json");
+const CBT_SETTINGS_FILE = path.join(DATA_DIR, "cbt_settings.json");
+const CBT_PACKETS_FILE = path.join(DATA_DIR, "cbt_packets.json");
+const CBT_LIVE_FILE = path.join(DATA_DIR, "cbt_live.json");
+const CUSTOM_MODELS_FILE = path.join(DATA_DIR, "custom_models.json");
+const MODELS_DIR = path.resolve(__dirname, "public", "models");
+const MAX_GLB_BYTES = 35 * 1024 * 1024;
+const ALLOWED_MODEL_MAPELS = new Set([
+  "IPAS",
+  "Matematika",
+  "Pendidikan Pancasila",
+  "Bahasa Indonesia",
+  "PJOK",
+  "PAI",
+  "Bahasa Inggris",
+  "Seni Budaya",
+]);
+
+interface CbtSettingsStored {
+  ownerKey: string;
+  examTitle: string;
+  supervisorPin: string;
+  token: string;
+  tokenExpiresAt: number;
+  autoRotateMinutes: number;
+  showScoreAfterSubmit: boolean;
+  showReviewAfterSubmit: boolean;
+  shuffleQuestions: boolean;
+  shuffleOptions: boolean;
+  antiCheatEnabled: boolean;
+  updatedAt: string;
+}
+
+interface StoredSoalMediaItem {
+  id: string;
+  kind: "image" | "video" | "link";
+  url: string;
+  label: string;
+  youtubeId?: string;
+}
+
+interface StoredSoalQuestion {
+  no: number;
+  type: "pg" | "pg_kompleks" | "benar_salah" | "isian" | "uraian";
+  level: "C1" | "C2" | "C3" | "C4" | "C5" | "C6";
+  indicator: string;
+  stimulus?: string;
+  question: string;
+  media?: StoredSoalMediaItem[];
+  options?: string[];
+  answer: number | number[] | string;
+  explanation: string;
+  points: number;
+}
+
+interface CbtExamPacketStored {
+  id: number;
+  title: string;
+  durationMinutes: number;
+  packageIds: number[];
+  packageLabels: string[];
+  isActive: boolean;
+  createdAt: string;
+  createdBy: string;
+  schoolName?: string;
+  mapel?: string;
+  kelas?: number;
+  fase?: "A" | "B" | "C";
+  examType?: "harian" | "sts" | "sas" | "tka";
+  questions?: StoredSoalQuestion[];
+  questionCount?: number;
+  syncedAt?: string;
+}
+
+interface CbtLiveSessionStored {
+  id: string;
+  studentUsername: string;
+  studentName: string;
+  studentNisn: string;
+  kelas: number;
+  rombel: string;
+  packetTitle: string;
+  answeredCount: number;
+  totalQuestions: number;
+  tabSwitchCount: number;
+  status: "mengerjakan" | "terkunci" | "selesai";
+  lastSeenAt: string;
+  createdBy: string;
+}
+
+interface SoalAttemptStored {
+  id: number;
+  packageId: number;
+  packageTitle: string;
+  examType: "harian" | "sts" | "sas" | "tka";
+  mapel: string;
+  kelas: number;
+  rombel: string;
+  studentUsername: string;
+  studentName: string;
+  studentNisn: string;
+  score: number;
+  earnedPts: number;
+  maxAutoPts: number;
+  correctCount: number;
+  autoTotal: number;
+  answeredCount: number;
+  totalQuestions: number;
+  manualCount: number;
+  submittedAt: string;
+  createdBy: string;
+}
+
+const firebaseConfigPath = path.resolve(__dirname, "firebase-applet-config.json");
+const firebaseConfig = fs.existsSync(firebaseConfigPath)
+  ? (JSON.parse(fs.readFileSync(firebaseConfigPath, "utf-8")) as {
+      projectId?: string;
+      apiKey?: string;
+      firestoreDatabaseId?: string;
+    })
+  : {};
+
+const FIREBASE_PROJECT_ID = firebaseConfig.projectId || "";
+const FIREBASE_API_KEY = firebaseConfig.apiKey || "";
+const FIRESTORE_DATABASE_ID = firebaseConfig.firestoreDatabaseId || "";
+
+const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || "").trim();
+const GROQ_API_KEY = (process.env.GROQ_API_KEY || "").trim();
+
+const ai = GEMINI_API_KEY
+  ? new GoogleGenAI({
+      apiKey: GEMINI_API_KEY,
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+    })
+  : null;
+
+let engineMode: EngineMode = "auto";
+const localSessions = new Map<string, LocalSession>();
+const studentSessions = new Map<string, LocalSession>();
+const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+
+const DUMMY_PASSWORD_SALT = crypto.randomBytes(16).toString("hex");
+const DUMMY_PASSWORD_HASH = crypto
+  .scryptSync("dummy-constant-time-guard", DUMMY_PASSWORD_SALT, 64, {
+    N: 16384,
+    r: 8,
+    p: 1,
+  })
+  .toString("hex");
+const MAX_USERNAME_LOGIN_FAILS = 25;
+const MAX_ACTIVE_SESSIONS = 1000;
+
+function ensureDataDir(): void {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+  }
+}
+
+function loadLocalUsers(): LocalUserStored[] {
+  try {
+    if (!fs.existsSync(LOCAL_USERS_FILE)) return [];
+    const raw = fs.readFileSync(LOCAL_USERS_FILE, "utf-8");
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as LocalUserStored[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalUsers(users: LocalUserStored[]): void {
+  ensureDataDir();
+  const tmpFile = `${LOCAL_USERS_FILE}.tmp`;
+  fs.writeFileSync(tmpFile, JSON.stringify(users, null, 2), { encoding: "utf-8", mode: 0o600 });
+  fs.renameSync(tmpFile, LOCAL_USERS_FILE);
+}
+
+function hashPassword(password: string, existingSalt?: string): { salt: string; hash: string } {
+  const salt = existingSalt || crypto.randomBytes(16).toString("hex");
+  const hash = crypto.scryptSync(password, salt, 64, { N: 16384, r: 8, p: 1 }).toString("hex");
+  return { salt, hash };
+}
+
+function verifyPassword(password: string, salt: string, storedHash: string): boolean {
+  try {
+    const derived = crypto.scryptSync(password, salt, 64, { N: 16384, r: 8, p: 1 });
+    const expected = Buffer.from(storedHash, "hex");
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeLocalUser(u: LocalUserStored) {
+  return {
+    username: u.username,
+    nama: u.nama,
+    role: u.role,
+    active: u.active,
+    createdAt: u.createdAt,
+    updatedAt: u.updatedAt,
+    createdBy: u.createdBy,
+  };
+}
+
+function sdFaseOfServer(kelas: number): "A" | "B" | "C" {
+  if (kelas <= 2) return "A";
+  if (kelas <= 4) return "B";
+  return "C";
+}
+
+function loadStudents(): StudentStored[] {
+  try {
+    if (!fs.existsSync(STUDENTS_FILE)) return [];
+    const raw = fs.readFileSync(STUDENTS_FILE, "utf-8");
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as StudentStored[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveStudents(students: StudentStored[]): void {
+  ensureDataDir();
+  const tmpFile = `${STUDENTS_FILE}.tmp`;
+  fs.writeFileSync(tmpFile, JSON.stringify(students, null, 2), { encoding: "utf-8", mode: 0o600 });
+  fs.renameSync(tmpFile, STUDENTS_FILE);
+}
+
+function sanitizeStudent(s: StudentStored) {
+  return {
+    username: s.username,
+    nama: s.nama,
+    nisn: s.nisn,
+    kelas: s.kelas,
+    fase: sdFaseOfServer(s.kelas),
+    rombel: s.rombel,
+    jk: s.jk || "",
+    active: s.active,
+    createdAt: s.createdAt,
+    updatedAt: s.updatedAt,
+    createdBy: s.createdBy,
+  };
+}
+
+const TOKEN_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function generateSecureToken(length = 6): string {
+  let out = "";
+  for (let i = 0; i < length; i++) {
+    out += TOKEN_ALPHABET[crypto.randomInt(0, TOKEN_ALPHABET.length)];
+  }
+  return out;
+}
+
+function generateSecurePin(): string {
+  return String(crypto.randomInt(100000, 1000000));
+}
+
+function loadJsonArray<T>(filePath: string): T[] {
+  try {
+    if (!fs.existsSync(filePath)) return [];
+    const raw = fs.readFileSync(filePath, "utf-8");
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveJsonArray<T>(filePath: string, items: T[]): void {
+  ensureDataDir();
+  const tmpFile = `${filePath}.tmp`;
+  fs.writeFileSync(tmpFile, JSON.stringify(items, null, 2), { encoding: "utf-8", mode: 0o600 });
+  fs.renameSync(tmpFile, filePath);
+}
+
+function ensureOwnerCbtSettings(ownerKey: string): CbtSettingsStored {
+  const all = loadJsonArray<CbtSettingsStored>(CBT_SETTINGS_FILE);
+  const idx = all.findIndex((s) => s.ownerKey === ownerKey);
+  const now = Date.now();
+  if (idx === -1) {
+    const created: CbtSettingsStored = {
+      ownerKey,
+      examTitle: "Asesmen & Simulasi TKA SD",
+      supervisorPin: generateSecurePin(),
+      token: generateSecureToken(6),
+      tokenExpiresAt: now + 15 * 60 * 1000,
+      autoRotateMinutes: 15,
+      showScoreAfterSubmit: true,
+      showReviewAfterSubmit: true,
+      shuffleQuestions: false,
+      shuffleOptions: false,
+      antiCheatEnabled: true,
+      updatedAt: new Date().toISOString(),
+    };
+    all.push(created);
+    saveJsonArray(CBT_SETTINGS_FILE, all);
+    return created;
+  }
+
+  const current = all[idx];
+  if (!current.token || current.tokenExpiresAt <= now) {
+    const rotateMs = Math.max(5, Math.min(180, current.autoRotateMinutes || 15)) * 60 * 1000;
+    const rotated: CbtSettingsStored = {
+      ...current,
+      token: generateSecureToken(6),
+      tokenExpiresAt: now + rotateMs,
+      updatedAt: new Date().toISOString(),
+    };
+    all[idx] = rotated;
+    saveJsonArray(CBT_SETTINGS_FILE, all);
+    return rotated;
+  }
+  return current;
+}
+
+function sanitizeCbtSettings(s: CbtSettingsStored) {
+  return {
+    examTitle: s.examTitle,
+    supervisorPin: s.supervisorPin,
+    token: s.token,
+    tokenExpiresAt: s.tokenExpiresAt,
+    autoRotateMinutes: s.autoRotateMinutes,
+    showScoreAfterSubmit: s.showScoreAfterSubmit,
+    showReviewAfterSubmit: s.showReviewAfterSubmit,
+    shuffleQuestions: s.shuffleQuestions,
+    shuffleOptions: s.shuffleOptions,
+    antiCheatEnabled: s.antiCheatEnabled,
+    updatedAt: s.updatedAt,
+  };
+}
+
+function getTeacherOwnerKey(authUser: VerifiedUser): string {
+  return (authUser.email || authUser.username || authUser.uid).trim().toLowerCase();
+}
+
+const SAFE_OPTION_LETTERS = ["A", "B", "C", "D", "E"];
+const ALLOWED_Q_TYPES = new Set(["pg", "pg_kompleks", "benar_salah", "isian", "uraian"]);
+const ALLOWED_Q_LEVELS = new Set(["C1", "C2", "C3", "C4", "C5", "C6"]);
+const ALLOWED_EXAM_TYPES = new Set(["harian", "sts", "sas", "tka"]);
+const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
+const SAFE_HTTP_URL_RE = /^https?:\/\//i;
+const YT_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+
+function timingSafeTextEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf-8");
+  const bufB = Buffer.from(b, "utf-8");
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function verifyOwnerExamToken(ownerKey: string, inputToken: string): boolean {
+  const normalized = inputToken.trim().toUpperCase();
+  if (!normalized || normalized.length < 4 || normalized.length > 16) return false;
+  const settings = ensureOwnerCbtSettings(ownerKey);
+  if (!settings.token || settings.tokenExpiresAt <= Date.now()) return false;
+  return timingSafeTextEqual(normalized, settings.token.trim().toUpperCase());
+}
+
+function verifyOwnerSupervisorPin(ownerKey: string, inputPin: string): boolean {
+  const normalized = inputPin.replace(/\D/g, "").slice(0, 8);
+  if (normalized.length < 4) return false;
+  const settings = ensureOwnerCbtSettings(ownerKey);
+  const stored = (settings.supervisorPin || "").replace(/\D/g, "").slice(0, 8);
+  if (stored.length < 4) return false;
+  return timingSafeTextEqual(normalized, stored);
+}
+
+function sanitizeMediaForStorage(raw: unknown): StoredSoalMediaItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: StoredSoalMediaItem[] = [];
+  for (const item of raw.slice(0, 8)) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+    const kind =
+      obj.kind === "image" || obj.kind === "video" || obj.kind === "link" ? obj.kind : null;
+    if (!kind) continue;
+    const url = String(obj.url || "").trim();
+    const isSafeUrl =
+      kind === "image"
+        ? SAFE_HTTP_URL_RE.test(url) || (SAFE_DATA_IMAGE_RE.test(url) && url.length <= 1_800_000)
+        : SAFE_HTTP_URL_RE.test(url) && url.length <= 1000;
+    if (!isSafeUrl) continue;
+    const safeItem: StoredSoalMediaItem = {
+      id: String(obj.id || `m_${out.length + 1}`).slice(0, 64),
+      kind,
+      url,
+      label: String(obj.label || kind).trim().slice(0, 120),
+    };
+    if (kind === "video" && typeof obj.youtubeId === "string" && YT_ID_RE.test(obj.youtubeId)) {
+      safeItem.youtubeId = obj.youtubeId;
+    }
+    out.push(safeItem);
+  }
+  return out;
+}
+
+function sanitizeQuestionsForStorage(raw: unknown): StoredSoalQuestion[] {
+  if (!Array.isArray(raw)) return [];
+  const out: StoredSoalQuestion[] = [];
+  for (let i = 0; i < Math.min(raw.length, 150); i++) {
+    const q = raw[i];
+    if (!q || typeof q !== "object") continue;
+    const obj = q as Record<string, unknown>;
+    const type = ALLOWED_Q_TYPES.has(String(obj.type))
+      ? (String(obj.type) as StoredSoalQuestion["type"])
+      : "pg";
+    const level = ALLOWED_Q_LEVELS.has(String(obj.level))
+      ? (String(obj.level) as StoredSoalQuestion["level"])
+      : "C2";
+    const questionText = String(obj.question || "").trim().slice(0, 4000);
+    if (!questionText) continue;
+
+    const options =
+      type === "pg" || type === "pg_kompleks"
+        ? (Array.isArray(obj.options) ? obj.options : [])
+            .slice(0, 6)
+            .map((o) => String(o ?? "").trim().slice(0, 800))
+        : undefined;
+
+    let answer: number | number[] | string = "";
+    if (type === "pg") {
+      const idx = Number.isInteger(obj.answer) ? Number(obj.answer) : 0;
+      answer = options && options.length > 0 ? Math.max(0, Math.min(options.length - 1, idx)) : 0;
+    } else if (type === "pg_kompleks") {
+      const arr = Array.isArray(obj.answer)
+        ? obj.answer
+            .map((n) => Number(n))
+            .filter((n) => Number.isInteger(n) && n >= 0 && (!options || n < options.length))
+        : [0];
+      answer = Array.from(new Set(arr)).sort((a, b) => a - b);
+    } else if (type === "benar_salah") {
+      answer = String(obj.answer || "").trim().toLowerCase() === "salah" ? "Salah" : "Benar";
+    } else {
+      answer = String(obj.answer ?? "").trim().slice(0, 2000);
+    }
+
+    const media = sanitizeMediaForStorage(obj.media);
+    const ptsNum = Number(obj.points);
+    const points = Number.isFinite(ptsNum) ? Math.max(1, Math.min(100, Math.round(ptsNum))) : 1;
+
+    out.push({
+      no: out.length + 1,
+      type,
+      level,
+      indicator: String(obj.indicator || "").trim().slice(0, 600),
+      ...(typeof obj.stimulus === "string" && obj.stimulus.trim()
+        ? { stimulus: obj.stimulus.trim().slice(0, 6000) }
+        : {}),
+      question: questionText,
+      ...(media.length > 0 ? { media } : {}),
+      ...(options ? { options } : {}),
+      answer,
+      explanation: String(obj.explanation || "").trim().slice(0, 2000),
+      points,
+    });
+  }
+  return out;
+}
+
+function stripQuestionForStudent(q: StoredSoalQuestion) {
+  return {
+    no: q.no,
+    type: q.type,
+    level: q.level,
+    indicator: q.indicator,
+    ...(q.stimulus ? { stimulus: q.stimulus } : {}),
+    question: q.question,
+    ...(q.media && q.media.length > 0 ? { media: q.media } : {}),
+    ...(q.options ? { options: q.options } : {}),
+    points: q.points,
+  };
+}
+
+function sanitizePacketForTeacher(p: CbtExamPacketStored) {
+  const { questions, ...meta } = p;
+  return {
+    ...meta,
+    questionCount: Array.isArray(questions) ? questions.length : Number(p.questionCount || 0),
+  };
+}
+
+function isStudentAnswerProvided(
+  q: StoredSoalQuestion,
+  val: number | number[] | string | undefined
+): boolean {
+  if (val === undefined || val === null) return false;
+  if (q.type === "pg") return typeof val === "number";
+  if (q.type === "pg_kompleks") return Array.isArray(val) && val.length > 0;
+  return String(val).trim().length > 0;
+}
+
+function checkStudentAnswerServer(
+  q: StoredSoalQuestion,
+  val: number | number[] | string | undefined
+): boolean | null {
+  if (q.type === "uraian") return null;
+  if (!isStudentAnswerProvided(q, val)) return false;
+  if (q.type === "pg" && typeof q.answer === "number") return val === q.answer;
+  if (q.type === "pg_kompleks" && Array.isArray(q.answer) && Array.isArray(val)) {
+    const a = [...q.answer].sort((x, y) => x - y);
+    const b = [...new Set(val)].sort((x, y) => x - y);
+    return a.length === b.length && a.every((n, i) => n === b[i]);
+  }
+  if (q.type === "benar_salah" || q.type === "isian") {
+    return String(val).trim().toLowerCase() === String(q.answer).trim().toLowerCase();
+  }
+  return false;
+}
+
+function formatServerAnswerSummary(q: StoredSoalQuestion): string {
+  if (q.type === "pg" && typeof q.answer === "number") {
+    return `${SAFE_OPTION_LETTERS[q.answer] || ""}. ${q.options?.[q.answer] || ""}`.trim();
+  }
+  if (q.type === "pg_kompleks" && Array.isArray(q.answer)) {
+    return q.answer.map((i) => SAFE_OPTION_LETTERS[i] || String(i + 1)).join(", ");
+  }
+  return String(q.answer || "");
+}
+
+function normalizeIncomingAnswers(
+  raw: unknown
+): Record<number, number | number[] | string> {
+  const clean: Record<number, number | number[] | string> = {};
+  if (!raw || typeof raw !== "object") return clean;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const no = Number.parseInt(k, 10);
+    if (!Number.isFinite(no) || no < 1 || no > 500) continue;
+    if (typeof v === "number" && Number.isInteger(v) && v >= 0 && v < 10) {
+      clean[no] = v;
+    } else if (Array.isArray(v)) {
+      clean[no] = Array.from(
+        new Set(v.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 0 && n < 10))
+      ).sort((a, b) => a - b);
+    } else if (typeof v === "string") {
+      clean[no] = v.slice(0, 4000);
+    }
+  }
+  return clean;
+}
+
+function requireStudentSession(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+): void {
+  const authHeader = req.headers.authorization || "";
+  if (!authHeader.startsWith("Bearer ")) {
+    res.status(401).json({ ok: false, error: "Sesi siswa tidak ditemukan. Silakan login ulang." });
+    return;
+  }
+  const token = authHeader.slice(7).trim();
+  if (!token.startsWith("pa_stu_")) {
+    res.status(401).json({ ok: false, error: "Token siswa tidak valid." });
+    return;
+  }
+  pruneStudentSessions();
+  const sess = studentSessions.get(token);
+  if (!sess || sess.expiresAt <= Date.now()) {
+    studentSessions.delete(token);
+    res.status(401).json({ ok: false, error: "Sesi ujian telah berakhir. Silakan login kembali." });
+    return;
+  }
+  const student = loadStudents().find((s) => s.username === sess.username);
+  if (!student || !student.active) {
+    studentSessions.delete(token);
+    res.status(403).json({
+      ok: false,
+      error: "Akun siswa tidak aktif atau telah dihapus. Hubungi wali kelas.",
+    });
+    return;
+  }
+  (req as express.Request & { studentRecord?: StudentStored }).studentRecord = student;
+  next();
+}
+
+function pruneStudentSessions(): void {
+  const now = Date.now();
+  for (const [tok, sess] of studentSessions.entries()) {
+    if (sess.expiresAt <= now) studentSessions.delete(tok);
+  }
+  while (studentSessions.size >= MAX_ACTIVE_SESSIONS) {
+    const oldestKey = studentSessions.keys().next().value;
+    if (!oldestKey) break;
+    studentSessions.delete(oldestKey);
+  }
+}
+
+function loadSoalResults(): SoalAttemptStored[] {
+  return loadJsonArray<SoalAttemptStored>(SOAL_RESULTS_FILE);
+}
+
+function saveSoalResults(items: SoalAttemptStored[]): void {
+  saveJsonArray(SOAL_RESULTS_FILE, items);
+}
+
+function getClientIp(req: express.Request): string {
+  return req.ip || req.socket.remoteAddress || "unknown";
+}
+
+function checkRateLimit(key: string, maxFails = MAX_LOGIN_FAILS): boolean {
+  const now = Date.now();
+  const entry = loginAttempts.get(key);
+  if (!entry || entry.resetAt <= now) return true;
+  return entry.count < maxFails;
+}
+
+function recordLoginFail(key: string): void {
+  const now = Date.now();
+  const entry = loginAttempts.get(key);
+  if (!entry || entry.resetAt <= now) {
+    loginAttempts.set(key, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+  if (loginAttempts.size > 500) {
+    for (const [k, v] of loginAttempts.entries()) {
+      if (v.resetAt <= now) loginAttempts.delete(k);
+    }
+  }
+}
+
+function clearLoginFails(key: string): void {
+  loginAttempts.delete(key);
+}
+
+function pruneExpiredSessions(): void {
+  const now = Date.now();
+  for (const [tok, sess] of localSessions.entries()) {
+    if (sess.expiresAt <= now) localSessions.delete(tok);
+  }
+  while (localSessions.size >= MAX_ACTIVE_SESSIONS) {
+    const oldestKey = localSessions.keys().next().value;
+    if (!oldestKey) break;
+    localSessions.delete(oldestKey);
+  }
+}
+
+interface AuthCheckResult {
+  ok: boolean;
+  status?: number;
+  error?: string;
+  user?: VerifiedUser;
+}
+
+async function verifyFirebaseIdToken(idToken: string): Promise<{
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+  name: string;
+} | null> {
+  if (!FIREBASE_API_KEY || !idToken) return null;
+  try {
+    const res = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(
+        FIREBASE_API_KEY
+      )}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idToken }),
+      }
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      users?: Array<{
+        localId?: string;
+        email?: string;
+        emailVerified?: boolean;
+        displayName?: string;
+      }>;
+    };
+    const u = data.users?.[0];
+    if (!u?.localId || !u.email) return null;
+    return {
+      uid: u.localId,
+      email: u.email.trim().toLowerCase(),
+      emailVerified: Boolean(u.emailVerified),
+      name: u.displayName || u.email,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function verifyAuthorizedUser(req: express.Request): Promise<AuthCheckResult> {
+  const authHeader = req.headers.authorization || "";
+  if (!authHeader.startsWith("Bearer ")) {
+    return {
+      ok: false,
+      status: 401,
+      error: "Sesi login tidak valid atau telah berakhir. Silakan masuk kembali.",
+    };
+  }
+  const token = authHeader.slice(7).trim();
+  if (!token) {
+    return {
+      ok: false,
+      status: 401,
+      error: "Sesi login tidak valid atau telah berakhir. Silakan masuk kembali.",
+    };
+  }
+
+  // 1. Check local username/password session token first
+  if (token.startsWith("pa_loc_")) {
+    const session = localSessions.get(token);
+    const now = Date.now();
+    if (!session || session.expiresAt <= now) {
+      if (session) localSessions.delete(token);
+      return {
+        ok: false,
+        status: 401,
+        error: "Sesi login telah berakhir. Silakan masuk kembali.",
+      };
+    }
+
+    const users = loadLocalUsers();
+    const record = users.find((u) => u.username === session.username);
+    if (!record) {
+      localSessions.delete(token);
+      return {
+        ok: false,
+        status: 403,
+        error: "Akun Anda telah dihapus oleh SuperAdmin.",
+      };
+    }
+    if (!record.active) {
+      localSessions.delete(token);
+      return {
+        ok: false,
+        status: 403,
+        error: "Akses akun Anda sedang dinonaktifkan oleh SuperAdmin.",
+      };
+    }
+
+    return {
+      ok: true,
+      user: {
+        uid: `local:${record.username}`,
+        email: "",
+        username: record.username,
+        name: record.nama,
+        role: record.role,
+        provider: "local",
+      },
+    };
+  }
+
+  // 2. Otherwise verify Firebase Auth ID Token (Google Sign-In)
+  const decoded = await verifyFirebaseIdToken(token);
+  if (!decoded) {
+    return {
+      ok: false,
+      status: 401,
+      error: "Sesi akun Google tidak valid atau telah berakhir. Silakan masuk kembali.",
+    };
+  }
+
+  if (!decoded.emailVerified) {
+    return {
+      ok: false,
+      status: 403,
+      error: "Email Google Anda belum terverifikasi. Gunakan akun Google terverifikasi.",
+    };
+  }
+
+  // Primary bootstrap SuperAdmins are always authorized
+  if (SUPER_ADMIN_EMAILS.has(decoded.email)) {
+    return {
+      ok: true,
+      user: {
+        uid: decoded.uid,
+        email: decoded.email,
+        name: decoded.name,
+        role: "superadmin",
+        provider: "google",
+        idToken: token,
+      },
+    };
+  }
+
+  if (!FIREBASE_PROJECT_ID || !FIRESTORE_DATABASE_ID) {
+    return {
+      ok: false,
+      status: 503,
+      error: "Database daftar guru belum siap di server.",
+    };
+  }
+
+  // Check Firestore /allowed_users/{email} using the user's own Firebase ID token (zero IAM)
+  try {
+    const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      FIREBASE_PROJECT_ID
+    )}/databases/${encodeURIComponent(
+      FIRESTORE_DATABASE_ID
+    )}/documents/allowed_users/${encodeURIComponent(decoded.email)}`;
+
+    const fsRes = await fetch(docUrl, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    if (fsRes.status === 404) {
+      return {
+        ok: false,
+        status: 403,
+        error: "Email Google Anda belum terdaftar. Hubungi SuperAdmin sekolah untuk mendapatkan akses.",
+      };
+    }
+    if (!fsRes.ok) {
+      return {
+        ok: false,
+        status: 403,
+        error: "Akses ditolak. Pastikan email Anda sudah didaftarkan oleh SuperAdmin.",
+      };
+    }
+
+    const docData = (await fsRes.json()) as {
+      fields?: {
+        active?: { booleanValue?: boolean };
+        role?: { stringValue?: string };
+        nama?: { stringValue?: string };
+      };
+    };
+
+    const isActive = Boolean(docData.fields?.active?.booleanValue);
+    if (!isActive) {
+      return {
+        ok: false,
+        status: 403,
+        error: "Akses akun Anda sedang dinonaktifkan. Hubungi SuperAdmin sekolah.",
+      };
+    }
+
+    const role: UserRole =
+      docData.fields?.role?.stringValue === "superadmin" ? "superadmin" : "guru";
+
+    return {
+      ok: true,
+      user: {
+        uid: decoded.uid,
+        email: decoded.email,
+        name: docData.fields?.nama?.stringValue || decoded.name,
+        role,
+        provider: "google",
+        idToken: token,
+      },
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      error: "Gagal memverifikasi status pendaftaran email Anda. Coba lagi sebentar.",
+    };
+  }
+}
+
+async function requireAuthorizedUser(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+): Promise<void> {
+  const result = await verifyAuthorizedUser(req);
+  if (!result.ok || !result.user) {
+    res.status(result.status || 401).json({
+      ok: false,
+      error: result.error || "Akses ditolak.",
+    });
+    return;
+  }
+  (req as express.Request & { authUser?: VerifiedUser }).authUser = result.user;
+  next();
+}
+
+async function requireSuperAdmin(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+): Promise<void> {
+  const result = await verifyAuthorizedUser(req);
+  if (!result.ok || !result.user) {
+    res.status(result.status || 401).json({
+      ok: false,
+      error: result.error || "Akses ditolak.",
+    });
+    return;
+  }
+  if (result.user.role !== "superadmin") {
+    res.status(403).json({
+      ok: false,
+      error: "Menu ini hanya dapat diakses oleh SuperAdmin.",
+    });
+    return;
+  }
+  (req as express.Request & { authUser?: VerifiedUser }).authUser = result.user;
+  next();
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+type EngineCandidate =
+  | { provider: "gemini"; model: string; label: string }
+  | { provider: "groq"; model: string; label: string };
+
+const ALL_CANDIDATES: EngineCandidate[] = [
+  { provider: "gemini", model: "gemini-helium", label: "Gemini Helium" },
+  { provider: "gemini", model: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen" },
+  { provider: "gemini", model: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite" },
+  { provider: "gemini", model: "gemini-3-flash-preview", label: "Gemini 3 Flash Preview" },
+  { provider: "gemini", model: "gemini-2.5-flash", label: "Gemini 2.5 Flash" },
+  { provider: "gemini", model: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite" },
+  { provider: "gemini", model: "gemini-3.1-pro-preview", label: "Gemini 3.1 Pro Preview" },
+  { provider: "gemini", model: "gemini-2.5-pro", label: "Gemini 2.5 Pro" },
+  { provider: "groq", model: "llama-3.3-70b-versatile", label: "Groq Llama 3.3 70B" },
+  { provider: "groq", model: "llama-3.1-8b-instant", label: "Groq Llama 3.1 8B" },
+];
+
+function findCandidate(provider: "gemini" | "groq", model: string): EngineCandidate | undefined {
+  return ALL_CANDIDATES.find((c) => c.provider === provider && c.model === model);
+}
+
+const ALLOWED_ENGINE_MODES = new Set<string>([
+  "auto",
+  "gemini_fast",
+  "gemini_hydrogen",
+  "gemini_lite",
+  "gemini_25",
+  "groq_priority",
+]);
+
+function buildEngineCandidates(
+  requestedModel: string,
+  overrideMode?: EngineMode
+): EngineCandidate[] {
+  const effectiveMode =
+    overrideMode && ALLOWED_ENGINE_MODES.has(overrideMode) ? overrideMode : engineMode;
+  const ordered: EngineCandidate[] = [];
+  const pushUnique = (item?: EngineCandidate) => {
+    if (!item) return;
+    if (!ordered.some((c) => c.provider === item.provider && c.model === item.model)) {
+      ordered.push(item);
+    }
+  };
+
+  if (requestedModel.includes(":")) {
+    const [rawProvider, rawModel] = requestedModel.split(":");
+    if (rawProvider === "gemini" || rawProvider === "groq") {
+      pushUnique(findCandidate(rawProvider, rawModel));
+    }
+  }
+
+  const priorityOrder: string[] = (() => {
+    switch (effectiveMode) {
+      case "gemini_hydrogen":
+        return [
+          "gemini:gemini-4-hydrogen",
+          "gemini:gemini-helium",
+          "gemini:gemini-3.5-flash-lite",
+          "gemini:gemini-3-flash-preview",
+          "gemini:gemini-2.5-flash",
+          "gemini:gemini-2.5-flash-lite",
+          "groq:llama-3.3-70b-versatile",
+          "groq:llama-3.1-8b-instant",
+        ];
+      case "gemini_lite":
+        return [
+          "gemini:gemini-3.5-flash-lite",
+          "gemini:gemini-2.5-flash-lite",
+          "gemini:gemini-helium",
+          "gemini:gemini-2.5-flash",
+          "gemini:gemini-4-hydrogen",
+          "gemini:gemini-3-flash-preview",
+          "groq:llama-3.1-8b-instant",
+          "groq:llama-3.3-70b-versatile",
+        ];
+      case "gemini_25":
+        return [
+          "gemini:gemini-2.5-flash",
+          "gemini:gemini-2.5-flash-lite",
+          "gemini:gemini-helium",
+          "gemini:gemini-3.5-flash-lite",
+          "gemini:gemini-4-hydrogen",
+          "gemini:gemini-3-flash-preview",
+          "groq:llama-3.3-70b-versatile",
+          "groq:llama-3.1-8b-instant",
+        ];
+      case "groq_priority":
+        return [
+          "groq:llama-3.3-70b-versatile",
+          "groq:llama-3.1-8b-instant",
+          "gemini:gemini-helium",
+          "gemini:gemini-3.5-flash-lite",
+          "gemini:gemini-4-hydrogen",
+          "gemini:gemini-2.5-flash",
+          "gemini:gemini-2.5-flash-lite",
+          "gemini:gemini-3-flash-preview",
+        ];
+      default:
+        return [
+          "gemini:gemini-helium",
+          "gemini:gemini-3.5-flash-lite",
+          "gemini:gemini-4-hydrogen",
+          "gemini:gemini-3-flash-preview",
+          "gemini:gemini-2.5-flash",
+          "gemini:gemini-2.5-flash-lite",
+          "groq:llama-3.3-70b-versatile",
+          "groq:llama-3.1-8b-instant",
+        ];
+    }
+  })();
+
+  for (const key of priorityOrder) {
+    const [prov, mod] = key.split(":");
+    pushUnique(findCandidate(prov as "gemini" | "groq", mod));
+  }
+
+  return ordered.filter((c) => {
+    if (c.provider === "gemini") return Boolean(ai);
+    return Boolean(GROQ_API_KEY);
+  });
+}
+
+async function fetchStoredEngineMode(idToken?: string): Promise<EngineMode | undefined> {
+  if (!idToken || !FIREBASE_PROJECT_ID || !FIRESTORE_DATABASE_ID) return undefined;
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      FIREBASE_PROJECT_ID
+    )}/databases/${encodeURIComponent(FIRESTORE_DATABASE_ID)}/documents/app_settings/ai`;
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${idToken}` },
+    });
+    if (!res.ok) return undefined;
+    const data = (await res.json()) as {
+      fields?: { engineMode?: { stringValue?: string } };
+    };
+    const mode = data.fields?.engineMode?.stringValue;
+    if (mode && ALLOWED_ENGINE_MODES.has(mode)) {
+      engineMode = mode as EngineMode;
+      return engineMode;
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function callGemini(model: string, prompt: string, systemInstruction: string): Promise<string> {
+  if (!ai) {
+    throw new Error("Layanan AI Gemini belum aktif di server.");
+  }
+  const interaction = await ai.interactions.create({
+    model,
+    input: prompt,
+    system_instruction: systemInstruction,
+    store: false,
+  });
+  const text = interaction.output_text?.trim() || "";
+  if (!text) {
+    throw new Error("Model AI mengembalikan respons kosong.");
+  }
+  return text;
+}
+
+async function callGroq(model: string, prompt: string, systemInstruction: string): Promise<string> {
+  if (!GROQ_API_KEY) {
+    throw new Error("Mesin Groq cadangan belum aktif di server.");
+  }
+  const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${GROQ_API_KEY}`,
+    },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: "system", content: systemInstruction },
+        { role: "user", content: prompt },
+      ],
+      temperature: 0.4,
+    }),
+  });
+  if (!response.ok) {
+    const errBody = await response.text().catch(() => "");
+    throw new Error(`Groq HTTP ${response.status}: ${errBody.slice(0, 180)}`);
+  }
+  const data = (await response.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  const text = data.choices?.[0]?.message?.content?.trim() || "";
+  if (!text) {
+    throw new Error("Mesin Groq mengembalikan respons kosong.");
+  }
+  return text;
+}
+
+const app = express();
+app.disable("x-powered-by");
+app.set("trust proxy", 1);
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  next();
+});
+app.use("/api", (_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  next();
+});
+app.use(express.json({ limit: "8mb" }));
+
+// Serve permanently stored GLB models cleanly (both uploaded & GitHub-added inside public/models/)
+function ensureModelsDir(): void {
+  if (!fs.existsSync(MODELS_DIR)) {
+    fs.mkdirSync(MODELS_DIR, { recursive: true });
+  }
+}
+ensureModelsDir();
+app.use(
+  "/models",
+  express.static(MODELS_DIR, {
+    index: false,
+    dotfiles: "deny",
+    maxAge: "7d",
+    setHeaders: (res, filePath) => {
+      if (filePath.toLowerCase().endsWith(".glb")) {
+        res.setHeader("Content-Type", "model/gltf-binary");
+      }
+      res.setHeader("X-Content-Type-Options", "nosniff");
+    },
+  })
+);
+
+function sanitizeGlbFileName(rawName: string): string {
+  const base = path.basename(String(rawName || "model.glb")).replace(/[^a-zA-Z0-9._-]/g, "_");
+  const withoutExt = base.replace(/\.glb$/i, "").replace(/_+/g, "_").replace(/^\.+/, "").slice(0, 72) || "model";
+  return `${withoutExt}.glb`;
+}
+
+function isSafeHttpsUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    return u.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function normalizeKelasList(raw: unknown, fallback: number[]): number[] {
+  if (!Array.isArray(raw)) return fallback;
+  const nums = Array.from(
+    new Set(
+      raw
+        .map((n) => Number.parseInt(String(n), 10))
+        .filter((n) => Number.isInteger(n) && n >= 1 && n <= 6)
+    )
+  ).sort((a, b) => a - b);
+  return nums.length > 0 ? nums : fallback;
+}
+
+function loadSyncedCustomModels(): CustomModelRecord[] {
+  ensureModelsDir();
+  const stored = loadJsonArray<CustomModelRecord>(CUSTOM_MODELS_FILE);
+  const diskFiles = new Set<string>();
+  const fileSizes = new Map<string, number>();
+
+  try {
+    for (const entry of fs.readdirSync(MODELS_DIR, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.toLowerCase().endsWith(".glb")) continue;
+      const safeName = path.basename(entry.name);
+      diskFiles.add(safeName);
+      try {
+        fileSizes.set(safeName, fs.statSync(path.join(MODELS_DIR, safeName)).size);
+      } catch {
+        // ignore stat errors
+      }
+    }
+  } catch {
+    // ignore readdir errors
+  }
+
+  // Keep link records + local records whose file still exists
+  const validStored: CustomModelRecord[] = [];
+  const knownFileNames = new Set<string>();
+  for (const item of stored) {
+    if (item.source === "link") {
+      if (isSafeHttpsUrl(item.url)) validStored.push(item);
+      continue;
+    }
+    const safeName = path.basename(item.fileName || "");
+    if (diskFiles.has(safeName)) {
+      knownFileNames.add(safeName);
+      validStored.push({
+        ...item,
+        fileName: safeName,
+        url: `/models/${encodeURIComponent(safeName)}`,
+        sizeBytes: fileSizes.get(safeName) ?? item.sizeBytes,
+      });
+    }
+  }
+
+  // Auto-discover any .glb files dropped directly into public/models/ (e.g. via GitHub)
+  let changed = validStored.length !== stored.length;
+  for (const fileName of Array.from(diskFiles).sort((a, b) => a.localeCompare(b))) {
+    if (knownFileNames.has(fileName)) continue;
+    const suggested = suggestModelMeta(fileName);
+    const created: CustomModelRecord = {
+      id: `mdl_dir_${crypto.createHash("sha1").update(fileName).digest("hex").slice(0, 12)}`,
+      title: suggested.title,
+      fileName,
+      url: `/models/${encodeURIComponent(fileName)}`,
+      source: "folder",
+      mapel: suggested.mapel,
+      kelasList: suggested.kelasList,
+      description: suggested.description,
+      funFact: suggested.funFact,
+      sizeBytes: fileSizes.get(fileName),
+      createdAt: new Date().toLocaleDateString("id-ID"),
+    };
+    validStored.push(created);
+    changed = true;
+  }
+
+  if (changed) {
+    saveJsonArray(CUSTOM_MODELS_FILE, validStored);
+  }
+  return validStored;
+}
+
+// Public server configuration (no secrets, no PII)
+app.get("/api/config", (_req, res) => {
+  res.json({
+    ok: true,
+    engineMode,
+    aiConfigured: {
+      gemini: Boolean(ai),
+      groq: Boolean(GROQ_API_KEY),
+    },
+  });
+});
+
+// List permanently stored & auto-discovered 3D GLB models
+app.get("/api/models", (_req, res) => {
+  const models = loadSyncedCustomModels();
+  res.json({ ok: true, models });
+});
+
+// Upload a binary GLB file directly into public/models/ (persistent across refreshes & ready for GitHub sync)
+app.post(
+  "/api/models/upload",
+  requireAuthorizedUser,
+  express.raw({
+    type: ["application/octet-stream", "model/gltf-binary"],
+    limit: `${Math.ceil(MAX_GLB_BYTES / (1024 * 1024))}mb`,
+  }),
+  (req, res) => {
+    const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+    const rawBuffer = req.body;
+    if (!Buffer.isBuffer(rawBuffer) || rawBuffer.length < 12) {
+      res.status(400).json({ ok: false, error: "File model 3D kosong atau tidak valid." });
+      return;
+    }
+    if (rawBuffer.length > MAX_GLB_BYTES) {
+      res.status(413).json({
+        ok: false,
+        error: "Ukuran file GLB terlalu besar (maksimal 35 MB).",
+      });
+      return;
+    }
+    // Verify GLB binary magic header: ASCII "glTF" (0x46546C67 LE)
+    const magic = rawBuffer.readUInt32LE(0);
+    if (magic !== 0x46546c67) {
+      res.status(400).json({
+        ok: false,
+        error: "Format file tidak valid. Pastikan file adalah format biner .glb yang benar.",
+      });
+      return;
+    }
+
+    const headerName = String(req.headers["x-model-filename"] || "model.glb");
+    let decodedName = headerName;
+    try {
+      decodedName = decodeURIComponent(headerName);
+    } catch {
+      decodedName = headerName;
+    }
+    const baseCleanName = sanitizeGlbFileName(decodedName);
+    ensureModelsDir();
+
+    // Ensure unique filename without overwriting existing models
+    let finalName = baseCleanName;
+    let counter = 1;
+    while (fs.existsSync(path.join(MODELS_DIR, finalName))) {
+      const stem = baseCleanName.replace(/\.glb$/i, "");
+      finalName = `${stem}_${counter}.glb`;
+      counter += 1;
+    }
+
+    const targetPath = path.join(MODELS_DIR, finalName);
+    if (path.dirname(targetPath) !== MODELS_DIR) {
+      res.status(400).json({ ok: false, error: "Nama file tidak diizinkan." });
+      return;
+    }
+    fs.writeFileSync(targetPath, rawBuffer);
+
+    const suggested = suggestModelMeta(decodedName);
+    const record: CustomModelRecord = {
+      id: `mdl_${Date.now()}_${crypto.randomInt(100, 999)}`,
+      title: suggested.title,
+      fileName: finalName,
+      url: `/models/${encodeURIComponent(finalName)}`,
+      source: "upload",
+      mapel: suggested.mapel,
+      kelasList: suggested.kelasList,
+      description: suggested.description,
+      funFact: suggested.funFact,
+      sizeBytes: rawBuffer.length,
+      createdAt: new Date().toLocaleDateString("id-ID"),
+      createdBy: getTeacherOwnerKey(authUser),
+    };
+
+    const existing = loadSyncedCustomModels();
+    const updated = [record, ...existing];
+    saveJsonArray(CUSTOM_MODELS_FILE, updated);
+
+    res.json({
+      ok: true,
+      message: `Model "${record.title}" berhasil disimpan permanen.`,
+      model: record,
+    });
+  }
+);
+
+// Register an external HTTPS .glb URL permanently in the catalog
+app.post("/api/models/link", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const rawUrl = String(req.body?.url || "").trim();
+  if (!isSafeHttpsUrl(rawUrl) || rawUrl.length > 1000) {
+    res.status(400).json({ ok: false, error: "Masukkan tautan HTTPS (.glb) yang valid." });
+    return;
+  }
+
+  let guessedName = "model.glb";
+  try {
+    const pathname = new URL(rawUrl).pathname;
+    guessedName = path.basename(pathname) || "model.glb";
+  } catch {
+    guessedName = "model.glb";
+  }
+  const suggested = suggestModelMeta(String(req.body?.title || guessedName));
+  const rawMapel = String(req.body?.mapel || suggested.mapel).trim();
+  const mapel = ALLOWED_MODEL_MAPELS.has(rawMapel) ? rawMapel : suggested.mapel;
+  const title = String(req.body?.title || suggested.title).trim().slice(0, 120) || suggested.title;
+  const description =
+    String(req.body?.description || suggested.description).trim().slice(0, 900) ||
+    suggested.description;
+  const funFact = String(req.body?.funFact || suggested.funFact || "").trim().slice(0, 400);
+
+  const record: CustomModelRecord = {
+    id: `mdl_lnk_${Date.now()}_${crypto.randomInt(100, 999)}`,
+    title,
+    fileName: sanitizeGlbFileName(guessedName),
+    url: rawUrl,
+    source: "link",
+    mapel,
+    kelasList: normalizeKelasList(req.body?.kelasList, suggested.kelasList),
+    description,
+    ...(funFact ? { funFact } : {}),
+    createdAt: new Date().toLocaleDateString("id-ID"),
+    createdBy: getTeacherOwnerKey(authUser),
+  };
+
+  const existing = loadSyncedCustomModels();
+  saveJsonArray(CUSTOM_MODELS_FILE, [record, ...existing]);
+  res.json({ ok: true, message: `Link model "${record.title}" berhasil disimpan.`, model: record });
+});
+
+// Edit model metadata (title, mapel, kelas, description, funFact)
+app.patch("/api/models/:id", requireAuthorizedUser, (req, res) => {
+  const modelId = String(req.params.id || "").trim();
+  const all = loadSyncedCustomModels();
+  const idx = all.findIndex((m) => m.id === modelId);
+  if (idx === -1) {
+    res.status(404).json({ ok: false, error: "Model 3D tidak ditemukan." });
+    return;
+  }
+  const current = all[idx];
+  const rawMapel = String(req.body?.mapel || current.mapel).trim();
+  const mapel = ALLOWED_MODEL_MAPELS.has(rawMapel) ? rawMapel : current.mapel;
+  const updated: CustomModelRecord = {
+    ...current,
+    title: String(req.body?.title || current.title).trim().slice(0, 120) || current.title,
+    mapel,
+    kelasList: normalizeKelasList(req.body?.kelasList, current.kelasList),
+    description:
+      String(req.body?.description ?? current.description).trim().slice(0, 900) ||
+      current.description,
+    funFact: String(req.body?.funFact ?? current.funFact ?? "").trim().slice(0, 400),
+  };
+  all[idx] = updated;
+  saveJsonArray(CUSTOM_MODELS_FILE, all);
+  res.json({ ok: true, message: "Info model 3D diperbarui.", model: updated });
+});
+
+// Delete a custom 3D model
+app.delete("/api/models/:id", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const ownerKey = getTeacherOwnerKey(authUser);
+  const modelId = String(req.params.id || "").trim();
+  const all = loadSyncedCustomModels();
+  const target = all.find((m) => m.id === modelId);
+  if (!target) {
+    res.status(404).json({ ok: false, error: "Model 3D tidak ditemukan." });
+    return;
+  }
+  if (
+    target.createdBy &&
+    authUser.role !== "superadmin" &&
+    target.createdBy.trim().toLowerCase() !== ownerKey
+  ) {
+    res.status(403).json({
+      ok: false,
+      error: "Hanya pengunggah atau SuperAdmin yang dapat menghapus model ini.",
+    });
+    return;
+  }
+
+  if (target.source === "upload" || target.source === "folder") {
+    const safeName = path.basename(target.fileName);
+    const targetPath = path.join(MODELS_DIR, safeName);
+    if (path.dirname(targetPath) === MODELS_DIR && fs.existsSync(targetPath)) {
+      try {
+        fs.unlinkSync(targetPath);
+      } catch {
+        // ignore unlink errors
+      }
+    }
+  }
+
+  saveJsonArray(
+    CUSTOM_MODELS_FILE,
+    all.filter((m) => m.id !== modelId)
+  );
+  res.json({ ok: true, message: `Model "${target.title}" dihapus.` });
+});
+
+// Username & Password login (for accounts created by SuperAdmin)
+app.post("/api/auth/login", (req, res) => {
+  const username = String(req.body?.username || "").trim().toLowerCase();
+  const password = String(req.body?.password || "");
+
+  if (!USERNAME_PATTERN.test(username) || !password || password.length > 128) {
+    res.status(400).json({ ok: false, error: "Username atau password tidak valid." });
+    return;
+  }
+
+  const ipRateKey = `ip:${getClientIp(req)}:${username}`;
+  const userRateKey = `user:${username}`;
+  if (
+    !checkRateLimit(ipRateKey, MAX_LOGIN_FAILS) ||
+    !checkRateLimit(userRateKey, MAX_USERNAME_LOGIN_FAILS)
+  ) {
+    res.status(429).json({
+      ok: false,
+      error: "Terlalu banyak percobaan gagal. Tunggu beberapa menit lalu coba kembali.",
+    });
+    return;
+  }
+
+  const users = loadLocalUsers();
+  const user = users.find((u) => u.username === username);
+  const passwordOk = user
+    ? verifyPassword(password, user.passwordSalt, user.passwordHash)
+    : verifyPassword(password, DUMMY_PASSWORD_SALT, DUMMY_PASSWORD_HASH) && false;
+
+  if (!user || !passwordOk) {
+    recordLoginFail(ipRateKey);
+    recordLoginFail(userRateKey);
+    res.status(401).json({ ok: false, error: "Username atau password salah." });
+    return;
+  }
+
+  if (!user.active) {
+    res.status(403).json({
+      ok: false,
+      error: "Akses akun Anda sedang dinonaktifkan oleh SuperAdmin.",
+    });
+    return;
+  }
+
+  clearLoginFails(ipRateKey);
+  clearLoginFails(userRateKey);
+  pruneExpiredSessions();
+  const token = `pa_loc_${crypto.randomBytes(32).toString("hex")}`;
+  localSessions.set(token, {
+    token,
+    username: user.username,
+    expiresAt: Date.now() + SESSION_TTL_MS,
+  });
+
+  res.json({
+    ok: true,
+    token,
+    user: {
+      uid: `local:${user.username}`,
+      username: user.username,
+      email: "",
+      displayName: user.nama,
+      photoURL: "",
+      role: user.role,
+      provider: "local",
+    },
+  });
+});
+
+app.post("/api/auth/logout", (req, res) => {
+  const authHeader = req.headers.authorization || "";
+  if (authHeader.startsWith("Bearer ")) {
+    const token = authHeader.slice(7).trim();
+    if (token.startsWith("pa_loc_")) {
+      localSessions.delete(token);
+    }
+  }
+  res.json({ ok: true });
+});
+
+// SuperAdmin: List local username/password accounts
+app.get("/api/admin/local-users", requireSuperAdmin, (_req, res) => {
+  const users = loadLocalUsers()
+    .sort((a, b) => a.username.localeCompare(b.username))
+    .map(sanitizeLocalUser);
+  res.json({ ok: true, users });
+});
+
+// SuperAdmin: Create or update local username/password account
+app.post("/api/admin/local-users", requireSuperAdmin, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const username = String(req.body?.username || "").trim().toLowerCase();
+  const nama = String(req.body?.nama || "").trim().slice(0, 120);
+  const password = String(req.body?.password || "");
+  const role: UserRole = req.body?.role === "superadmin" ? "superadmin" : "guru";
+  const active = req.body?.active !== false;
+
+  if (!USERNAME_PATTERN.test(username)) {
+    res.status(400).json({
+      ok: false,
+      error: "Username minimal 3 karakter (hanya huruf kecil, angka, titik, strip, atau garis bawah).",
+    });
+    return;
+  }
+  if (!nama) {
+    res.status(400).json({ ok: false, error: "Nama lengkap dan gelar wajib diisi." });
+    return;
+  }
+
+  const users = loadLocalUsers();
+  const existingIdx = users.findIndex((u) => u.username === username);
+  const nowIso = new Date().toISOString();
+
+  if (existingIdx === -1) {
+    if (password.length < 6 || password.length > 128) {
+      res.status(400).json({ ok: false, error: "Password akun baru minimal 6 karakter." });
+      return;
+    }
+    const { salt, hash } = hashPassword(password);
+    const created: LocalUserStored = {
+      username,
+      nama,
+      role,
+      active,
+      passwordSalt: salt,
+      passwordHash: hash,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      createdBy: authUser.email || authUser.username || authUser.uid,
+    };
+    users.push(created);
+    saveLocalUsers(users);
+    res.json({
+      ok: true,
+      message: `Akun "${username}" berhasil dibuat.`,
+      user: sanitizeLocalUser(created),
+    });
+    return;
+  }
+
+  const current = users[existingIdx];
+  // Prevent self-lockout for a local superadmin
+  if (authUser.provider === "local" && authUser.username === username && (!active || role !== "superadmin")) {
+    res.status(400).json({
+      ok: false,
+      error: "Anda tidak dapat menonaktifkan atau menurunkan peran akun yang sedang digunakan.",
+    });
+    return;
+  }
+
+  let nextSalt = current.passwordSalt;
+  let nextHash = current.passwordHash;
+  if (password.length > 0) {
+    if (password.length < 6 || password.length > 128) {
+      res.status(400).json({ ok: false, error: "Password baru minimal 6 karakter." });
+      return;
+    }
+    const hashed = hashPassword(password);
+    nextSalt = hashed.salt;
+    nextHash = hashed.hash;
+  }
+
+  const updated: LocalUserStored = {
+    ...current,
+    nama,
+    role,
+    active,
+    passwordSalt: nextSalt,
+    passwordHash: nextHash,
+    updatedAt: nowIso,
+  };
+  users[existingIdx] = updated;
+  saveLocalUsers(users);
+
+  if (!active) {
+    for (const [tok, sess] of localSessions.entries()) {
+      if (sess.username === username) localSessions.delete(tok);
+    }
+  }
+
+  res.json({
+    ok: true,
+    message: `Akun "${username}" berhasil diperbarui.`,
+    user: sanitizeLocalUser(updated),
+  });
+});
+
+// SuperAdmin: Delete local username/password account
+app.delete("/api/admin/local-users/:username", requireSuperAdmin, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const username = String(req.params.username || "").trim().toLowerCase();
+  if (!USERNAME_PATTERN.test(username)) {
+    res.status(400).json({ ok: false, error: "Username tidak valid." });
+    return;
+  }
+  if (authUser.provider === "local" && authUser.username === username) {
+    res.status(400).json({ ok: false, error: "Tidak dapat menghapus akun yang sedang digunakan." });
+    return;
+  }
+
+  const users = loadLocalUsers();
+  const next = users.filter((u) => u.username !== username);
+  if (next.length === users.length) {
+    res.status(404).json({ ok: false, error: "Akun tidak ditemukan." });
+    return;
+  }
+  saveLocalUsers(next);
+
+  for (const [tok, sess] of localSessions.entries()) {
+    if (sess.username === username) localSessions.delete(tok);
+  }
+
+  res.json({ ok: true, message: `Akun "${username}" berhasil dihapus.` });
+});
+
+// --- Student Accounts (Managed by Wali Kelas / SuperAdmin inside Bank Soal) ---
+app.get("/api/students", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const ownerKey = getTeacherOwnerKey(authUser);
+  const all = loadStudents();
+  const visible =
+    authUser.role === "superadmin"
+      ? all
+      : all.filter((s) => s.createdBy.trim().toLowerCase() === ownerKey);
+  visible.sort(
+    (a, b) =>
+      a.kelas - b.kelas ||
+      a.rombel.localeCompare(b.rombel) ||
+      a.nama.localeCompare(b.nama)
+  );
+  res.json({ ok: true, students: visible.map(sanitizeStudent) });
+});
+
+app.post("/api/students", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const ownerKey = getTeacherOwnerKey(authUser);
+  const username = String(req.body?.username || "").trim().toLowerCase();
+  const nama = String(req.body?.nama || "").trim().slice(0, 120);
+  const rawNisn = String(req.body?.nisn || "").trim();
+  const nisn = rawNisn.replace(/\D/g, "").slice(0, 20);
+  const kelas = Number.parseInt(String(req.body?.kelas || ""), 10);
+  const rombel = String(req.body?.rombel || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9 -]/g, "")
+    .slice(0, 10);
+  const rawJk = String(req.body?.jk || "").trim().toUpperCase();
+  const jk: "L" | "P" | "" = rawJk === "L" || rawJk === "P" ? rawJk : "";
+  const password = String(req.body?.password || "");
+  const active = req.body?.active !== false;
+
+  if (!USERNAME_PATTERN.test(username)) {
+    res.status(400).json({
+      ok: false,
+      error:
+        "Username siswa minimal 3 karakter (hanya huruf kecil, angka, titik, strip, atau garis bawah).",
+    });
+    return;
+  }
+  if (nama.length < 2) {
+    res.status(400).json({ ok: false, error: "Nama lengkap siswa wajib diisi (min. 2 karakter)." });
+    return;
+  }
+  if (rawNisn && nisn.length < 4) {
+    res.status(400).json({ ok: false, error: "NISN harus berupa angka yang valid (min. 4 digit)." });
+    return;
+  }
+  if (!Number.isInteger(kelas) || kelas < 1 || kelas > 6) {
+    res.status(400).json({ ok: false, error: "Pilih kelas siswa antara 1 sampai 6 SD." });
+    return;
+  }
+
+  const students = loadStudents();
+  const existingIdx = students.findIndex((s) => s.username === username);
+  const nowIso = new Date().toISOString();
+
+  if (existingIdx === -1) {
+    if (password.length < 6 || password.length > 128) {
+      res.status(400).json({ ok: false, error: "Password akun siswa baru minimal 6 karakter." });
+      return;
+    }
+    const { salt, hash } = hashPassword(password);
+    const created: StudentStored = {
+      username,
+      nama,
+      nisn,
+      kelas,
+      rombel,
+      jk,
+      active,
+      passwordSalt: salt,
+      passwordHash: hash,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      createdBy: ownerKey,
+    };
+    students.push(created);
+    saveStudents(students);
+    res.json({
+      ok: true,
+      message: `Akun siswa "${nama}" (@${username}) berhasil dibuat.`,
+      student: sanitizeStudent(created),
+    });
+    return;
+  }
+
+  const current = students[existingIdx];
+  if (
+    authUser.role !== "superadmin" &&
+    current.createdBy.trim().toLowerCase() !== ownerKey
+  ) {
+    res.status(403).json({
+      ok: false,
+      error: "Username siswa ini sudah digunakan oleh kelas/guru lain. Pilih username berbeda.",
+    });
+    return;
+  }
+
+  let nextSalt = current.passwordSalt;
+  let nextHash = current.passwordHash;
+  let passwordChanged = false;
+  if (password.length > 0) {
+    if (password.length < 6 || password.length > 128) {
+      res.status(400).json({ ok: false, error: "Password baru siswa minimal 6 karakter." });
+      return;
+    }
+    const hashed = hashPassword(password);
+    nextSalt = hashed.salt;
+    nextHash = hashed.hash;
+    passwordChanged = true;
+  }
+
+  const updated: StudentStored = {
+    ...current,
+    nama,
+    nisn,
+    kelas,
+    rombel,
+    jk,
+    active,
+    passwordSalt: nextSalt,
+    passwordHash: nextHash,
+    updatedAt: nowIso,
+  };
+  students[existingIdx] = updated;
+  saveStudents(students);
+
+  if (!active || passwordChanged) {
+    for (const [tok, sess] of studentSessions.entries()) {
+      if (sess.username === username) studentSessions.delete(tok);
+    }
+  }
+
+  res.json({
+    ok: true,
+    message: `Data akun siswa "${nama}" berhasil diperbarui.`,
+    student: sanitizeStudent(updated),
+  });
+});
+
+app.post("/api/students/bulk", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const ownerKey = getTeacherOwnerKey(authUser);
+  const incoming = Array.isArray(req.body?.students) ? req.body.students : [];
+  if (incoming.length === 0) {
+    res.status(400).json({ ok: false, error: "Tidak ada baris siswa untuk diimport." });
+    return;
+  }
+  if (incoming.length > 100) {
+    res.status(400).json({ ok: false, error: "Maksimal 100 akun siswa per sekali import." });
+    return;
+  }
+
+  const students = loadStudents();
+  const nowIso = new Date().toISOString();
+  let created = 0;
+  let updated = 0;
+  let skipped = 0;
+
+  for (const row of incoming) {
+    if (!row || typeof row !== "object") {
+      skipped++;
+      continue;
+    }
+    const obj = row as Record<string, unknown>;
+    const username = String(obj.username || "").trim().toLowerCase();
+    const nama = String(obj.nama || "").trim().slice(0, 120);
+    const nisn = String(obj.nisn || "").replace(/\D/g, "").slice(0, 20);
+    const kelas = Number.parseInt(String(obj.kelas || "4"), 10);
+    const rombel = String(obj.rombel || "")
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9 -]/g, "")
+      .slice(0, 10);
+    const rawJk = String(obj.jk || "").trim().toUpperCase();
+    const jk: "L" | "P" | "" = rawJk.startsWith("L") ? "L" : rawJk.startsWith("P") ? "P" : "";
+    const password = String(obj.password || "");
+
+    if (!USERNAME_PATTERN.test(username) || nama.length < 2 || !Number.isInteger(kelas) || kelas < 1 || kelas > 6) {
+      skipped++;
+      continue;
+    }
+
+    const idx = students.findIndex((s) => s.username === username);
+    if (idx === -1) {
+      if (password.length < 6 || password.length > 128) {
+        skipped++;
+        continue;
+      }
+      const { salt, hash } = hashPassword(password);
+      students.push({
+        username,
+        nama,
+        nisn,
+        kelas,
+        rombel,
+        jk,
+        active: true,
+        passwordSalt: salt,
+        passwordHash: hash,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        createdBy: ownerKey,
+      });
+      created++;
+    } else {
+      const current = students[idx];
+      if (authUser.role !== "superadmin" && current.createdBy.trim().toLowerCase() !== ownerKey) {
+        skipped++;
+        continue;
+      }
+      let nextSalt = current.passwordSalt;
+      let nextHash = current.passwordHash;
+      if (password.length >= 6 && password.length <= 128) {
+        const hashed = hashPassword(password);
+        nextSalt = hashed.salt;
+        nextHash = hashed.hash;
+      }
+      students[idx] = {
+        ...current,
+        nama,
+        nisn: nisn || current.nisn,
+        kelas,
+        rombel: rombel || current.rombel,
+        jk: jk || current.jk || "",
+        passwordSalt: nextSalt,
+        passwordHash: nextHash,
+        updatedAt: nowIso,
+      };
+      updated++;
+    }
+  }
+
+  saveStudents(students);
+  res.json({
+    ok: true,
+    created,
+    updated,
+    skipped,
+    message: `Import selesai: ${created} ditambahkan, ${updated} diperbarui${
+      skipped > 0 ? `, ${skipped} dilewati` : ""
+    }.`,
+  });
+});
+
+app.delete("/api/students/:username", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const ownerKey = getTeacherOwnerKey(authUser);
+  const username = String(req.params.username || "").trim().toLowerCase();
+  if (!USERNAME_PATTERN.test(username)) {
+    res.status(400).json({ ok: false, error: "Username siswa tidak valid." });
+    return;
+  }
+
+  const students = loadStudents();
+  const target = students.find((s) => s.username === username);
+  if (!target) {
+    res.status(404).json({ ok: false, error: "Akun siswa tidak ditemukan." });
+    return;
+  }
+  if (
+    authUser.role !== "superadmin" &&
+    target.createdBy.trim().toLowerCase() !== ownerKey
+  ) {
+    res.status(403).json({
+      ok: false,
+      error: "Anda tidak memiliki izin menghapus akun siswa kelas lain.",
+    });
+    return;
+  }
+
+  const next = students.filter((s) => s.username !== username);
+  saveStudents(next);
+
+  for (const [tok, sess] of studentSessions.entries()) {
+    if (sess.username === username) studentSessions.delete(tok);
+  }
+
+  res.json({ ok: true, message: `Akun siswa "${target.nama}" berhasil dihapus.` });
+});
+
+// Isolated Student CBT login/logout (tokens prefixed pa_stu_, never accepted on teacher/admin routes)
+app.post("/api/student-auth/login", (req, res) => {
+  const username = String(req.body?.username || "").trim().toLowerCase();
+  const password = String(req.body?.password || "");
+  const examToken = String(req.body?.examToken || "").trim().toUpperCase();
+
+  if (!USERNAME_PATTERN.test(username) || !password || password.length > 128) {
+    res.status(400).json({ ok: false, error: "Masukkan username dan password siswa yang valid." });
+    return;
+  }
+
+  const ipRateKey = `stu_ip:${getClientIp(req)}`;
+  const userRateKey = `stu_user:${username}`;
+  if (
+    !checkRateLimit(ipRateKey, MAX_LOGIN_FAILS) ||
+    !checkRateLimit(userRateKey, MAX_USERNAME_LOGIN_FAILS)
+  ) {
+    res.status(429).json({
+      ok: false,
+      error: "Terlalu banyak percobaan gagal. Tunggu beberapa menit lalu coba kembali.",
+    });
+    return;
+  }
+
+  const students = loadStudents();
+  const student = students.find((s) => s.username === username);
+  const passwordOk = student
+    ? verifyPassword(password, student.passwordSalt, student.passwordHash)
+    : verifyPassword(password, DUMMY_PASSWORD_SALT, DUMMY_PASSWORD_HASH) && false;
+
+  if (!student || !passwordOk) {
+    recordLoginFail(ipRateKey);
+    recordLoginFail(userRateKey);
+    res.status(401).json({ ok: false, error: "Username atau password siswa salah." });
+    return;
+  }
+
+  if (!student.active) {
+    res.status(403).json({
+      ok: false,
+      error: "Akun siswa sedang dinonaktifkan. Hubungi wali kelas Anda.",
+    });
+    return;
+  }
+
+  const ownerKey = student.createdBy.trim().toLowerCase();
+  if (!examToken || !verifyOwnerExamToken(ownerKey, examToken)) {
+    recordLoginFail(ipRateKey);
+    recordLoginFail(userRateKey);
+    res.status(401).json({
+      ok: false,
+      error: "Token Ujian tidak sesuai atau sudah kedaluwarsa. Minta token aktif ke guru/pengawas.",
+    });
+    return;
+  }
+
+  clearLoginFails(ipRateKey);
+  clearLoginFails(userRateKey);
+  pruneStudentSessions();
+  const token = `pa_stu_${crypto.randomBytes(32).toString("hex")}`;
+  studentSessions.set(token, {
+    token,
+    username: student.username,
+    expiresAt: Date.now() + SESSION_TTL_MS,
+  });
+
+  res.json({
+    ok: true,
+    token,
+    student: sanitizeStudent(student),
+  });
+});
+
+app.post("/api/student-auth/logout", (req, res) => {
+  const authHeader = req.headers.authorization || "";
+  if (authHeader.startsWith("Bearer ")) {
+    const token = authHeader.slice(7).trim();
+    if (token.startsWith("pa_stu_")) {
+      studentSessions.delete(token);
+    }
+  }
+  res.json({ ok: true });
+});
+
+// --- Student CBT Exam APIs (strictly scoped to student.createdBy, zero answer keys/PIN leaked) ---
+app.get("/api/student-cbt/active", requireStudentSession, (req, res) => {
+  const student = (req as express.Request & { studentRecord?: StudentStored }).studentRecord!;
+  const ownerKey = student.createdBy.trim().toLowerCase();
+  const allPackets = loadJsonArray<CbtExamPacketStored>(CBT_PACKETS_FILE);
+  const activePacket = allPackets.find(
+    (p) => p.createdBy.trim().toLowerCase() === ownerKey && p.isActive
+  );
+
+  if (!activePacket) {
+    res.status(404).json({
+      ok: false,
+      error: "Belum ada paket ujian yang diaktifkan oleh guru Anda saat ini.",
+    });
+    return;
+  }
+  if (!Array.isArray(activePacket.questions) || activePacket.questions.length === 0) {
+    res.status(404).json({
+      ok: false,
+      error:
+        "Paket ujian aktif belum memiliki naskah soal yang tersinkron ke server. Minta guru menekan tombol Sinkron Ulang Soal di menu Paket Ujian & CBT.",
+    });
+    return;
+  }
+
+  const settings = ensureOwnerCbtSettings(ownerKey);
+  const sessionId = `${ownerKey}::${student.username}::${activePacket.id}`;
+  const liveAll = loadJsonArray<CbtLiveSessionStored>(CBT_LIVE_FILE);
+  let live = liveAll.find((s) => s.id === sessionId);
+  if (!live) {
+    live = {
+      id: sessionId,
+      studentUsername: student.username,
+      studentName: student.nama,
+      studentNisn: student.nisn,
+      kelas: student.kelas,
+      rombel: student.rombel,
+      packetTitle: activePacket.title,
+      answeredCount: 0,
+      totalQuestions: activePacket.questions.length,
+      tabSwitchCount: 0,
+      status: "mengerjakan",
+      lastSeenAt: new Date().toLocaleTimeString("id-ID"),
+      createdBy: ownerKey,
+    };
+    liveAll.unshift(live);
+    saveJsonArray(CBT_LIVE_FILE, liveAll.slice(0, 300));
+  }
+
+  res.json({
+    ok: true,
+    packet: {
+      id: activePacket.id,
+      title: activePacket.title,
+      durationMinutes: activePacket.durationMinutes,
+      schoolName: activePacket.schoolName || "LENTERA GURU",
+      mapel: activePacket.mapel || activePacket.packageLabels[0] || activePacket.title,
+      kelas: activePacket.kelas || student.kelas,
+      fase: activePacket.fase || sdFaseOfServer(student.kelas),
+      examType: activePacket.examType || "tka",
+      packageLabels: activePacket.packageLabels,
+      questionCount: activePacket.questions.length,
+      questions: activePacket.questions.map(stripQuestionForStudent),
+    },
+    rules: {
+      examTitle: settings.examTitle,
+      showScoreAfterSubmit: settings.showScoreAfterSubmit,
+      showReviewAfterSubmit: settings.showReviewAfterSubmit,
+      shuffleQuestions: settings.shuffleQuestions,
+      shuffleOptions: settings.shuffleOptions,
+      antiCheatEnabled: settings.antiCheatEnabled,
+    },
+    session: {
+      id: live.id,
+      status: live.status,
+      tabSwitchCount: live.tabSwitchCount,
+      answeredCount: live.answeredCount,
+      totalQuestions: live.totalQuestions,
+    },
+  });
+});
+
+app.post("/api/student-cbt/heartbeat", requireStudentSession, (req, res) => {
+  const student = (req as express.Request & { studentRecord?: StudentStored }).studentRecord!;
+  const ownerKey = student.createdBy.trim().toLowerCase();
+  const packetId = Number(req.body?.packetId);
+  if (!Number.isFinite(packetId)) {
+    res.status(400).json({ ok: false, error: "ID paket tidak valid." });
+    return;
+  }
+
+  const answeredCount = Math.max(0, Math.min(500, Math.floor(Number(req.body?.answeredCount) || 0)));
+  const clientTabCount = Math.max(
+    0,
+    Math.min(999, Math.floor(Number(req.body?.tabSwitchCount) || 0))
+  );
+  const lockEvent = Boolean(req.body?.lockEvent);
+
+  const sessionId = `${ownerKey}::${student.username}::${packetId}`;
+  const liveAll = loadJsonArray<CbtLiveSessionStored>(CBT_LIVE_FILE);
+  const idx = liveAll.findIndex((s) => s.id === sessionId);
+  if (idx === -1) {
+    res.json({
+      ok: true,
+      status: lockEvent ? "terkunci" : "mengerjakan",
+      remoteUnlocked: false,
+      tabSwitchCount: clientTabCount,
+    });
+    return;
+  }
+
+  const current = liveAll[idx];
+  if (current.status === "selesai") {
+    res.json({
+      ok: true,
+      status: "selesai",
+      remoteUnlocked: false,
+      tabSwitchCount: current.tabSwitchCount,
+    });
+    return;
+  }
+
+  const nextTabCount = Math.max(current.tabSwitchCount, clientTabCount);
+  const nextStatus: CbtLiveSessionStored["status"] = lockEvent ? "terkunci" : current.status;
+  const updated: CbtLiveSessionStored = {
+    ...current,
+    answeredCount,
+    tabSwitchCount: nextTabCount,
+    status: nextStatus,
+    lastSeenAt: new Date().toLocaleTimeString("id-ID"),
+  };
+  liveAll[idx] = updated;
+  saveJsonArray(CBT_LIVE_FILE, liveAll);
+
+  res.json({
+    ok: true,
+    status: updated.status,
+    remoteUnlocked: !lockEvent && updated.status === "mengerjakan",
+    tabSwitchCount: updated.tabSwitchCount,
+  });
+});
+
+app.post("/api/student-cbt/unlock", requireStudentSession, (req, res) => {
+  const student = (req as express.Request & { studentRecord?: StudentStored }).studentRecord!;
+  const ownerKey = student.createdBy.trim().toLowerCase();
+  const packetId = Number(req.body?.packetId);
+  const pin = String(req.body?.pin || "");
+
+  const pinRateKey = `stu_pin:${student.username}`;
+  if (!checkRateLimit(pinRateKey, 10)) {
+    res.status(429).json({
+      ok: false,
+      error: "Terlalu banyak percobaan PIN salah. Minta guru membuka kunci dari Pantau Ujian.",
+    });
+    return;
+  }
+
+  if (!verifyOwnerSupervisorPin(ownerKey, pin)) {
+    recordLoginFail(pinRateKey);
+    res.status(401).json({ ok: false, error: "Kode PIN pengawas tidak sesuai." });
+    return;
+  }
+
+  clearLoginFails(pinRateKey);
+  if (Number.isFinite(packetId)) {
+    const sessionId = `${ownerKey}::${student.username}::${packetId}`;
+    const liveAll = loadJsonArray<CbtLiveSessionStored>(CBT_LIVE_FILE);
+    const idx = liveAll.findIndex((s) => s.id === sessionId);
+    if (idx !== -1 && liveAll[idx].status !== "selesai") {
+      liveAll[idx] = {
+        ...liveAll[idx],
+        status: "mengerjakan",
+        lastSeenAt: new Date().toLocaleTimeString("id-ID"),
+      };
+      saveJsonArray(CBT_LIVE_FILE, liveAll);
+    }
+  }
+
+  res.json({ ok: true, status: "mengerjakan" });
+});
+
+app.post("/api/student-cbt/submit", requireStudentSession, (req, res) => {
+  const student = (req as express.Request & { studentRecord?: StudentStored }).studentRecord!;
+  const ownerKey = student.createdBy.trim().toLowerCase();
+  const packetId = Number(req.body?.packetId);
+  const answers = normalizeIncomingAnswers(req.body?.answers);
+
+  const allPackets = loadJsonArray<CbtExamPacketStored>(CBT_PACKETS_FILE);
+  const packet = allPackets.find(
+    (p) => p.id === packetId && p.createdBy.trim().toLowerCase() === ownerKey
+  );
+  if (!packet || !Array.isArray(packet.questions) || packet.questions.length === 0) {
+    res.status(404).json({ ok: false, error: "Paket ujian tidak ditemukan atau belum siap." });
+    return;
+  }
+
+  let correctCount = 0;
+  let manualCount = 0;
+  let earnedPts = 0;
+  let maxAutoPts = 0;
+  let autoTotal = 0;
+  let answeredCount = 0;
+
+  const reviewItems = packet.questions.map((q) => {
+    const userVal = answers[q.no];
+    if (isStudentAnswerProvided(q, userVal)) answeredCount++;
+    const check = checkStudentAnswerServer(q, userVal);
+    if (check === null) {
+      manualCount++;
+    } else {
+      autoTotal++;
+      maxAutoPts += q.points;
+      if (check) {
+        correctCount++;
+        earnedPts += q.points;
+      }
+    }
+    return {
+      no: q.no,
+      type: q.type,
+      level: q.level,
+      ...(q.stimulus ? { stimulus: q.stimulus } : {}),
+      question: q.question,
+      ...(q.media && q.media.length > 0 ? { media: q.media } : {}),
+      ...(q.options ? { options: q.options } : {}),
+      userAnswer: userVal ?? null,
+      correctSummary: formatServerAnswerSummary(q),
+      correct: check,
+      points: q.points,
+      explanation: q.explanation,
+    };
+  });
+
+  const score = maxAutoPts > 0 ? Math.round((earnedPts / maxAutoPts) * 100) : 0;
+  const totalQuestions = packet.questions.length;
+
+  // Save result automatically into teacher's Rekap Nilai
+  const results = loadSoalResults();
+  const attempt: SoalAttemptStored = {
+    id: Date.now() + Math.floor(Math.random() * 1000),
+    packageId: packet.id,
+    packageTitle: packet.title,
+    examType: packet.examType || "tka",
+    mapel: packet.mapel || packet.packageLabels[0] || packet.title,
+    kelas: packet.kelas || student.kelas,
+    rombel: student.rombel,
+    studentUsername: student.username,
+    studentName: student.nama,
+    studentNisn: student.nisn,
+    score,
+    earnedPts,
+    maxAutoPts,
+    correctCount,
+    autoTotal,
+    answeredCount,
+    totalQuestions,
+    manualCount,
+    submittedAt: new Date().toLocaleString("id-ID"),
+    createdBy: ownerKey,
+  };
+  results.unshift(attempt);
+  saveSoalResults(results.slice(0, 500));
+
+  // Mark live session as selesai
+  const sessionId = `${ownerKey}::${student.username}::${packet.id}`;
+  const liveAll = loadJsonArray<CbtLiveSessionStored>(CBT_LIVE_FILE);
+  const idx = liveAll.findIndex((s) => s.id === sessionId);
+  if (idx !== -1) {
+    liveAll[idx] = {
+      ...liveAll[idx],
+      answeredCount,
+      totalQuestions,
+      status: "selesai",
+      lastSeenAt: new Date().toLocaleTimeString("id-ID"),
+    };
+    saveJsonArray(CBT_LIVE_FILE, liveAll);
+  }
+
+  const settings = ensureOwnerCbtSettings(ownerKey);
+  res.json({
+    ok: true,
+    message: "Jawaban ujian berhasil dikirim dan tercatat di Rekap Nilai guru.",
+    showScore: settings.showScoreAfterSubmit,
+    showReview: settings.showReviewAfterSubmit,
+    answeredCount,
+    totalQuestions,
+    ...(settings.showScoreAfterSubmit
+      ? { score, earnedPts, maxAutoPts, correctCount, autoTotal, manualCount }
+      : {}),
+    ...(settings.showReviewAfterSubmit ? { review: reviewItems } : {}),
+  });
+});
+
+// --- Rekap Nilai CBT (Teacher/SuperAdmin Scoped) ---
+app.get("/api/soal-results", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const ownerKey = getTeacherOwnerKey(authUser);
+  const all = loadSoalResults();
+  const visible =
+    authUser.role === "superadmin"
+      ? all
+      : all.filter((r) => r.createdBy.trim().toLowerCase() === ownerKey);
+  visible.sort((a, b) => b.id - a.id);
+  res.json({ ok: true, results: visible });
+});
+
+app.post("/api/soal-results", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const ownerKey = getTeacherOwnerKey(authUser);
+  const body = req.body || {};
+
+  const studentName = String(body.studentName || "").trim().slice(0, 120);
+  if (studentName.length < 2) {
+    res.status(400).json({ ok: false, error: "Nama siswa wajib diisi untuk menyimpan nilai." });
+    return;
+  }
+
+  const rawType = String(body.examType || "sts").toLowerCase();
+  const examType: SoalAttemptStored["examType"] =
+    rawType === "harian" || rawType === "sts" || rawType === "sas" || rawType === "tka"
+      ? rawType
+      : "sts";
+
+  const clampInt = (val: unknown, min: number, max: number, fallback = 0) => {
+    const n = Number.parseInt(String(val ?? ""), 10);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(min, Math.min(max, n));
+  };
+
+  const record: SoalAttemptStored = {
+    id: Date.now() + Math.floor(Math.random() * 1000),
+    packageId: Number.isFinite(Number(body.packageId)) ? Math.round(Number(body.packageId)) : 0,
+    packageTitle: String(body.packageTitle || "Paket Soal").trim().slice(0, 180),
+    examType,
+    mapel: String(body.mapel || "-").trim().slice(0, 100),
+    kelas: clampInt(body.kelas, 1, 6, 4),
+    rombel: String(body.rombel || "")
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9 -]/g, "")
+      .slice(0, 10),
+    studentUsername: String(body.studentUsername || "")
+      .trim()
+      .toLowerCase()
+      .slice(0, 40),
+    studentName,
+    studentNisn: String(body.studentNisn || "").replace(/\D/g, "").slice(0, 20),
+    score: clampInt(body.score, 0, 100, 0),
+    earnedPts: clampInt(body.earnedPts, 0, 2000, 0),
+    maxAutoPts: clampInt(body.maxAutoPts, 0, 2000, 0),
+    correctCount: clampInt(body.correctCount, 0, 200, 0),
+    autoTotal: clampInt(body.autoTotal, 0, 200, 0),
+    answeredCount: clampInt(body.answeredCount, 0, 200, 0),
+    totalQuestions: clampInt(body.totalQuestions, 0, 200, 0),
+    manualCount: clampInt(body.manualCount, 0, 200, 0),
+    submittedAt: new Date().toLocaleString("id-ID"),
+    createdBy: ownerKey,
+  };
+
+  const items = loadSoalResults();
+  const next = [record, ...items].slice(0, 1000);
+  saveSoalResults(next);
+
+  res.json({
+    ok: true,
+    message: `Nilai "${record.studentName}" (${record.score}) berhasil disimpan ke Rekap Nilai.`,
+    result: record,
+  });
+});
+
+app.delete("/api/soal-results/:id", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const ownerKey = getTeacherOwnerKey(authUser);
+  const targetId = Number(req.params.id);
+  if (!Number.isFinite(targetId)) {
+    res.status(400).json({ ok: false, error: "ID catatan nilai tidak valid." });
+    return;
+  }
+
+  const items = loadSoalResults();
+  const target = items.find((r) => r.id === targetId);
+  if (!target) {
+    res.status(404).json({ ok: false, error: "Catatan nilai tidak ditemukan." });
+    return;
+  }
+  if (
+    authUser.role !== "superadmin" &&
+    target.createdBy.trim().toLowerCase() !== ownerKey
+  ) {
+    res.status(403).json({
+      ok: false,
+      error: "Anda tidak memiliki izin menghapus nilai kelas lain.",
+    });
+    return;
+  }
+
+  saveSoalResults(items.filter((r) => r.id !== targetId));
+  res.json({ ok: true, message: `Catatan nilai "${target.studentName}" dihapus.` });
+});
+
+// --- CBT Settings, Token, PIN Pengawas, Exam Packets & Live Monitor ---
+app.get("/api/cbt/settings", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const ownerKey = getTeacherOwnerKey(authUser);
+  const settings = ensureOwnerCbtSettings(ownerKey);
+  res.json({ ok: true, settings: sanitizeCbtSettings(settings) });
+});
+
+app.put("/api/cbt/settings", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const ownerKey = getTeacherOwnerKey(authUser);
+  const current = ensureOwnerCbtSettings(ownerKey);
+  const body = req.body || {};
+
+  const examTitle =
+    typeof body.examTitle === "string"
+      ? body.examTitle.trim().slice(0, 140) || current.examTitle
+      : current.examTitle;
+  const rawPin =
+    typeof body.supervisorPin === "string" ? body.supervisorPin.replace(/\D/g, "").slice(0, 8) : "";
+  const supervisorPin = rawPin.length >= 4 ? rawPin : current.supervisorPin;
+  const parsedRotate = Number.parseInt(String(body.autoRotateMinutes ?? current.autoRotateMinutes), 10);
+  const autoRotateMinutes = Number.isFinite(parsedRotate)
+    ? Math.max(5, Math.min(180, parsedRotate))
+    : current.autoRotateMinutes;
+
+  const updated: CbtSettingsStored = {
+    ...current,
+    examTitle,
+    supervisorPin,
+    autoRotateMinutes,
+    showScoreAfterSubmit:
+      typeof body.showScoreAfterSubmit === "boolean"
+        ? body.showScoreAfterSubmit
+        : current.showScoreAfterSubmit,
+    showReviewAfterSubmit:
+      typeof body.showReviewAfterSubmit === "boolean"
+        ? body.showReviewAfterSubmit
+        : current.showReviewAfterSubmit,
+    shuffleQuestions:
+      typeof body.shuffleQuestions === "boolean"
+        ? body.shuffleQuestions
+        : current.shuffleQuestions,
+    shuffleOptions:
+      typeof body.shuffleOptions === "boolean" ? body.shuffleOptions : current.shuffleOptions,
+    antiCheatEnabled:
+      typeof body.antiCheatEnabled === "boolean"
+        ? body.antiCheatEnabled
+        : current.antiCheatEnabled,
+    updatedAt: new Date().toISOString(),
+  };
+
+  const all = loadJsonArray<CbtSettingsStored>(CBT_SETTINGS_FILE);
+  const idx = all.findIndex((s) => s.ownerKey === ownerKey);
+  if (idx === -1) all.push(updated);
+  else all[idx] = updated;
+  saveJsonArray(CBT_SETTINGS_FILE, all);
+
+  res.json({
+    ok: true,
+    message: "Pengaturan ujian & proteksi CBT berhasil disimpan.",
+    settings: sanitizeCbtSettings(updated),
+  });
+});
+
+app.post("/api/cbt/settings/rotate-token", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const ownerKey = getTeacherOwnerKey(authUser);
+  const current = ensureOwnerCbtSettings(ownerKey);
+  const rotateMs = Math.max(5, Math.min(180, current.autoRotateMinutes || 15)) * 60 * 1000;
+  const updated: CbtSettingsStored = {
+    ...current,
+    token: generateSecureToken(6),
+    tokenExpiresAt: Date.now() + rotateMs,
+    updatedAt: new Date().toISOString(),
+  };
+  const all = loadJsonArray<CbtSettingsStored>(CBT_SETTINGS_FILE);
+  const idx = all.findIndex((s) => s.ownerKey === ownerKey);
+  if (idx === -1) all.push(updated);
+  else all[idx] = updated;
+  saveJsonArray(CBT_SETTINGS_FILE, all);
+  res.json({ ok: true, settings: sanitizeCbtSettings(updated) });
+});
+
+app.get("/api/cbt/packets", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const ownerKey = getTeacherOwnerKey(authUser);
+  const all = loadJsonArray<CbtExamPacketStored>(CBT_PACKETS_FILE);
+  const visible =
+    authUser.role === "superadmin"
+      ? all
+      : all.filter((p) => p.createdBy.trim().toLowerCase() === ownerKey);
+  visible.sort((a, b) => Number(b.isActive) - Number(a.isActive) || b.id - a.id);
+  res.json({ ok: true, packets: visible.map(sanitizePacketForTeacher) });
+});
+
+app.post("/api/cbt/packets", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const ownerKey = getTeacherOwnerKey(authUser);
+  const title = String(req.body?.title || "").trim().slice(0, 160);
+  const parsedDur = Number.parseInt(String(req.body?.durationMinutes || "60"), 10);
+  const durationMinutes = Number.isFinite(parsedDur) ? Math.max(10, Math.min(240, parsedDur)) : 60;
+  const packageIds = Array.isArray(req.body?.packageIds)
+    ? req.body.packageIds.map((id: unknown) => Number(id)).filter((n: number) => Number.isFinite(n))
+    : [];
+  const packageLabels = Array.isArray(req.body?.packageLabels)
+    ? req.body.packageLabels
+        .map((l: unknown) => String(l || "").trim().slice(0, 80))
+        .filter(Boolean)
+        .slice(0, 20)
+    : [];
+  const questions = sanitizeQuestionsForStorage(req.body?.questions);
+  const schoolName = String(req.body?.schoolName || "").trim().slice(0, 140);
+  const mapel = String(req.body?.mapel || "").trim().slice(0, 100);
+  const parsedKelas = Number.parseInt(String(req.body?.kelas || "0"), 10);
+  const kelas = parsedKelas >= 1 && parsedKelas <= 6 ? parsedKelas : undefined;
+  const faseRaw = String(req.body?.fase || "").toUpperCase();
+  const fase = faseRaw === "A" || faseRaw === "B" || faseRaw === "C" ? faseRaw : kelas ? sdFaseOfServer(kelas) : undefined;
+  const examTypeRaw = String(req.body?.examType || "");
+  const examType = ALLOWED_EXAM_TYPES.has(examTypeRaw)
+    ? (examTypeRaw as CbtExamPacketStored["examType"])
+    : undefined;
+
+  if (title.length < 2) {
+    res.status(400).json({ ok: false, error: "Nama paket ujian wajib diisi." });
+    return;
+  }
+  if (packageIds.length === 0 && packageLabels.length === 0) {
+    res.status(400).json({ ok: false, error: "Pilih minimal 1 soal/kategori untuk paket ujian." });
+    return;
+  }
+
+  const all = loadJsonArray<CbtExamPacketStored>(CBT_PACKETS_FILE);
+  const ownerHasActive = all.some(
+    (p) => p.createdBy.trim().toLowerCase() === ownerKey && p.isActive
+  );
+  const nowStr = new Date().toLocaleString("id-ID");
+  const packet: CbtExamPacketStored = {
+    id: Date.now() + Math.floor(Math.random() * 1000),
+    title,
+    durationMinutes,
+    packageIds,
+    packageLabels,
+    isActive: !ownerHasActive,
+    createdAt: nowStr,
+    createdBy: ownerKey,
+    ...(schoolName ? { schoolName } : {}),
+    ...(mapel ? { mapel } : {}),
+    ...(kelas ? { kelas } : {}),
+    ...(fase ? { fase } : {}),
+    ...(examType ? { examType } : {}),
+    ...(questions.length > 0
+      ? { questions, questionCount: questions.length, syncedAt: nowStr }
+      : { questionCount: 0 }),
+  };
+  all.unshift(packet);
+  saveJsonArray(CBT_PACKETS_FILE, all.slice(0, 100));
+
+  res.json({
+    ok: true,
+    message:
+      questions.length > 0
+        ? `Paket ujian "${title}" dibuat (${questions.length} soal tersinkron ke server).`
+        : `Paket ujian "${title}" berhasil dibuat.`,
+    packet: sanitizePacketForTeacher(packet),
+  });
+});
+
+app.put("/api/cbt/packets/:id/snapshot", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const ownerKey = getTeacherOwnerKey(authUser);
+  const targetId = Number(req.params.id);
+  const all = loadJsonArray<CbtExamPacketStored>(CBT_PACKETS_FILE);
+  const idx = all.findIndex((p) => p.id === targetId);
+  if (idx === -1) {
+    res.status(404).json({ ok: false, error: "Paket ujian tidak ditemukan." });
+    return;
+  }
+  if (
+    authUser.role !== "superadmin" &&
+    all[idx].createdBy.trim().toLowerCase() !== ownerKey
+  ) {
+    res.status(403).json({ ok: false, error: "Anda tidak memiliki izin mengubah paket kelas lain." });
+    return;
+  }
+  const questions = sanitizeQuestionsForStorage(req.body?.questions);
+  if (questions.length === 0) {
+    res.status(400).json({ ok: false, error: "Tidak ada butir soal valid untuk disinkronkan." });
+    return;
+  }
+  const schoolName = String(req.body?.schoolName || all[idx].schoolName || "").trim().slice(0, 140);
+  const mapel = String(req.body?.mapel || all[idx].mapel || "").trim().slice(0, 100);
+  const parsedKelas = Number.parseInt(String(req.body?.kelas ?? all[idx].kelas ?? "0"), 10);
+  const kelas = parsedKelas >= 1 && parsedKelas <= 6 ? parsedKelas : all[idx].kelas;
+  const faseRaw = String(req.body?.fase || all[idx].fase || "").toUpperCase();
+  const fase =
+    faseRaw === "A" || faseRaw === "B" || faseRaw === "C"
+      ? faseRaw
+      : kelas
+        ? sdFaseOfServer(kelas)
+        : all[idx].fase;
+  const examTypeRaw = String(req.body?.examType || all[idx].examType || "");
+  const examType = ALLOWED_EXAM_TYPES.has(examTypeRaw)
+    ? (examTypeRaw as CbtExamPacketStored["examType"])
+    : all[idx].examType;
+  const nowStr = new Date().toLocaleString("id-ID");
+
+  all[idx] = {
+    ...all[idx],
+    questions,
+    questionCount: questions.length,
+    syncedAt: nowStr,
+    ...(schoolName ? { schoolName } : {}),
+    ...(mapel ? { mapel } : {}),
+    ...(kelas ? { kelas } : {}),
+    ...(fase ? { fase } : {}),
+    ...(examType ? { examType } : {}),
+  };
+  saveJsonArray(CBT_PACKETS_FILE, all);
+  res.json({
+    ok: true,
+    message: `${questions.length} soal pada paket "${all[idx].title}" berhasil disinkronkan ke server.`,
+    packet: sanitizePacketForTeacher(all[idx]),
+  });
+});
+
+app.post("/api/cbt/packets/:id/activate", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const ownerKey = getTeacherOwnerKey(authUser);
+  const targetId = Number(req.params.id);
+  const all = loadJsonArray<CbtExamPacketStored>(CBT_PACKETS_FILE);
+  const target = all.find((p) => p.id === targetId);
+  if (!target) {
+    res.status(404).json({ ok: false, error: "Paket ujian tidak ditemukan." });
+    return;
+  }
+  if (
+    authUser.role !== "superadmin" &&
+    target.createdBy.trim().toLowerCase() !== ownerKey
+  ) {
+    res.status(403).json({ ok: false, error: "Anda tidak memiliki izin mengubah paket kelas lain." });
+    return;
+  }
+
+  const targetOwner = target.createdBy.trim().toLowerCase();
+  const next = all.map((p) =>
+    p.createdBy.trim().toLowerCase() === targetOwner
+      ? { ...p, isActive: p.id === targetId }
+      : p
+  );
+  saveJsonArray(CBT_PACKETS_FILE, next);
+  const visible =
+    authUser.role === "superadmin"
+      ? next
+      : next.filter((p) => p.createdBy.trim().toLowerCase() === ownerKey);
+  visible.sort((a, b) => Number(b.isActive) - Number(a.isActive) || b.id - a.id);
+
+  res.json({
+    ok: true,
+    message: `Paket "${target.title}" kini aktif.`,
+    packets: visible.map(sanitizePacketForTeacher),
+  });
+});
+
+app.delete("/api/cbt/packets/:id", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const ownerKey = getTeacherOwnerKey(authUser);
+  const targetId = Number(req.params.id);
+  const all = loadJsonArray<CbtExamPacketStored>(CBT_PACKETS_FILE);
+  const target = all.find((p) => p.id === targetId);
+  if (!target) {
+    res.status(404).json({ ok: false, error: "Paket ujian tidak ditemukan." });
+    return;
+  }
+  if (
+    authUser.role !== "superadmin" &&
+    target.createdBy.trim().toLowerCase() !== ownerKey
+  ) {
+    res.status(403).json({ ok: false, error: "Anda tidak memiliki izin menghapus paket kelas lain." });
+    return;
+  }
+  saveJsonArray(
+    CBT_PACKETS_FILE,
+    all.filter((p) => p.id !== targetId)
+  );
+  res.json({ ok: true, message: `Paket "${target.title}" dihapus.` });
+});
+
+app.get("/api/cbt/live", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const ownerKey = getTeacherOwnerKey(authUser);
+  const all = loadJsonArray<CbtLiveSessionStored>(CBT_LIVE_FILE);
+  const visible =
+    authUser.role === "superadmin"
+      ? all
+      : all.filter((s) => s.createdBy.trim().toLowerCase() === ownerKey);
+  res.json({ ok: true, sessions: visible });
+});
+
+app.post("/api/cbt/live/reset/:id", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const ownerKey = getTeacherOwnerKey(authUser);
+  const targetId = String(req.params.id || "");
+  const all = loadJsonArray<CbtLiveSessionStored>(CBT_LIVE_FILE);
+  const idx = all.findIndex((s) => s.id === targetId);
+  if (idx === -1) {
+    res.status(404).json({ ok: false, error: "Data peserta tidak ditemukan." });
+    return;
+  }
+  if (
+    authUser.role !== "superadmin" &&
+    all[idx].createdBy.trim().toLowerCase() !== ownerKey
+  ) {
+    res.status(403).json({ ok: false, error: "Tidak memiliki izin mengubah sesi kelas lain." });
+    return;
+  }
+  all[idx] = { ...all[idx], status: "mengerjakan", lastSeenAt: new Date().toLocaleTimeString("id-ID") };
+  saveJsonArray(CBT_LIVE_FILE, all);
+  res.json({ ok: true, message: `Kunci layar "${all[idx].studentName}" dibuka kembali.` });
+});
+
+app.delete("/api/cbt/live/:id", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const ownerKey = getTeacherOwnerKey(authUser);
+  const targetId = String(req.params.id || "");
+  const all = loadJsonArray<CbtLiveSessionStored>(CBT_LIVE_FILE);
+  const target = all.find((s) => s.id === targetId);
+  if (!target) {
+    res.status(404).json({ ok: false, error: "Data pantauan tidak ditemukan." });
+    return;
+  }
+  if (
+    authUser.role !== "superadmin" &&
+    target.createdBy.trim().toLowerCase() !== ownerKey
+  ) {
+    res.status(403).json({ ok: false, error: "Tidak memiliki izin menghapus sesi kelas lain." });
+    return;
+  }
+  saveJsonArray(
+    CBT_LIVE_FILE,
+    all.filter((s) => s.id !== targetId)
+  );
+  res.json({ ok: true, message: "Data pantauan peserta dihapus." });
+});
+
+// Update global default AI relay priority mode (SuperAdmin only)
+app.put("/api/settings/engine", requireSuperAdmin, (req, res) => {
+  const nextMode = String(req.body?.engineMode || "auto");
+  if (!ALLOWED_ENGINE_MODES.has(nextMode)) {
+    res.status(400).json({ ok: false, error: "Pilihan mode mesin AI tidak valid." });
+    return;
+  }
+  engineMode = nextMode as EngineMode;
+  res.json({
+    ok: true,
+    message: "Prioritas mesin AI berhasil disimpan.",
+    engineMode,
+    aiConfigured: {
+      gemini: Boolean(ai),
+      groq: Boolean(GROQ_API_KEY),
+    },
+  });
+});
+
+// AI document generation with 10-layer anti-limit relay (Google OR Local allowlist enforced)
+app.post("/api/generate", requireAuthorizedUser, async (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser;
+  const prompt = String(req.body?.prompt || "").trim();
+  const system = String(req.body?.system || "").trim();
+  const requestedModel = String(req.body?.model || "").trim();
+
+  if (!prompt || prompt.length > MAX_PROMPT_LENGTH) {
+    res.status(400).json({ ok: false, error: "Prompt tidak valid atau terlalu panjang." });
+    return;
+  }
+  if (!system || system.length > MAX_SYSTEM_LENGTH) {
+    res.status(400).json({ ok: false, error: "Instruksi sistem tidak valid." });
+    return;
+  }
+
+  const storedMode = authUser?.idToken ? await fetchStoredEngineMode(authUser.idToken) : undefined;
+  const candidates = buildEngineCandidates(requestedModel, storedMode);
+  if (!candidates.length) {
+    res.status(503).json({
+      ok: false,
+      error: "Layanan AI belum aktif di server. Pastikan GEMINI_API_KEY telah diatur pada menu Settings > Secrets.",
+    });
+    return;
+  }
+
+  const errors: string[] = [];
+  for (let i = 0; i < candidates.length; i++) {
+    const candidate = candidates[i];
+    try {
+      const text =
+        candidate.provider === "gemini"
+          ? await callGemini(candidate.model, prompt, system)
+          : await callGroq(candidate.model, prompt, system);
+
+      res.json({
+        ok: true,
+        text,
+        model: candidate.label,
+        provider: candidate.provider,
+      });
+      return;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Gagal menghubungi layanan AI.";
+      errors.push(`${candidate.label}: ${msg}`);
+
+      if (msg.includes("API_KEY_INVALID") || msg.includes("PERMISSION_DENIED") || msg.includes("403")) {
+        res.status(502).json({
+          ok: false,
+          error: "Kunci API Gemini perlu diperiksa pada menu Settings > Secrets.",
+        });
+        return;
+      }
+
+      if (i < candidates.length - 1) {
+        await delay(500 * (i + 1));
+      }
+    }
+  }
+
+  console.error("All AI relay engines failed:", errors[0] || "unknown error");
+  res.status(502).json({
+    ok: false,
+    error: "Semua mesin AI sedang sibuk atau belum merespons. Silakan coba beberapa saat lagi.",
+  });
+});
+
+async function startServer() {
+  const isProd = process.env.NODE_ENV === "production";
+
+  if (!isProd) {
+    const { createServer: createViteServer } = await import("vite");
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: "spa",
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, "dist");
+    if (fs.existsSync(distDir)) {
+      app.use(express.static(distDir));
+      app.get("*", (_req, res) => {
+        res.sendFile(path.join(distDir, "index.html"));
+      });
+    }
+  }
+
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`LENTERA-GURU server listening on http://localhost:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error("Failed to start server:", err);
+  process.exit(1);
+});

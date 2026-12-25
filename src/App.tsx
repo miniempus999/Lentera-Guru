@@ -1,0 +1,2799 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Archive,
+  ArrowLeft,
+  BarChart3,
+  Box,
+  ClipboardList,
+  Edit3,
+  FileText,
+  HardDrive,
+  Layers,
+  LogOut,
+  Menu,
+  MonitorCheck,
+  MonitorPlay,
+  Presentation,
+  School,
+  Settings,
+  ShieldCheck,
+  Users,
+  Wand2,
+  X,
+} from "lucide-react";
+import {
+  DEFAULT_IDENTITY,
+  DEFAULT_SELECTED_DOCS,
+  DEFAULT_STAMP_POS,
+  DOC_DEFINITIONS,
+  LEARNING_MODELS,
+  MAPEL_LIST,
+  SD_MAPEL_LIST,
+  SOAL_EXAM_TYPES,
+  STORAGE_KEYS,
+  faseOf,
+  sdFaseOf,
+} from "./constants";
+import { DashboardSection } from "./components/DashboardSection";
+import { DocumentPaper } from "./components/DocumentPaper";
+import { DraftsSection } from "./components/DraftsSection";
+import { DriveSettingsSection } from "./components/DriveSettingsSection";
+import { GeneratorSection } from "./components/GeneratorSection";
+import { IdentitySection } from "./components/IdentitySection";
+import { LenteraBrand } from "./components/LenteraBrand";
+import { LoginScreen } from "./components/LoginScreen";
+import { MateriEditorSection } from "./components/MateriEditorSection";
+import { MateriLabGallerySection } from "./components/MateriLabGallerySection";
+import { MateriPresenter } from "./components/MateriPresenter";
+import { MateriStudioSection } from "./components/MateriStudioSection";
+import { ModulePreviewSection, UpcomingModuleId } from "./components/ModulePreviewSection";
+import { ResultsSection } from "./components/ResultsSection";
+import { SoalArchiveSection } from "./components/SoalArchiveSection";
+import { SoalCbtPlayer } from "./components/SoalCbtPlayer";
+import { SoalExamConfigSection } from "./components/SoalExamConfigSection";
+import { SoalGeneratorSection } from "./components/SoalGeneratorSection";
+import { SoalMonitorSection } from "./components/SoalMonitorSection";
+import { SoalDocTab, SoalResultsSection } from "./components/SoalResultsSection";
+import { SoalRekapSection } from "./components/SoalRekapSection";
+import { SoalStudentsSection } from "./components/SoalStudentsSection";
+import { StudentPortal } from "./components/StudentPortal";
+import { SuperAdminSection } from "./components/SuperAdminSection";
+import {
+  AppSection,
+  CbtExamPacket,
+  CbtSettings,
+  DocLength,
+  DraftRecord,
+  EngineMode,
+  GeneratedDoc,
+  GeneratorParams,
+  GoogleUserProfile,
+  IdentityImages,
+  ImageSlotKey,
+  JadwalRow,
+  Jenjang,
+  MateriLabId,
+  MateriPackage,
+  MateriParams,
+  MateriSlide,
+  SchoolIdentity,
+  ServerAiSettings,
+  SoalAttemptRecord,
+  SoalExamType,
+  SoalPackage,
+  SoalParams,
+  SoalQuestion,
+  StampPosition,
+  StudentRecord,
+  ToastMessage,
+} from "./types";
+import {
+  buildCustomWordDocumentHtml,
+  buildExportDocumentHtml,
+  buildJadwalHtml,
+  buildSystemPrompt,
+  downloadWordFile,
+} from "./utils/export";
+import { loadGlobalEngineMode } from "./utils/allowedUsers";
+import {
+  checkUserAccess,
+  clearCachedAccessToken,
+  getFirebaseIdToken,
+  initGoogleAuth,
+  signInWithGoogleDrive,
+  signOutGoogle,
+} from "./utils/googleAuth";
+import { DriveAuthError, uploadDocumentToDrive } from "./utils/googleDrive";
+import { loginWithUsernamePassword, logoutLocalSession } from "./utils/localAuth";
+import {
+  copyTextSafe,
+  safeImageDataUrl,
+  sanitizeDocHtml,
+  sanitizeFileName,
+} from "./utils/sanitize";
+import {
+  buildKisiKisiHtml,
+  buildKunciPenskoranHtml,
+  buildNaskahSoalHtml,
+  buildSoalPrompts,
+  getExamMeta,
+  getSoalDocTitle,
+  getTotalSoalCount,
+  parseSoalJsonResponse,
+} from "./utils/soal";
+import { getCbtSettings } from "./utils/cbt";
+import { saveSoalResult } from "./utils/soalResults";
+import { parseImportedSoalFile } from "./utils/soalTransfer";
+import {
+  buildAnimatedSvgPrompt,
+  buildMateriPrompts,
+  createSampleStandalonePackage,
+  parseMateriJsonResponse,
+} from "./utils/materi";
+import { sanitizeAnimatedSvg } from "./utils/svgSanitize";
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function safeLoadJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export default function App() {
+  // Auth state (Google Drive token & local session token strictly kept in JS/React memory)
+  const [authChecking, setAuthChecking] = useState(true);
+  const [signingIn, setSigningIn] = useState(false);
+  const [signingInLocal, setSigningInLocal] = useState(false);
+  const [authNotice, setAuthNotice] = useState("");
+  const [googleUser, setGoogleUser] = useState<GoogleUserProfile | null>(null);
+  const [accessToken, setAccessToken] = useState<string>("");
+  const [localToken, setLocalToken] = useState<string>("");
+  const [studentPortalOpen, setStudentPortalOpen] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    const params = new URLSearchParams(window.location.search);
+    return (
+      params.get("siswa") === "1" ||
+      params.get("mode") === "siswa" ||
+      window.location.pathname.replace(/\/+$/, "") === "/siswa"
+    );
+  });
+  const authProviderRef = useRef<"google" | "local" | null>(null);
+
+  useEffect(() => {
+    authProviderRef.current = googleUser?.provider || null;
+  }, [googleUser]);
+
+  // Server AI configuration (no API keys exposed)
+  const [aiSettings, setAiSettings] = useState<ServerAiSettings>({
+    engineMode: "auto",
+    geminiReady: false,
+    groqReady: false,
+  });
+
+  // Navigation & mobile drawer
+  const [section, setSection] = useState<AppSection>("dashboard");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Identity, images, stamp tuner
+  const [identity, setIdentity] = useState<SchoolIdentity>(DEFAULT_IDENTITY);
+  const [images, setImages] = useState<IdentityImages>({});
+  const [stampPos, setStampPos] = useState<StampPosition>(DEFAULT_STAMP_POS);
+
+  // Generator form state
+  const [jenjang, setJenjang] = useState<Jenjang>("SD");
+  const [kelas, setKelas] = useState<number>(4);
+  const [mapelSelect, setMapelSelect] = useState<string>(MAPEL_LIST[7]); // Matematika default
+  const [mapelLain, setMapelLain] = useState("");
+  const [elemen, setElemen] = useState("");
+  const [materi, setMateri] = useState("");
+  const [waktu, setWaktu] = useState("2 x 35 menit");
+  const [pertemuan, setPertemuan] = useState("2");
+  const [model, setModel] = useState(LEARNING_MODELS[0]);
+  const [catatan, setCatatan] = useState("");
+  const [aiModel, setAiModel] = useState("");
+  const [length, setLength] = useState<DocLength>("sedang");
+  const [selectedDocs, setSelectedDocs] = useState<Set<string>>(
+    () => new Set(DEFAULT_SELECTED_DOCS)
+  );
+  const [jadwalRows, setJadwalRows] = useState<JadwalRow[]>([
+    { hari: "Senin", jam: "07.30 - 08.40", kelas: "IV-A", mapel: "" },
+    { hari: "Rabu", jam: "09.00 - 10.10", kelas: "IV-B", mapel: "" },
+  ]);
+
+  // Generated documents & progress
+  const [docs, setDocs] = useState<Record<string, GeneratedDoc>>({});
+  const [currentDocId, setCurrentDocId] = useState<string>("cp");
+  const [lastParams, setLastParams] = useState<GeneratorParams | null>(null);
+  const [isRunning, setIsRunning] = useState(false);
+  const [progressText, setProgressText] = useState(
+    "Siap. Pilih dokumen lalu tekan Generate dengan AI."
+  );
+  const [progressPercent, setProgressPercent] = useState(0);
+  const abortRef = useRef<AbortController | null>(null);
+
+  // Export & Drive state
+  const [driveSaving, setDriveSaving] = useState<"none" | "single" | "all">("none");
+  const [driveLinks, setDriveLinks] = useState<{ fileUrl: string; folderUrl: string } | null>(null);
+  const [printDocIds, setPrintDocIds] = useState<string[]>([]);
+  const [landscapeMap, setLandscapeMap] = useState<Record<string, boolean>>({});
+
+  // Drafts & UI feedback
+  const [drafts, setDrafts] = useState<DraftRecord[]>([]);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [editSavedIndicator, setEditSavedIndicator] = useState(false);
+  const editTimerRef = useRef<number | null>(null);
+
+  // Bank Soal state
+  const [soalMapelSelect, setSoalMapelSelect] = useState<string>(SD_MAPEL_LIST[2]); // Matematika
+  const [soalMapelLain, setSoalMapelLain] = useState("");
+  const [soalParams, setSoalParams] = useState<SoalParams>(() => {
+    const sts = SOAL_EXAM_TYPES[1];
+    return {
+      kelas: 4,
+      fase: sdFaseOf(4),
+      mapel: SD_MAPEL_LIST[2],
+      materi: "",
+      examType: sts.id,
+      difficulty: "campuran",
+      durationMinutes: sts.defaultDuration,
+      countPg: sts.defaults.pg,
+      countPgKompleks: sts.defaults.pgKompleks,
+      countBenarSalah: sts.defaults.bs,
+      countIsian: sts.defaults.isian,
+      countUraian: sts.defaults.uraian,
+      catatan: "",
+      aiModel: "",
+    };
+  });
+  const [currentSoalPkg, setCurrentSoalPkg] = useState<SoalPackage | null>(null);
+  const [soalArchive, setSoalArchive] = useState<SoalPackage[]>([]);
+  const [isGeneratingSoal, setIsGeneratingSoal] = useState(false);
+  const [soalDriveSaving, setSoalDriveSaving] = useState(false);
+  const [soalDriveLinks, setSoalDriveLinks] = useState<{
+    fileUrl: string;
+    folderUrl: string;
+  } | null>(null);
+  const [soalPrintTab, setSoalPrintTab] = useState<SoalDocTab | null>(null);
+  const [cbtSettings, setCbtSettings] = useState<CbtSettings | null>(null);
+  const [cbtPreviewPkg, setCbtPreviewPkg] = useState<SoalPackage | null>(null);
+  const [cardPrintStudents, setCardPrintStudents] = useState<StudentRecord[]>([]);
+
+  // Materi Interaktif state
+  const [materiMapelSelect, setMateriMapelSelect] = useState<string>(SD_MAPEL_LIST[3]); // IPAS default
+  const [materiMapelLain, setMateriMapelLain] = useState("");
+  const [materiParams, setMateriParams] = useState<MateriParams>(() => ({
+    kelas: 5,
+    fase: sdFaseOf(5),
+    mapel: SD_MAPEL_LIST[3],
+    topik: "",
+    slideCount: 7,
+    avatarStyle: "bu_guru",
+    catatan: "",
+    aiModel: "",
+  }));
+  const [materiArchive, setMateriArchive] = useState<MateriPackage[]>([]);
+  const [currentMateriPkg, setCurrentMateriPkg] = useState<MateriPackage | null>(null);
+  const [presentMateriPkg, setPresentMateriPkg] = useState<MateriPackage | null>(null);
+  const [selectedLabGallery, setSelectedLabGallery] = useState<Exclude<MateriLabId, "none">>("tata_surya");
+  const [isGeneratingMateri, setIsGeneratingMateri] = useState(false);
+
+  const imagesRef = useRef<IdentityImages>({});
+  const stampPosRef = useRef<StampPosition>(DEFAULT_STAMP_POS);
+
+  useEffect(() => {
+    imagesRef.current = images;
+  }, [images]);
+
+  useEffect(() => {
+    stampPosRef.current = stampPos;
+  }, [stampPos]);
+
+  const notify = useCallback((text: string, type: ToastMessage["type"] = "success") => {
+    const id = Date.now() + Math.floor(Math.random() * 1000);
+    setToasts((prev) => [...prev.slice(-3), { id, text, type }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4200);
+  }, []);
+
+  // Safe localStorage persistence with clear quota error warning
+  const persistIdentity = useCallback(
+    (nextId: SchoolIdentity, nextImgs: IdentityImages, nextPos: StampPosition, silent = true) => {
+      try {
+        localStorage.setItem(
+          STORAGE_KEYS.identity,
+          JSON.stringify({ identity: nextId, images: nextImgs, stampPos: nextPos })
+        );
+        if (!silent) notify("Identitas sekolah berhasil disimpan.", "success");
+      } catch {
+        notify(
+          "Penyimpanan browser penuh. Perkecil ukuran gambar logo atau hapus draft lama.",
+          "error"
+        );
+      }
+    },
+    [notify]
+  );
+
+  const persistCurrentDocs = useCallback(
+    (
+      nextDocs: Record<string, GeneratedDoc>,
+      nextCurrent: string,
+      nextParams: GeneratorParams | null
+    ) => {
+      try {
+        localStorage.setItem(
+          STORAGE_KEYS.current,
+          JSON.stringify({ docs: nextDocs, current: nextCurrent, lastParams: nextParams })
+        );
+      } catch {
+        notify(
+          "Penyimpanan sementara penuh. Pertimbangkan menyimpan atau menghapus draft lama.",
+          "error"
+        );
+      }
+    },
+    [notify]
+  );
+
+  const applyGoogleSession = useCallback(
+    (
+      user: { uid: string; email: string | null; displayName: string | null; photoURL: string | null },
+      tokenValue: string,
+      role: GoogleUserProfile["role"],
+      resolvedName: string
+    ) => {
+      const profile: GoogleUserProfile = {
+        uid: user.uid,
+        email: (user.email || "").trim().toLowerCase(),
+        displayName: resolvedName || user.displayName || "",
+        photoURL: user.photoURL || "",
+        role,
+        provider: "google",
+      };
+      setLocalToken("");
+      setGoogleUser(profile);
+      setAccessToken(tokenValue);
+      setAuthNotice("");
+      setIdentity((prev) => {
+        if (!prev.guru && profile.displayName) {
+          const updated = { ...prev, guru: profile.displayName };
+          persistIdentity(updated, imagesRef.current, stampPosRef.current, true);
+          return updated;
+        }
+        return prev;
+      });
+      void loadGlobalEngineMode().then((mode) => {
+        if (mode) {
+          setAiSettings((prev) => ({ ...prev, engineMode: mode }));
+        }
+      });
+    },
+    [persistIdentity]
+  );
+
+  const verifyAndApplyUser = useCallback(
+    async (
+      user: Parameters<typeof checkUserAccess>[0],
+      freshToken: string
+    ): Promise<boolean> => {
+      try {
+        const access = await checkUserAccess(user);
+        if (!access.allowed) {
+          await signOutGoogle().catch(() => {});
+          setGoogleUser(null);
+          setAccessToken("");
+          const msg =
+            access.reason ||
+            "Email Google Anda belum terdaftar. Hubungi SuperAdmin sekolah untuk mendapatkan akses.";
+          setAuthNotice(msg);
+          notify(msg, "error");
+          return false;
+        }
+        applyGoogleSession(user, freshToken, access.role, access.displayName);
+        return true;
+      } catch {
+        await signOutGoogle().catch(() => {});
+        setGoogleUser(null);
+        setAccessToken("");
+        const msg = "Gagal memeriksa izin akses akun Anda. Silakan coba masuk kembali.";
+        setAuthNotice(msg);
+        notify(msg, "error");
+        return false;
+      }
+    },
+    [applyGoogleSession, notify]
+  );
+
+  const handleAuthExpired = useCallback(
+    (message = "Sesi login Anda berakhir. Silakan masuk kembali.") => {
+      abortRef.current?.abort();
+      clearCachedAccessToken();
+      setAccessToken("");
+      setLocalToken("");
+      setGoogleUser(null);
+      setAuthNotice(message);
+      setMobileMenuOpen(false);
+      notify(message, "info");
+    },
+    [notify]
+  );
+
+  const getAuthToken = useCallback(async (): Promise<string | null> => {
+    if (authProviderRef.current === "local") {
+      return localToken || null;
+    }
+    return await getFirebaseIdToken();
+  }, [localToken]);
+
+  // Initial load: local identity/drafts/jadwal + server AI config + Firebase Auth listener
+  useEffect(() => {
+    const savedIdentity = safeLoadJson<{
+      identity?: Partial<SchoolIdentity>;
+      images?: IdentityImages;
+      stampPos?: Partial<StampPosition>;
+    }>(STORAGE_KEYS.identity, {});
+
+    if (savedIdentity.identity) {
+      setIdentity({ ...DEFAULT_IDENTITY, ...savedIdentity.identity });
+    }
+    if (savedIdentity.images) {
+      setImages(savedIdentity.images);
+    }
+    if (savedIdentity.stampPos) {
+      setStampPos({ ...DEFAULT_STAMP_POS, ...savedIdentity.stampPos });
+    }
+
+    const savedJadwal = safeLoadJson<JadwalRow[] | null>(STORAGE_KEYS.jadwal, null);
+    if (Array.isArray(savedJadwal) && savedJadwal.length > 0) {
+      setJadwalRows(savedJadwal);
+    }
+
+    const savedDrafts = safeLoadJson<DraftRecord[]>(STORAGE_KEYS.drafts, []);
+    if (Array.isArray(savedDrafts)) {
+      setDrafts(savedDrafts);
+    }
+
+    const savedSoalArchive = safeLoadJson<SoalPackage[]>(STORAGE_KEYS.soalArchive, []);
+    if (Array.isArray(savedSoalArchive)) {
+      setSoalArchive(savedSoalArchive);
+    }
+
+    const savedSoalCurrent = safeLoadJson<SoalPackage | null>(STORAGE_KEYS.soalCurrent, null);
+    if (savedSoalCurrent && Array.isArray(savedSoalCurrent.questions)) {
+      setCurrentSoalPkg(savedSoalCurrent);
+    }
+
+    const savedMateriArchive = safeLoadJson<MateriPackage[]>(STORAGE_KEYS.materiArchive, []);
+    if (Array.isArray(savedMateriArchive)) {
+      setMateriArchive(savedMateriArchive);
+    }
+
+    const savedMateriCurrent = safeLoadJson<MateriPackage | null>(STORAGE_KEYS.materiCurrent, null);
+    if (savedMateriCurrent && Array.isArray(savedMateriCurrent.slides)) {
+      setCurrentMateriPkg(savedMateriCurrent);
+    }
+
+    const savedCurrent = safeLoadJson<{
+      docs?: Record<string, GeneratedDoc>;
+      current?: string;
+      lastParams?: GeneratorParams | null;
+    } | null>(STORAGE_KEYS.current, null);
+
+    if (savedCurrent?.docs && Object.keys(savedCurrent.docs).length > 0) {
+      const cleanedDocs: Record<string, GeneratedDoc> = {};
+      for (const [k, v] of Object.entries(savedCurrent.docs)) {
+        cleanedDocs[k] = {
+          ...v,
+          status: v.status === "run" || v.status === "wait" ? (v.html ? "done" : "err") : v.status,
+          html: v.html ? sanitizeDocHtml(v.html) : "",
+        };
+      }
+      setDocs(cleanedDocs);
+      const firstKey = Object.keys(cleanedDocs)[0];
+      setCurrentDocId(
+        savedCurrent.current && cleanedDocs[savedCurrent.current] ? savedCurrent.current : firstKey
+      );
+      setLastParams(savedCurrent.lastParams || null);
+    }
+
+    fetch("/api/config")
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.ok) {
+          setAiSettings({
+            engineMode: (data.engineMode as EngineMode) || "auto",
+            geminiReady: Boolean(data.aiConfigured?.gemini),
+            groqReady: Boolean(data.aiConfigured?.groq),
+          });
+        }
+      })
+      .catch(() => {
+        notify("Gagal memuat status server AI.", "error");
+      });
+
+    const unsubscribe = initGoogleAuth(
+      (user, freshToken) => {
+        if (authProviderRef.current === "local") {
+          setAccessToken(freshToken);
+          setAuthChecking(false);
+          return;
+        }
+        void verifyAndApplyUser(user, freshToken).finally(() => {
+          setAuthChecking(false);
+        });
+      },
+      () => {
+        if (authProviderRef.current !== "local") {
+          setGoogleUser(null);
+          setAccessToken("");
+        }
+        setAuthChecking(false);
+      }
+    );
+
+    return () => {
+      unsubscribe();
+    };
+  }, [verifyAndApplyUser, notify]);
+
+  // Load CBT settings on demand when entering Bank Soal workspace
+  useEffect(() => {
+    const active = Boolean(
+      googleUser && (googleUser.provider === "local" ? localToken : accessToken)
+    );
+    const inSoal =
+      section === "soal" ||
+      section === "soal_hasil" ||
+      section === "soal_ujian" ||
+      section === "soal_pantau" ||
+      section === "soal_cbt" ||
+      section === "soal_siswa" ||
+      section === "soal_rekap" ||
+      section === "soal_arsip";
+    if (!active || !inSoal || cbtSettings) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const token = await getAuthToken();
+        if (!token || cancelled) return;
+        const loaded = await getCbtSettings(token);
+        if (!cancelled) setCbtSettings(loaded);
+      } catch {
+        // Silent; SoalExamConfigSection surfaces errors explicitly when opened
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [googleUser, localToken, accessToken, section, cbtSettings, getAuthToken]);
+
+  const handleGoogleSignIn = async () => {
+    setSigningIn(true);
+    setAuthNotice("");
+    try {
+      const { user, accessToken: freshToken } = await signInWithGoogleDrive();
+      const allowed = await verifyAndApplyUser(user, freshToken);
+      if (allowed) {
+        setSection("dashboard");
+        notify(
+          `Terhubung ke Google Drive (${user.displayName || user.email || "Akun Google"}).`,
+          "success"
+        );
+      }
+    } catch (err) {
+      const rawMessage = err instanceof Error ? err.message : "";
+      const message = rawMessage.includes("popup-closed-by-user")
+        ? "Jendela masuk Google ditutup sebelum selesai. Silakan coba lagi."
+        : rawMessage.includes("popup-blocked")
+          ? "Browser memblokir jendela masuk Google. Izinkan pop-up lalu coba kembali."
+          : rawMessage || "Gagal masuk dengan akun Google.";
+      setAuthNotice(message);
+      notify(message, "error");
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleLocalSignIn = async (username: string, password: string) => {
+    setSigningInLocal(true);
+    setAuthNotice("");
+    try {
+      const { token: sessToken, user } = await loginWithUsernamePassword(username, password);
+      setAccessToken("");
+      setLocalToken(sessToken);
+      setGoogleUser(user);
+      setIdentity((prev) => {
+        if (!prev.guru && user.displayName) {
+          const updated = { ...prev, guru: user.displayName };
+          persistIdentity(updated, imagesRef.current, stampPosRef.current, true);
+          return updated;
+        }
+        return prev;
+      });
+      setSection("dashboard");
+      notify(`Selamat datang, ${user.displayName}!`, "success");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Gagal masuk dengan username.";
+      setAuthNotice(message);
+      notify(message, "error");
+    } finally {
+      setSigningInLocal(false);
+    }
+  };
+
+  const handleConnectDriveOptional = async () => {
+    try {
+      if (googleUser?.provider === "google") {
+        await handleGoogleSignIn();
+        return;
+      }
+      const { accessToken: freshToken } = await signInWithGoogleDrive();
+      setAccessToken(freshToken);
+      notify("Google Drive berhasil dihubungkan untuk sesi ini.", "success");
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : "";
+      const message = raw.includes("popup-closed-by-user")
+        ? "Jendela penghubung Google Drive ditutup sebelum selesai."
+        : raw.includes("popup-blocked")
+          ? "Browser memblokir pop-up Google. Izinkan pop-up lalu coba lagi."
+          : raw || "Gagal menghubungkan Google Drive.";
+      notify(message, "error");
+    }
+  };
+
+  const handleSignOut = async () => {
+    abortRef.current?.abort();
+    if (localToken) {
+      await logoutLocalSession(localToken);
+    }
+    await signOutGoogle().catch(() => {});
+    setAccessToken("");
+    setLocalToken("");
+    setGoogleUser(null);
+    setDriveLinks(null);
+    setMobileMenuOpen(false);
+    setAuthNotice("");
+    notify("Anda telah keluar dari aplikasi.", "info");
+  };
+
+  const handleChangeIdentity = (patch: Partial<SchoolIdentity>) => {
+    setIdentity((prev) => {
+      const next = { ...prev, ...patch };
+      persistIdentity(next, images, stampPos, true);
+      return next;
+    });
+  };
+
+  const handleUpdateImage = (key: ImageSlotKey, dataUrl: string | undefined) => {
+    setImages((prev) => {
+      const next = { ...prev };
+      if (dataUrl) {
+        next[key] = dataUrl;
+      } else {
+        delete next[key];
+      }
+      persistIdentity(identity, next, stampPos, true);
+      return next;
+    });
+  };
+
+  const handleChangeStampPos = (next: StampPosition) => {
+    setStampPos(next);
+    persistIdentity(identity, images, next, true);
+  };
+
+  const buildCurrentParams = (): GeneratorParams => {
+    const mapel = mapelSelect === "Lainnya" ? mapelLain.trim() : mapelSelect;
+    return {
+      jenjang,
+      kelas,
+      fase: faseOf(kelas),
+      mapel,
+      elemen: elemen.trim(),
+      materi: materi.trim(),
+      waktu: waktu.trim() || "2 x 35 menit",
+      pertemuan,
+      model,
+      catatan: catatan.trim(),
+      length,
+      aiModel,
+    };
+  };
+
+  const generateSingleDoc = async (
+    id: string,
+    p: GeneratorParams,
+    controller: AbortController
+  ): Promise<boolean> => {
+    const def = DOC_DEFINITIONS.find((d) => d.id === id);
+    if (!def) return false;
+
+    if (def.nonAi && id === "jadwal") {
+      const html = sanitizeDocHtml(buildJadwalHtml(jadwalRows, p, identity));
+      setDocs((prev) => {
+        const next: Record<string, GeneratedDoc> = {
+          ...prev,
+          [id]: { status: "done", html, params: p, model: "Tabel Cepat" },
+        };
+        persistCurrentDocs(next, id, p);
+        return next;
+      });
+      return true;
+    }
+
+    setDocs((prev) => ({
+      ...prev,
+      [id]: { status: "run", html: "", params: p },
+    }));
+
+    try {
+      const authToken = await getAuthToken();
+      if (!authToken) {
+        handleAuthExpired("Sesi login berakhir. Silakan masuk kembali untuk melanjutkan.");
+        return false;
+      }
+
+      const res = await fetch("/api/generate", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          model: p.aiModel || "",
+          prompt: `Buat dokumen: ${def.name}.\nKetentuan: ${def.guide}`,
+          system: buildSystemPrompt(p, identity),
+        }),
+        signal: controller.signal,
+      });
+
+      if (res.status === 401) {
+        handleAuthExpired("Sesi Google berakhir. Silakan masuk kembali untuk melanjutkan.");
+        return false;
+      }
+
+      const data = await res.json();
+      if (res.status === 403) {
+        await signOutGoogle().catch(() => {});
+        handleAuthExpired(
+          data?.error ||
+            "Akses akun Anda telah dinonaktifkan atau belum terdaftar oleh SuperAdmin."
+        );
+        return false;
+      }
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "Gagal menghasilkan dokumen.");
+      }
+
+      const cleanHtml = sanitizeDocHtml(String(data.text || ""));
+      setDocs((prev) => {
+        const next: Record<string, GeneratedDoc> = {
+          ...prev,
+          [id]: {
+            status: "done",
+            html: cleanHtml,
+            params: p,
+            model: data.model || "Gemini",
+          },
+        };
+        persistCurrentDocs(next, id, p);
+        return next;
+      });
+      return true;
+    } catch (err) {
+      const isAbort = err instanceof DOMException && err.name === "AbortError";
+      const message = isAbort
+        ? "Proses dihentikan oleh pengguna."
+        : err instanceof Error
+          ? err.message
+          : "Gagal membuat dokumen.";
+
+      setDocs((prev) => {
+        const next: Record<string, GeneratedDoc> = {
+          ...prev,
+          [id]: { status: "err", html: "", params: p, error: message },
+        };
+        persistCurrentDocs(next, id, p);
+        return next;
+      });
+
+      if (!isAbort) {
+        notify(`${def.shortName}: ${message}`, "error");
+      }
+      return false;
+    }
+  };
+
+  const handleGenerateAll = async () => {
+    const p = buildCurrentParams();
+    if (!p.mapel) {
+      notify("Isi nama mata pelajaran terlebih dahulu.", "error");
+      return;
+    }
+    if (!p.materi) {
+      notify("Isi topik atau materi pembelajaran terlebih dahulu.", "error");
+      return;
+    }
+    if (selectedDocs.size === 0) {
+      notify("Pilih minimal satu dokumen perangkat ajar.", "error");
+      return;
+    }
+
+    const ids = DOC_DEFINITIONS.map((d) => d.id).filter((id) => selectedDocs.has(id));
+    const initialDocs: Record<string, GeneratedDoc> = {};
+    for (const id of ids) {
+      initialDocs[id] = { status: "wait", html: "", params: p };
+    }
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setIsRunning(true);
+    setLastParams(p);
+    setDocs(initialDocs);
+    setCurrentDocId(ids[0]);
+    setProgressPercent(0);
+    setSection("hasil");
+    setDriveLinks(null);
+
+    let completed = 0;
+    let aiCount = 0;
+    let aborted = false;
+
+    for (const id of ids) {
+      if (controller.signal.aborted) {
+        aborted = true;
+        break;
+      }
+      const def = DOC_DEFINITIONS.find((d) => d.id === id);
+      if (!def) continue;
+
+      if (!def.nonAi && aiCount > 0) {
+        setProgressText(`Jeda singkat mencegah antrean... (${completed}/${ids.length})`);
+        await sleep(1200);
+        if (controller.signal.aborted) {
+          aborted = true;
+          break;
+        }
+      }
+
+      setCurrentDocId(id);
+      setProgressText(`Menulis ${def.name}... (${completed + 1}/${ids.length})`);
+      await generateSingleDoc(id, p, controller);
+      if (controller.signal.aborted) {
+        aborted = true;
+        break;
+      }
+      if (!def.nonAi) aiCount++;
+      completed++;
+      setProgressPercent((completed / ids.length) * 100);
+    }
+
+    setIsRunning(false);
+    if (aborted) {
+      setProgressText(`Dihentikan pada ${completed}/${ids.length} dokumen.`);
+    } else {
+      setProgressText(`Selesai ${completed}/${ids.length} dokumen.`);
+      notify("Semua dokumen selesai diproses. Silakan periksa dan simpan.", "success");
+    }
+  };
+
+  const handleStop = () => {
+    abortRef.current?.abort();
+  };
+
+  const handleRegenCurrent = async () => {
+    if (isRunning || !currentDocId || !docs[currentDocId]) return;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setIsRunning(true);
+    const base = docs[currentDocId].params || buildCurrentParams();
+    const ok = await generateSingleDoc(
+      currentDocId,
+      { ...base, aiModel: aiModel || base.aiModel },
+      controller
+    );
+    setIsRunning(false);
+    if (ok) notify("Dokumen berhasil diperbarui.", "success");
+  };
+
+  const handleEditDocHtml = (docId: string, cleanHtml: string) => {
+    setDocs((prev) => {
+      if (!prev[docId]) return prev;
+      const next: Record<string, GeneratedDoc> = {
+        ...prev,
+        [docId]: { ...prev[docId], html: cleanHtml },
+      };
+      persistCurrentDocs(next, currentDocId, lastParams);
+      return next;
+    });
+    setEditSavedIndicator(true);
+    if (editTimerRef.current) window.clearTimeout(editTimerRef.current);
+    editTimerRef.current = window.setTimeout(() => setEditSavedIndicator(false), 2400);
+  };
+
+  const handleSaveDraft = () => {
+    const docIds = Object.keys(docs);
+    if (docIds.length === 0) {
+      notify("Belum ada dokumen untuk disimpan sebagai draft.", "error");
+      return;
+    }
+    const p = lastParams || buildCurrentParams();
+    const draft: DraftRecord = {
+      id: Date.now(),
+      title: `${p.mapel} · Kelas ${p.kelas} · ${p.materi || "-"}`,
+      date: new Date().toLocaleString("id-ID"),
+      docs,
+      lastParams: p,
+      formSnapshot: {
+        jenjang,
+        kelas,
+        mapelSelect,
+        mapelLain,
+        elemen,
+        materi,
+        waktu,
+        pertemuan,
+        model,
+        catatan,
+        aiModel,
+        length,
+      },
+    };
+    const nextDrafts = [draft, ...drafts].slice(0, 30);
+    try {
+      localStorage.setItem(STORAGE_KEYS.drafts, JSON.stringify(nextDrafts));
+      setDrafts(nextDrafts);
+      notify("Draft berhasil disimpan.", "success");
+    } catch {
+      notify("Penyimpanan browser penuh. Hapus beberapa draft lama terlebih dahulu.", "error");
+    }
+  };
+
+  const handleOpenDraft = (draft: DraftRecord) => {
+    const sanitizedDocs: Record<string, GeneratedDoc> = {};
+    for (const [k, v] of Object.entries(draft.docs || {})) {
+      sanitizedDocs[k] = {
+        ...v,
+        html: v.html ? sanitizeDocHtml(v.html) : "",
+      };
+    }
+    setDocs(sanitizedDocs);
+    setLastParams(draft.lastParams);
+    const firstKey = Object.keys(sanitizedDocs)[0] || "cp";
+    setCurrentDocId(firstKey);
+    if (draft.formSnapshot) {
+      setJenjang(draft.formSnapshot.jenjang);
+      setKelas(draft.formSnapshot.kelas);
+      setMapelSelect(draft.formSnapshot.mapelSelect);
+      setMapelLain(draft.formSnapshot.mapelLain);
+      setElemen(draft.formSnapshot.elemen);
+      setMateri(draft.formSnapshot.materi);
+      setWaktu(draft.formSnapshot.waktu);
+      setPertemuan(draft.formSnapshot.pertemuan);
+      setModel(draft.formSnapshot.model);
+      setCatatan(draft.formSnapshot.catatan);
+      setAiModel(draft.formSnapshot.aiModel);
+      setLength(draft.formSnapshot.length);
+    }
+    setSection("hasil");
+    notify("Draft berhasil dibuka.", "success");
+  };
+
+  const handleDeleteDraft = (id: number) => {
+    const next = drafts.filter((d) => d.id !== id);
+    setDrafts(next);
+    try {
+      localStorage.setItem(STORAGE_KEYS.drafts, JSON.stringify(next));
+      notify("Draft dihapus.", "info");
+    } catch {
+      // Ignore write failure on delete
+    }
+  };
+
+  const handleExportWord = async (all: boolean) => {
+    const ids = (all ? DOC_DEFINITIONS.map((d) => d.id) : [currentDocId]).filter(
+      (id) => Boolean(docs[id]?.html)
+    );
+    if (!ids.length) {
+      notify("Belum ada dokumen yang selesai untuk diekspor.", "error");
+      return;
+    }
+    try {
+      const html = await buildExportDocumentHtml(
+        ids,
+        docs,
+        identity,
+        images,
+        stampPos,
+        landscapeMap
+      );
+      const p = docs[ids[0]].params;
+      const defName = DOC_DEFINITIONS.find((d) => d.id === ids[0])?.name || "Dokumen";
+      const title = `${all ? "Perangkat Ajar" : defName} - ${p.mapel} Kelas ${p.kelas}`;
+      downloadWordFile(html, title);
+      notify("File Word (.doc) berhasil diunduh.", "success");
+    } catch {
+      notify("Gagal membuat file Word.", "error");
+    }
+  };
+
+  const isDocLandscape = useCallback(
+    (id: string) => (id in landscapeMap ? landscapeMap[id] : id === "promes"),
+    [landscapeMap]
+  );
+
+  const handlePrintDocs = (all: boolean) => {
+    const ids = (all ? DOC_DEFINITIONS.map((d) => d.id) : [currentDocId]).filter(
+      (id) => Boolean(docs[id]?.html)
+    );
+    if (!ids.length) {
+      notify("Belum ada dokumen yang selesai untuk dicetak.", "error");
+      return;
+    }
+
+    const existingStyle = document.getElementById("dynamic-print-page");
+    if (existingStyle) existingStyle.remove();
+
+    const singleLandscape = ids.length === 1 && isDocLandscape(ids[0]);
+    if (singleLandscape) {
+      const styleEl = document.createElement("style");
+      styleEl.id = "dynamic-print-page";
+      styleEl.textContent = "@media print { @page { size: A4 landscape; margin: 1cm; } }";
+      document.head.appendChild(styleEl);
+    }
+
+    const cleanup = () => {
+      const el = document.getElementById("dynamic-print-page");
+      if (el) el.remove();
+      window.removeEventListener("afterprint", cleanup);
+    };
+    window.addEventListener("afterprint", cleanup);
+
+    setPrintDocIds(ids);
+    window.setTimeout(() => {
+      window.print();
+      window.setTimeout(cleanup, 2000);
+    }, 200);
+  };
+
+  const handleSaveDrive = async (all: boolean) => {
+    if (!accessToken) {
+      notify(
+        "Hubungkan Google Drive terlebih dahulu pada menu Drive & Pengaturan untuk menyimpan file.",
+        "info"
+      );
+      setSection("drive");
+      return;
+    }
+
+    const ids = (all ? DOC_DEFINITIONS.map((d) => d.id) : [currentDocId]).filter(
+      (id) => Boolean(docs[id]?.html)
+    );
+    if (!ids.length) {
+      notify("Belum ada dokumen yang selesai untuk disimpan ke Drive.", "error");
+      return;
+    }
+
+    setDriveSaving(all ? "all" : "single");
+    try {
+      const htmlContent = await buildExportDocumentHtml(
+        ids,
+        docs,
+        identity,
+        images,
+        stampPos,
+        landscapeMap
+      );
+      const p = docs[ids[0]].params;
+      const defName = DOC_DEFINITIONS.find((d) => d.id === ids[0])?.name || "Dokumen";
+      const title = sanitizeFileName(
+        `${all ? "Perangkat_Ajar_Lengkap" : defName}_${p.mapel}_Kelas_${p.kelas}`
+      );
+
+      const saved = await uploadDocumentToDrive(accessToken, title, htmlContent);
+      setDriveLinks({
+        fileUrl: saved.fileUrl,
+        folderUrl: saved.folderUrl,
+      });
+      notify("Berhasil disimpan ke Google Drive (folder Perangkat Ajar AI).", "success");
+    } catch (err) {
+      if (err instanceof DriveAuthError) {
+        if (googleUser?.provider === "local") {
+          clearCachedAccessToken();
+          setAccessToken("");
+          notify("Koneksi Google Drive berakhir. Silakan hubungkan kembali.", "info");
+          return;
+        }
+        handleAuthExpired(err.message);
+        return;
+      }
+      notify(err instanceof Error ? err.message : "Gagal menyimpan ke Google Drive.", "error");
+    } finally {
+      setDriveSaving("none");
+    }
+  };
+
+  const handleCopyCurrentText = async () => {
+    const el = document.querySelector(".paper-sheet .doc-body") as HTMLElement | null;
+    if (!el) return;
+    const ok = await copyTextSafe(el.innerText);
+    notify(
+      ok ? "Teks dokumen disalin ke clipboard." : "Gagal menyalin teks.",
+      ok ? "success" : "error"
+    );
+  };
+
+  const handleCopyDriveLink = async () => {
+    if (!driveLinks?.fileUrl) return;
+    const ok = await copyTextSafe(driveLinks.fileUrl);
+    notify(
+      ok ? "Link Google Drive disalin ke clipboard." : "Gagal menyalin link.",
+      ok ? "success" : "error"
+    );
+  };
+
+  const handleUpdateJadwal = (rows: JadwalRow[]) => {
+    setJadwalRows(rows);
+    try {
+      localStorage.setItem(STORAGE_KEYS.jadwal, JSON.stringify(rows));
+    } catch {
+      // Ignore quota errors on small schedule rows
+    }
+  };
+
+  // --- Bank Soal Handlers ---
+  const persistSoalCurrent = useCallback(
+    (pkg: SoalPackage | null) => {
+      try {
+        if (pkg) {
+          localStorage.setItem(STORAGE_KEYS.soalCurrent, JSON.stringify(pkg));
+        } else {
+          localStorage.removeItem(STORAGE_KEYS.soalCurrent);
+        }
+      } catch {
+        notify("Penyimpanan browser penuh. Hapus beberapa arsip soal lama.", "error");
+      }
+    },
+    [notify]
+  );
+
+  const persistSoalArchive = useCallback(
+    (items: SoalPackage[]) => {
+      try {
+        localStorage.setItem(STORAGE_KEYS.soalArchive, JSON.stringify(items));
+      } catch {
+        notify("Penyimpanan browser penuh. Hapus beberapa arsip soal lama.", "error");
+      }
+    },
+    [notify]
+  );
+
+  // --- Materi Interaktif Handlers ---
+  const persistMateriCurrent = useCallback(
+    (pkg: MateriPackage | null) => {
+      try {
+        if (pkg) {
+          localStorage.setItem(STORAGE_KEYS.materiCurrent, JSON.stringify(pkg));
+        } else {
+          localStorage.removeItem(STORAGE_KEYS.materiCurrent);
+        }
+      } catch {
+        notify("Penyimpanan browser penuh. Kurangi ukuran foto di slide atau hapus arsip lama.", "error");
+      }
+    },
+    [notify]
+  );
+
+  const persistMateriArchive = useCallback(
+    (items: MateriPackage[]) => {
+      try {
+        localStorage.setItem(STORAGE_KEYS.materiArchive, JSON.stringify(items));
+      } catch {
+        notify("Penyimpanan browser penuh. Hapus beberapa materi lama.", "error");
+      }
+    },
+    [notify]
+  );
+
+  const handleSaveMateriToArchive = useCallback(
+    (pkg: MateriPackage) => {
+      setCurrentMateriPkg(pkg);
+      persistMateriCurrent(pkg);
+      setMateriArchive((prev) => {
+        const idx = prev.findIndex((x) => x.id === pkg.id);
+        const next =
+          idx >= 0 ? prev.map((x, i) => (i === idx ? pkg : x)) : [pkg, ...prev];
+        persistMateriArchive(next);
+        return next;
+      });
+      notify("Materi interaktif tersimpan ke arsip.", "success");
+    },
+    [notify, persistMateriArchive, persistMateriCurrent]
+  );
+
+  const handleDeleteMateri = useCallback(
+    (id: number) => {
+      setMateriArchive((prev) => {
+        const next = prev.filter((x) => x.id !== id);
+        persistMateriArchive(next);
+        return next;
+      });
+      if (currentMateriPkg?.id === id) {
+        setCurrentMateriPkg(null);
+        persistMateriCurrent(null);
+      }
+      notify("Materi dihapus dari arsip.", "info");
+    },
+    [currentMateriPkg, notify, persistMateriArchive, persistMateriCurrent]
+  );
+
+  const handleGenerateMateri = async () => {
+    const resolvedMapel =
+      materiMapelSelect === "Muatan Lokal / Lainnya"
+        ? materiMapelLain.trim() || "Muatan Lokal"
+        : materiMapelSelect;
+    const resolvedTopik = materiParams.topik.trim();
+    if (resolvedTopik.length < 3) {
+      notify("Tuliskan topik atau materi pelajaran terlebih dahulu.", "error");
+      return;
+    }
+
+    const paramsToUse: MateriParams = {
+      ...materiParams,
+      fase: sdFaseOf(materiParams.kelas),
+      mapel: resolvedMapel,
+      topik: resolvedTopik,
+      catatan: materiParams.catatan.trim(),
+    };
+
+    setIsGeneratingMateri(true);
+    try {
+      const authToken = await getAuthToken();
+      if (!authToken) {
+        handleAuthExpired("Sesi login berakhir. Silakan masuk kembali untuk melanjutkan.");
+        return;
+      }
+
+      const { system, prompt } = buildMateriPrompts(paramsToUse);
+      const res = await fetch("/api/generate", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          model: paramsToUse.aiModel || "",
+          system,
+          prompt,
+        }),
+      });
+
+      if (res.status === 401) {
+        handleAuthExpired("Sesi login berakhir. Silakan masuk kembali untuk melanjutkan.");
+        return;
+      }
+
+      const data = await res.json();
+      if (res.status === 403) {
+        await signOutGoogle().catch(() => {});
+        handleAuthExpired(
+          data?.error ||
+            "Akses akun Anda telah dinonaktifkan atau belum terdaftar oleh SuperAdmin."
+        );
+        return;
+      }
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "Gagal menyusun slide materi interaktif.");
+      }
+
+      const newPkg = parseMateriJsonResponse(
+        String(data.text || ""),
+        paramsToUse,
+        data.model || "Gemini"
+      );
+
+      setMateriParams(paramsToUse);
+      handleSaveMateriToArchive(newPkg);
+      setSection("materi_edit");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      notify(`Berhasil membuat ${newPkg.slides.length} slide interaktif.`, "success");
+    } catch (err) {
+      notify(
+        err instanceof Error ? err.message : "Gagal membuat materi interaktif.",
+        "error"
+      );
+    } finally {
+      setIsGeneratingMateri(false);
+    }
+  };
+
+  const handleGenerateSlideSvg = async (
+    slide: MateriSlide,
+    params: MateriParams
+  ): Promise<string> => {
+    const authToken = await getAuthToken();
+    if (!authToken) {
+      handleAuthExpired("Sesi login berakhir. Silakan masuk kembali untuk melanjutkan.");
+      throw new Error("Sesi login berakhir.");
+    }
+    const { system, prompt } = buildAnimatedSvgPrompt(slide, params);
+    const res = await fetch("/api/generate", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({
+        model: params.aiModel || "",
+        system,
+        prompt,
+      }),
+    });
+    if (res.status === 401) {
+      handleAuthExpired("Sesi login berakhir. Silakan masuk kembali untuk melanjutkan.");
+      throw new Error("Sesi login berakhir.");
+    }
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || "Gagal membuat ilustrasi animasi AI.");
+    }
+    const clean = sanitizeAnimatedSvg(String(data.text || ""));
+    if (!clean) {
+      throw new Error("Hasil ilustrasi SVG dari AI belum rapi. Silakan coba klik ulang.");
+    }
+    return clean;
+  };
+
+  const handlePresentStandaloneLab = (labId: Exclude<MateriLabId, "none">) => {
+    const samplePkg = createSampleStandalonePackage(labId, materiParams.avatarStyle);
+    setPresentMateriPkg(samplePkg);
+    setSection("materi_present");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleSelectSoalExamType = (type: SoalExamType) => {
+    const meta = getExamMeta(type);
+    setSoalParams((prev) => ({
+      ...prev,
+      examType: type,
+      durationMinutes: meta.defaultDuration,
+      countPg: meta.defaults.pg,
+      countPgKompleks: meta.defaults.pgKompleks,
+      countBenarSalah: meta.defaults.bs,
+      countIsian: meta.defaults.isian,
+      countUraian: meta.defaults.uraian,
+    }));
+  };
+
+  const getSoalHtmlByTab = (pkg: SoalPackage, tab: SoalDocTab): string => {
+    const override = pkg.htmlOverrides?.[tab];
+    if (override) return sanitizeDocHtml(override);
+    if (tab === "kisi") return buildKisiKisiHtml(pkg);
+    if (tab === "kunci") return buildKunciPenskoranHtml(pkg);
+    return buildNaskahSoalHtml(pkg);
+  };
+
+  const handleGenerateSoal = async () => {
+    const resolvedMapel =
+      soalMapelSelect === "Muatan Lokal / Lainnya" ? soalMapelLain.trim() : soalMapelSelect;
+    const resolvedMateri = soalParams.materi.trim();
+    const total = getTotalSoalCount(soalParams);
+
+    if (!resolvedMapel) {
+      notify("Pilih atau isi nama mata pelajaran terlebih dahulu.", "error");
+      return;
+    }
+    if (!resolvedMateri) {
+      notify("Isi materi atau topik soal terlebih dahulu.", "error");
+      return;
+    }
+    if (total < 1 || total > 40) {
+      notify("Total jumlah soal harus antara 1 sampai 40 butir.", "error");
+      return;
+    }
+
+    const paramsToUse: SoalParams = {
+      ...soalParams,
+      fase: sdFaseOf(soalParams.kelas),
+      mapel: resolvedMapel,
+      materi: resolvedMateri,
+      catatan: soalParams.catatan.trim(),
+    };
+
+    setIsGeneratingSoal(true);
+    setSoalDriveLinks(null);
+    try {
+      const authToken = await getAuthToken();
+      if (!authToken) {
+        handleAuthExpired("Sesi login berakhir. Silakan masuk kembali untuk melanjutkan.");
+        return;
+      }
+
+      const { system, prompt } = buildSoalPrompts(paramsToUse, identity);
+      const res = await fetch("/api/generate", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          model: paramsToUse.aiModel || "",
+          system,
+          prompt,
+        }),
+      });
+
+      if (res.status === 401) {
+        handleAuthExpired("Sesi login berakhir. Silakan masuk kembali untuk melanjutkan.");
+        return;
+      }
+
+      const data = await res.json();
+      if (res.status === 403) {
+        await signOutGoogle().catch(() => {});
+        handleAuthExpired(
+          data?.error ||
+            "Akses akun Anda telah dinonaktifkan atau belum terdaftar oleh SuperAdmin."
+        );
+        return;
+      }
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "Gagal menyusun paket soal.");
+      }
+
+      const questions = parseSoalJsonResponse(String(data.text || ""), paramsToUse);
+      const examMeta = getExamMeta(paramsToUse.examType);
+      const newPkg: SoalPackage = {
+        id: Date.now(),
+        title: `${examMeta.shortLabel} ${resolvedMapel} Kelas ${paramsToUse.kelas} — ${resolvedMateri}`,
+        createdAt: new Date().toLocaleString("id-ID"),
+        params: paramsToUse,
+        questions,
+        htmlOverrides: {},
+        model: data.model || "Gemini",
+      };
+
+      setSoalParams(paramsToUse);
+      setCurrentSoalPkg(newPkg);
+      persistSoalCurrent(newPkg);
+      setSection("soal_hasil");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      notify(
+        `Berhasil membuat ${questions.length} soal (${examMeta.shortLabel}) beserta kisi-kisi, kunci & simulasi CBT!`,
+        "success"
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Gagal menyusun paket soal.", "error");
+    } finally {
+      setIsGeneratingSoal(false);
+    }
+  };
+
+  const handleEditSoalOverride = (tab: SoalDocTab, cleanHtml: string) => {
+    setCurrentSoalPkg((prev) => {
+      if (!prev) return prev;
+      const updated: SoalPackage = {
+        ...prev,
+        htmlOverrides: {
+          ...prev.htmlOverrides,
+          [tab]: cleanHtml,
+        },
+      };
+      persistSoalCurrent(updated);
+      return updated;
+    });
+  };
+
+  const handleUpdateSoalQuestions = (nextQuestions: SoalQuestion[]) => {
+    if (!currentSoalPkg) return;
+    const updated: SoalPackage = {
+      ...currentSoalPkg,
+      questions: nextQuestions,
+      htmlOverrides: {},
+    };
+    setCurrentSoalPkg(updated);
+    persistSoalCurrent(updated);
+
+    setSoalArchive((prev) => {
+      const exists = prev.some((item) => item.id === updated.id);
+      if (!exists) return prev;
+      const next = prev.map((item) => (item.id === updated.id ? updated : item));
+      persistSoalArchive(next);
+      return next;
+    });
+
+    notify(`Daftar butir soal diperbarui (${nextQuestions.length} butir).`, "success");
+  };
+
+  const handleSaveSoalArchive = () => {
+    if (!currentSoalPkg) {
+      notify("Belum ada paket soal untuk disimpan ke arsip.", "error");
+      return;
+    }
+    const filtered = soalArchive.filter((item) => item.id !== currentSoalPkg.id);
+    const next = [currentSoalPkg, ...filtered].slice(0, 30);
+    setSoalArchive(next);
+    persistSoalArchive(next);
+    notify("Paket soal berhasil disimpan ke Arsip Bank Soal.", "success");
+  };
+
+  const handleDeleteSoalArchive = (id: number) => {
+    const next = soalArchive.filter((item) => item.id !== id);
+    setSoalArchive(next);
+    persistSoalArchive(next);
+    notify("Paket soal dihapus dari arsip.", "info");
+  };
+
+  const buildSoalInfoRows = (pkg: SoalPackage): Array<[string, string]> => [
+    ["Satuan Pendidikan", identity.sekolah],
+    ["Mata Pelajaran", pkg.params.mapel],
+    ["Kelas / Fase", `${pkg.params.kelas} / ${pkg.params.fase}`],
+    ["Materi / Topik", pkg.params.materi],
+    ["Semester / Tahun Ajaran", [identity.semester, identity.tahun].filter(Boolean).join(" / ")],
+    ["Alokasi Waktu", `${pkg.params.durationMinutes} menit`],
+    ["Penyusun", identity.guru],
+  ];
+
+  const handleExportSoalWord = async (tab: SoalDocTab) => {
+    if (!currentSoalPkg) return;
+    try {
+      const title = getSoalDocTitle(currentSoalPkg, tab);
+      const examMeta = getExamMeta(currentSoalPkg.params.examType);
+      const subtitle = `${examMeta.label} · Kelas ${currentSoalPkg.params.kelas} (Fase ${currentSoalPkg.params.fase}) · Waktu ${currentSoalPkg.params.durationMinutes} menit`;
+      const bodyHtml = getSoalHtmlByTab(currentSoalPkg, tab);
+      const html = await buildCustomWordDocumentHtml(
+        title,
+        subtitle,
+        buildSoalInfoRows(currentSoalPkg),
+        bodyHtml,
+        identity,
+        images,
+        stampPos
+      );
+      downloadWordFile(html, title);
+      notify("File Word (.doc) soal berhasil diunduh.", "success");
+    } catch {
+      notify("Gagal membuat file Word soal.", "error");
+    }
+  };
+
+  const handleSaveSoalDrive = async (tab: SoalDocTab) => {
+    if (!currentSoalPkg) return;
+    if (!accessToken) {
+      notify(
+        "Hubungkan Google Drive terlebih dahulu pada menu Drive & Pengaturan untuk menyimpan file.",
+        "info"
+      );
+      setSection("drive");
+      return;
+    }
+    setSoalDriveSaving(true);
+    try {
+      const title = getSoalDocTitle(currentSoalPkg, tab);
+      const examMeta = getExamMeta(currentSoalPkg.params.examType);
+      const subtitle = `${examMeta.label} · Kelas ${currentSoalPkg.params.kelas} (Fase ${currentSoalPkg.params.fase}) · Waktu ${currentSoalPkg.params.durationMinutes} menit`;
+      const bodyHtml = getSoalHtmlByTab(currentSoalPkg, tab);
+      const htmlContent = await buildCustomWordDocumentHtml(
+        title,
+        subtitle,
+        buildSoalInfoRows(currentSoalPkg),
+        bodyHtml,
+        identity,
+        images,
+        stampPos
+      );
+      const saved = await uploadDocumentToDrive(accessToken, sanitizeFileName(title), htmlContent);
+      setSoalDriveLinks({ fileUrl: saved.fileUrl, folderUrl: saved.folderUrl });
+      notify("Dokumen soal berhasil disimpan ke Google Drive pribadi.", "success");
+    } catch (err) {
+      if (err instanceof DriveAuthError) {
+        if (googleUser?.provider === "local") {
+          clearCachedAccessToken();
+          setAccessToken("");
+          notify("Koneksi Google Drive berakhir. Silakan hubungkan kembali.", "info");
+          return;
+        }
+        handleAuthExpired(err.message);
+        return;
+      }
+      notify(err instanceof Error ? err.message : "Gagal menyimpan soal ke Google Drive.", "error");
+    } finally {
+      setSoalDriveSaving(false);
+    }
+  };
+
+  const handlePrintSoal = (tab: SoalDocTab) => {
+    if (!currentSoalPkg) return;
+    const existingStyle = document.getElementById("dynamic-print-page");
+    if (existingStyle) existingStyle.remove();
+
+    const cleanup = () => {
+      setSoalPrintTab(null);
+      window.removeEventListener("afterprint", cleanup);
+    };
+    window.addEventListener("afterprint", cleanup);
+
+    setPrintDocIds([]);
+    setCardPrintStudents([]);
+    setSoalPrintTab(tab);
+    window.setTimeout(() => {
+      window.print();
+      window.setTimeout(cleanup, 2000);
+    }, 200);
+  };
+
+  const handlePrintStudentCards = (students: StudentRecord[]) => {
+    if (students.length === 0) {
+      notify("Belum ada data siswa yang bisa dicetak kartunya.", "info");
+      return;
+    }
+    const existingStyle = document.getElementById("dynamic-print-page");
+    if (existingStyle) existingStyle.remove();
+
+    const cleanup = () => {
+      setCardPrintStudents([]);
+      window.removeEventListener("afterprint", cleanup);
+    };
+    window.addEventListener("afterprint", cleanup);
+
+    setPrintDocIds([]);
+    setSoalPrintTab(null);
+    setCardPrintStudents(students);
+    window.setTimeout(() => {
+      window.print();
+      window.setTimeout(cleanup, 2000);
+    }, 200);
+  };
+
+  const goSection = (next: AppSection) => {
+    if (next === "soal_cbt" && section !== "soal_ujian") {
+      setCbtPreviewPkg(null);
+    }
+    if (next === "materi_present" && !presentMateriPkg && !currentMateriPkg) {
+      if (materiArchive.length > 0) {
+        setCurrentMateriPkg(materiArchive[0]);
+        setPresentMateriPkg(materiArchive[0]);
+      } else {
+        notify("Buat materi atau pilih salah satu Lab Interaktif terlebih dahulu untuk presentasi.", "info");
+        setSection("materi");
+        setMobileMenuOpen(false);
+        return;
+      }
+    }
+    setSection(next);
+    setMobileMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  if (studentPortalOpen) {
+    return (
+      <>
+        <StudentPortal
+          onBackToTeacherLogin={() => {
+            setStudentPortalOpen(false);
+            if (typeof window !== "undefined") {
+              const cleanUrl = window.location.origin + "/";
+              window.history.replaceState({}, "", cleanUrl);
+            }
+          }}
+        />
+        <ToastStack toasts={toasts} />
+      </>
+    );
+  }
+
+  if (authChecking) {
+    return (
+      <div className="min-h-screen bg-obsidian text-muted grid place-items-center text-sm">
+        Memuat aplikasi...
+      </div>
+    );
+  }
+
+  const hasActiveSession = Boolean(
+    googleUser && (googleUser.provider === "local" ? localToken : accessToken)
+  );
+
+  if (!hasActiveSession || !googleUser) {
+    return (
+      <>
+        <LoginScreen
+          notice={authNotice}
+          signingIn={signingIn}
+          signingInLocal={signingInLocal}
+          onGoogleSignIn={() => void handleGoogleSignIn()}
+          onLocalSignIn={(u, p) => void handleLocalSignIn(u, p)}
+          onOpenStudentPortal={() => {
+            setStudentPortalOpen(true);
+            if (typeof window !== "undefined") {
+              window.history.replaceState({}, "", "/?siswa=1");
+            }
+          }}
+        />
+        <ToastStack toasts={toasts} />
+      </>
+    );
+  }
+
+  const handleSaveCbtResult = async (
+    payload: Omit<SoalAttemptRecord, "id" | "submittedAt" | "createdBy">
+  ): Promise<boolean> => {
+    try {
+      const authToken = await getAuthToken();
+      if (!authToken) {
+        handleAuthExpired("Sesi login berakhir. Silakan masuk kembali.");
+        return false;
+      }
+      const saved = await saveSoalResult(authToken, payload);
+      notify(saved.message, "success");
+      return true;
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Gagal menyimpan nilai ke rekap.", "error");
+      return false;
+    }
+  };
+
+  const handleImportSoalFile = (fileName: string, content: string) => {
+    try {
+      const imported = parseImportedSoalFile(fileName, content, soalParams);
+      setCurrentSoalPkg(imported);
+      persistSoalCurrent(imported);
+      const nextArchive = [imported, ...soalArchive].slice(0, 30);
+      setSoalArchive(nextArchive);
+      persistSoalArchive(nextArchive);
+      setSoalDriveLinks(null);
+      goSection("soal_hasil");
+      notify(
+        `Berhasil mengimport ${imported.questions.length} butir soal dari "${fileName}"!`,
+        "success"
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Gagal mengimport file soal.", "error");
+    }
+  };
+
+  const handleLaunchCbtPacket = (packet: CbtExamPacket) => {
+    const pool = new Map<number, SoalPackage>();
+    if (currentSoalPkg) pool.set(currentSoalPkg.id, currentSoalPkg);
+    for (const item of soalArchive) {
+      if (!pool.has(item.id)) pool.set(item.id, item);
+    }
+
+    const matched: SoalPackage[] = [];
+    for (const id of packet.packageIds) {
+      const found = pool.get(id);
+      if (found) matched.push(found);
+    }
+
+    if (matched.length === 0) {
+      notify(
+        "Paket ujian ini belum memiliki naskah soal tersimpan dari Arsip Soal. Buat atau pilih paket soal terlebih dahulu.",
+        "error"
+      );
+      return;
+    }
+
+    const mergedQuestions = matched.flatMap((p) => p.questions).map((q, idx) => ({
+      ...q,
+      no: idx + 1,
+    }));
+    const basePkg = matched[0];
+    const combined: SoalPackage = {
+      id: Number(`9${packet.id}`),
+      title: packet.title,
+      createdAt: packet.createdAt,
+      params: {
+        ...basePkg.params,
+        mapel:
+          matched.length > 1
+            ? packet.title
+            : basePkg.params.mapel,
+        durationMinutes: packet.durationMinutes || basePkg.params.durationMinutes,
+      },
+      questions: mergedQuestions,
+    };
+
+    setCbtPreviewPkg(combined);
+    setSection("soal_cbt");
+    setMobileMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  // Full-screen authentic CBT TKA/ANBK simulation mode (no sidebar/header chrome)
+  if (section === "soal_cbt") {
+    const activeCbtPkg = cbtPreviewPkg || currentSoalPkg;
+    return (
+      <>
+        <SoalCbtPlayer
+          pkg={activeCbtPkg}
+          identity={identity}
+          cbtSettings={cbtSettings}
+          onExit={() => {
+            const wasPacket = Boolean(cbtPreviewPkg);
+            setCbtPreviewPkg(null);
+            goSection(wasPacket ? "soal_ujian" : currentSoalPkg ? "soal_hasil" : "soal");
+          }}
+          onGoToGenerator={() => {
+            setCbtPreviewPkg(null);
+            goSection("soal");
+          }}
+          onSaveResult={handleSaveCbtResult}
+        />
+        <ToastStack toasts={toasts} />
+      </>
+    );
+  }
+
+  // Full-screen projector presenter mode for Materi Ajar Interaktif
+  if (section === "materi_present") {
+    const activeMateri = presentMateriPkg || currentMateriPkg;
+    if (activeMateri) {
+      return (
+        <>
+          <MateriPresenter
+            pkg={activeMateri}
+            onExit={() => {
+              const wasStandalone = Boolean(presentMateriPkg && presentMateriPkg !== currentMateriPkg);
+              setPresentMateriPkg(null);
+              goSection(wasStandalone ? "materi_lab" : currentMateriPkg ? "materi_edit" : "materi");
+            }}
+          />
+          <ToastStack toasts={toasts} />
+        </>
+      );
+    }
+  }
+
+  const isUpcomingSection = (id: AppSection): id is UpcomingModuleId =>
+    id === "game" || id === "refleksi";
+
+  const isPerangkatWorkspace =
+    section === "generator" || section === "hasil" || section === "draft";
+
+  const isSoalWorkspace =
+    section === "soal" ||
+    section === "soal_hasil" ||
+    section === "soal_ujian" ||
+    section === "soal_pantau" ||
+    section === "soal_siswa" ||
+    section === "soal_rekap" ||
+    section === "soal_arsip";
+
+  const isMateriWorkspace =
+    section === "materi" ||
+    section === "materi_edit" ||
+    section === "materi_lab";
+
+  // Clean full-width App Launcher on Dashboard (no sidebar clutter)
+  if (section === "dashboard") {
+    return (
+      <div className="min-h-screen bg-obsidian app-bg-glow text-ink flex flex-col">
+        <header className="no-print sticky top-0 z-30 h-16 px-5 sm:px-8 bg-[#0e131a]/92 backdrop-blur border-b border-line">
+          <div className="max-w-[1160px] mx-auto h-full flex items-center justify-between gap-4">
+            <LenteraBrand size="sm" subtitle="Portal Guru SD" />
+
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="hidden md:block text-right leading-tight mr-1">
+                <div className="text-xs font-bold text-white truncate max-w-[180px]">
+                  {googleUser.displayName || "Pengguna"}
+                </div>
+                <div className="text-[11px] text-muted truncate max-w-[180px]">
+                  {googleUser.role === "superadmin" ? "SuperAdmin" : "Guru"} ·{" "}
+                  {googleUser.provider === "local" ? `@${googleUser.username}` : googleUser.email}
+                </div>
+              </div>
+              {googleUser.role === "superadmin" && (
+                <button
+                  type="button"
+                  onClick={() => goSection("admin")}
+                  title="SuperAdmin"
+                  aria-label="SuperAdmin"
+                  className="w-9 h-9 rounded-full bg-panel-alt border border-amber-400/40 hover:border-amber-300 text-amber-300 hover:bg-amber-400/10 grid place-items-center transition shrink-0"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => goSection("drive")}
+                title="Drive & Pengaturan"
+                aria-label="Drive & Pengaturan"
+                className={`w-9 h-9 rounded-full bg-panel-alt border border-line hover:border-sky-brand/60 grid place-items-center transition shrink-0 ${
+                  accessToken ? "text-sky-brand" : "text-muted hover:text-ink"
+                }`}
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                className="h-9 px-3.5 rounded-full bg-panel-alt border border-line hover:border-danger/60 text-xs font-semibold text-ink hover:text-danger inline-flex items-center gap-1.5 transition whitespace-nowrap"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Keluar</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="no-print flex-1 p-5 sm:p-8 lg:px-10 lg:py-10 pb-20">
+          <DashboardSection
+            user={googleUser}
+            identity={identity}
+            images={images}
+            docs={docs}
+            draftCount={drafts.length}
+            soalCount={soalArchive.length}
+            materiCount={materiArchive.length}
+            onNavigate={goSection}
+          />
+        </main>
+
+        <ToastStack toasts={toasts} />
+      </div>
+    );
+  }
+
+  // Focused workspace sidebar when inside a specific app (Perangkat Ajar / Bank Soal)
+  const sidebarItems: Array<{ id: AppSection; label: string; icon: React.ReactNode }> =
+    isPerangkatWorkspace
+      ? [
+          { id: "generator", label: "Generator", icon: <Wand2 className="w-4 h-4 shrink-0" /> },
+          { id: "hasil", label: "Hasil Dokumen", icon: <FileText className="w-4 h-4 shrink-0" /> },
+          { id: "draft", label: "Draft Tersimpan", icon: <Archive className="w-4 h-4 shrink-0" /> },
+          { id: "identitas", label: "Identitas & KOP", icon: <School className="w-4 h-4 shrink-0" /> },
+          {
+            id: "drive",
+            label: "Drive & Pengaturan",
+            icon: <HardDrive className="w-4 h-4 shrink-0" />,
+          },
+        ]
+      : isSoalWorkspace
+        ? [
+            {
+              id: "soal",
+              label: "Buat Paket Soal",
+              icon: <ClipboardList className="w-4 h-4 shrink-0" />,
+            },
+            {
+              id: "soal_hasil",
+              label: "Hasil & Cetak",
+              icon: <FileText className="w-4 h-4 shrink-0" />,
+            },
+            {
+              id: "soal_ujian",
+              label: "Paket Ujian & CBT",
+              icon: <Layers className="w-4 h-4 shrink-0" />,
+            },
+            {
+              id: "soal_pantau",
+              label: "Pantau Ujian",
+              icon: <MonitorCheck className="w-4 h-4 shrink-0" />,
+            },
+            {
+              id: "soal_cbt",
+              label: "Simulasi CBT",
+              icon: <MonitorPlay className="w-4 h-4 shrink-0" />,
+            },
+            {
+              id: "soal_siswa",
+              label: "Akun Siswa",
+              icon: <Users className="w-4 h-4 shrink-0" />,
+            },
+            {
+              id: "soal_rekap",
+              label: "Rekap Nilai",
+              icon: <BarChart3 className="w-4 h-4 shrink-0" />,
+            },
+            {
+              id: "soal_arsip",
+              label: "Arsip Soal",
+              icon: <Archive className="w-4 h-4 shrink-0" />,
+            },
+          ]
+        : isMateriWorkspace
+          ? [
+              {
+                id: "materi",
+                label: "Buat & Arsip Materi",
+                icon: <Presentation className="w-4 h-4 shrink-0" />,
+              },
+              {
+                id: "materi_edit",
+                label: "Edit Slide",
+                icon: <Edit3 className="w-4 h-4 shrink-0" />,
+              },
+              {
+                id: "materi_lab",
+                label: "Lab 3D & Interaktif",
+                icon: <Box className="w-4 h-4 shrink-0" />,
+              },
+              {
+                id: "materi_present",
+                label: "Mode Presentasi",
+                icon: <MonitorPlay className="w-4 h-4 shrink-0" />,
+              },
+            ]
+        : [
+            { id: "identitas", label: "Identitas & KOP", icon: <School className="w-4 h-4 shrink-0" /> },
+            {
+              id: "drive",
+              label: "Drive & Pengaturan",
+              icon: <HardDrive className="w-4 h-4 shrink-0" />,
+            },
+            ...(googleUser.role === "superadmin"
+              ? [
+                  {
+                    id: "admin" as AppSection,
+                    label: "SuperAdmin",
+                    icon: <ShieldCheck className="w-4 h-4 shrink-0" />,
+                  },
+                ]
+              : []),
+          ];
+
+  const workspaceTitle = isPerangkatWorkspace
+    ? "Perangkat Ajar"
+    : isSoalWorkspace
+      ? "Bank Soal"
+      : isMateriWorkspace
+        ? "Materi Interaktif"
+        : section === "identitas"
+          ? "Identitas & KOP"
+          : section === "drive"
+            ? "Drive & Pengaturan"
+            : section === "admin"
+              ? "SuperAdmin"
+              : "Segera Hadir";
+
+  return (
+    <div className="min-h-screen bg-obsidian app-bg-glow text-ink">
+      {/* Mobile Top Bar */}
+      <header className="no-print lg:hidden sticky top-0 z-30 h-14 px-4 bg-[#0e131a]/95 backdrop-blur border-b border-line flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label="Buka menu"
+            className="w-9 h-9 rounded-lg bg-panel-alt border border-line grid place-items-center text-ink shrink-0"
+          >
+            <Menu className="w-4 h-4" />
+          </button>
+          <span className="font-lentera font-bold text-sm text-white truncate">
+            {workspaceTitle}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => goSection("dashboard")}
+          className="text-xs font-semibold text-amber-300 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Dashboard</span>
+        </button>
+      </header>
+
+      {/* Mobile Sidebar Backdrop */}
+      {mobileMenuOpen && (
+        <div
+          className="no-print lg:hidden fixed inset-0 z-40 bg-black/60"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-[264px_1fr] min-h-screen">
+        {/* Sidebar */}
+        <aside
+          className={`no-print fixed lg:sticky top-0 left-0 z-50 h-screen w-[264px] bg-[#0e131a] border-r border-line p-5 flex flex-col overflow-y-auto transition-transform duration-200 ${
+            mobileMenuOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
+          }`}
+        >
+          <div className="flex items-center justify-between mb-5 px-0.5">
+            <button
+              type="button"
+              onClick={() => goSection("dashboard")}
+              className="text-left min-w-0"
+            >
+              <LenteraBrand size="md" subtitle="Portal Guru SD" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-label="Tutup menu"
+              className="lg:hidden w-8 h-8 rounded-lg grid place-items-center text-muted hover:text-ink shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => goSection("dashboard")}
+            className="w-full h-10 px-3 mb-4 rounded-xl bg-panel-alt border border-line hover:border-amber-400/60 text-xs font-semibold text-amber-200 flex items-center gap-2 transition whitespace-nowrap"
+          >
+            <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+            <span>Semua Aplikasi</span>
+          </button>
+
+          <div className="px-3 pb-1.5 text-[11px] font-semibold tracking-wider uppercase text-muted/75">
+            {workspaceTitle}
+          </div>
+
+          <nav className="space-y-1">
+            {sidebarItems.map((item) => {
+              const active = section === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => goSection(item.id)}
+                  className={`w-full h-10 px-3 rounded-xl text-sm font-semibold flex items-center gap-3 transition whitespace-nowrap ${
+                    active
+                      ? isSoalWorkspace
+                        ? "bg-sky-brand text-obsidian"
+                        : isMateriWorkspace
+                          ? "bg-amber-brand text-obsidian"
+                          : "bg-lime-brand text-obsidian"
+                      : "text-muted hover:bg-panel-alt hover:text-ink"
+                  }`}
+                >
+                  {item.icon}
+                  <span className="truncate">{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          <button
+            type="button"
+            onClick={() => void handleSignOut()}
+            className="mt-4 w-full h-10 px-3 rounded-xl text-sm font-semibold flex items-center gap-3 text-danger hover:bg-danger/10 transition whitespace-nowrap"
+          >
+            <LogOut className="w-4 h-4 shrink-0" />
+            <span>Keluar</span>
+          </button>
+
+          <div className="mt-auto pt-4 border-t border-line px-1.5 space-y-0.5">
+            <div className="text-xs font-bold text-white truncate">
+              {googleUser.displayName || "Pengguna"}
+            </div>
+            <div className="text-xs text-muted truncate">
+              {googleUser.role === "superadmin" ? "SuperAdmin" : "Guru"} ·{" "}
+              {googleUser.provider === "local" ? `@${googleUser.username}` : googleUser.email}
+            </div>
+          </div>
+        </aside>
+
+        {/* Main Content */}
+        <main className="no-print min-w-0 p-5 sm:p-8 lg:px-10 lg:py-9 pb-20">
+          {isUpcomingSection(section) && (
+            <ModulePreviewSection
+              moduleId={section}
+              onBackDashboard={() => goSection("dashboard")}
+              onGoGenerator={() => goSection("generator")}
+            />
+          )}
+
+          {section === "materi" && (
+            <MateriStudioSection
+              params={materiParams}
+              mapelSelect={materiMapelSelect}
+              mapelLain={materiMapelLain}
+              onChangeMapelSelect={setMateriMapelSelect}
+              onChangeMapelLain={setMateriMapelLain}
+              onChangeParams={(patch) =>
+                setMateriParams((prev) => ({ ...prev, ...patch }))
+              }
+              isGenerating={isGeneratingMateri}
+              onGenerate={() => void handleGenerateMateri()}
+              archive={materiArchive}
+              currentPkgId={currentMateriPkg?.id ?? null}
+              onOpenLabGallery={(labId) => {
+                if (labId) setSelectedLabGallery(labId);
+                goSection("materi_lab");
+              }}
+              onPresentStandaloneLab={handlePresentStandaloneLab}
+              onEditPackage={(pkg) => {
+                setCurrentMateriPkg(pkg);
+                persistMateriCurrent(pkg);
+                goSection("materi_edit");
+              }}
+              onPresentPackage={(pkg) => {
+                setCurrentMateriPkg(pkg);
+                setPresentMateriPkg(pkg);
+                persistMateriCurrent(pkg);
+                goSection("materi_present");
+              }}
+              onDeletePackage={handleDeleteMateri}
+            />
+          )}
+
+          {section === "materi_edit" && (
+            currentMateriPkg ? (
+              <MateriEditorSection
+                pkg={currentMateriPkg}
+                onChange={(updated) => {
+                  setCurrentMateriPkg(updated);
+                  persistMateriCurrent(updated);
+                }}
+                onSaveArchive={handleSaveMateriToArchive}
+                onStartPresent={(updated) => {
+                  handleSaveMateriToArchive(updated);
+                  setPresentMateriPkg(updated);
+                  goSection("materi_present");
+                }}
+                onGenerateAnimatedSvg={handleGenerateSlideSvg}
+                onNotify={notify}
+              />
+            ) : (
+              <div className="bg-panel border border-dashed border-line rounded-3xl p-8 text-center space-y-3 max-w-lg mx-auto">
+                <Presentation className="w-8 h-8 text-amber-brand mx-auto" />
+                <p className="text-sm font-bold text-white">Belum ada materi yang dibuka</p>
+                <p className="text-xs text-muted">
+                  Buat materi baru dengan AI atau pilih salah satu materi dari arsip untuk mulai mengedit slide.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => goSection("materi")}
+                  className="h-10 px-5 rounded-full bg-amber-brand text-obsidian font-bold text-xs transition hover:brightness-105"
+                >
+                  Buka Studio Materi
+                </button>
+              </div>
+            )
+          )}
+
+          {section === "materi_lab" && (
+            <MateriLabGallerySection
+              selectedLab={selectedLabGallery}
+              onSelectLab={setSelectedLabGallery}
+              onPresentLab={handlePresentStandaloneLab}
+              getAuthToken={getAuthToken}
+              onNotify={notify}
+            />
+          )}
+
+          {section === "identitas" && (
+            <IdentitySection
+              identity={identity}
+              images={images}
+              onChangeIdentity={handleChangeIdentity}
+              onSaveIdentity={() => persistIdentity(identity, images, stampPos, false)}
+              onUpdateImage={handleUpdateImage}
+              onNotify={notify}
+            />
+          )}
+
+          {section === "generator" && (
+            <GeneratorSection
+              jenjang={jenjang}
+              kelas={kelas}
+              mapelSelect={mapelSelect}
+              mapelLain={mapelLain}
+              elemen={elemen}
+              materi={materi}
+              waktu={waktu}
+              pertemuan={pertemuan}
+              model={model}
+              catatan={catatan}
+              aiModel={aiModel}
+              length={length}
+              selectedDocs={selectedDocs}
+              jadwalRows={jadwalRows}
+              isRunning={isRunning}
+              progressText={progressText}
+              progressPercent={progressPercent}
+              groqReady={aiSettings.groqReady}
+              onChangeField={(field, value) => {
+                if (field === "jenjang") setJenjang(value as Jenjang);
+                if (field === "kelas") setKelas(Number(value));
+                if (field === "mapelSelect") setMapelSelect(String(value));
+                if (field === "mapelLain") setMapelLain(String(value));
+                if (field === "elemen") setElemen(String(value));
+                if (field === "materi") setMateri(String(value));
+                if (field === "waktu") setWaktu(String(value));
+                if (field === "pertemuan") setPertemuan(String(value));
+                if (field === "model") setModel(String(value));
+                if (field === "catatan") setCatatan(String(value));
+                if (field === "aiModel") setAiModel(String(value));
+              }}
+              onToggleDoc={(id) => {
+                setSelectedDocs((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(id)) next.delete(id);
+                  else next.add(id);
+                  return next;
+                });
+              }}
+              onSelectAllDocs={(all) => {
+                setSelectedDocs(all ? new Set(DOC_DEFINITIONS.map((d) => d.id)) : new Set());
+              }}
+              onChangeLength={setLength}
+              onAddJadwalRow={() => {
+                const defaultMapel = mapelSelect === "Lainnya" ? mapelLain.trim() : mapelSelect;
+                handleUpdateJadwal([
+                  ...jadwalRows,
+                  {
+                    hari: "Kamis",
+                    jam: "07.30 - 08.40",
+                    kelas: `Kelas ${kelas}`,
+                    mapel: defaultMapel,
+                  },
+                ]);
+              }}
+              onUpdateJadwalRow={(index, patch) => {
+                const next = jadwalRows.map((row, idx) =>
+                  idx === index ? { ...row, ...patch } : row
+                );
+                handleUpdateJadwal(next);
+              }}
+              onRemoveJadwalRow={(index) => {
+                if (jadwalRows.length <= 1) {
+                  notify("Minimal 1 baris jadwal pelajaran.", "error");
+                  return;
+                }
+                handleUpdateJadwal(jadwalRows.filter((_, idx) => idx !== index));
+              }}
+              onGenerate={() => void handleGenerateAll()}
+              onStop={handleStop}
+            />
+          )}
+
+          {section === "hasil" && (
+            <ResultsSection
+              docs={docs}
+              currentDocId={currentDocId}
+              identity={identity}
+              images={images}
+              stampPos={stampPos}
+              landscapeMap={landscapeMap}
+              isRunning={isRunning}
+              driveSaving={driveSaving}
+              driveLinks={driveLinks}
+              editSavedIndicator={editSavedIndicator}
+              onSelectDoc={setCurrentDocId}
+              onToggleOrientation={(docId) => {
+                setLandscapeMap((prev) => {
+                  const current = docId in prev ? prev[docId] : docId === "promes";
+                  return { ...prev, [docId]: !current };
+                });
+              }}
+              onEditHtml={handleEditDocHtml}
+              onRegenCurrent={() => void handleRegenCurrent()}
+              onSaveDraft={handleSaveDraft}
+              onSaveDrive={(all) => void handleSaveDrive(all)}
+              onExportWord={(all) => void handleExportWord(all)}
+              onPrintDocs={handlePrintDocs}
+              onCopyCurrentText={() => void handleCopyCurrentText()}
+              onCopyDriveLink={() => void handleCopyDriveLink()}
+              onChangeStampPos={handleChangeStampPos}
+              onGoToGenerator={() => goSection("generator")}
+            />
+          )}
+
+          {section === "draft" && (
+            <DraftsSection
+              drafts={drafts}
+              onOpenDraft={handleOpenDraft}
+              onDeleteDraft={handleDeleteDraft}
+              onGoToGenerator={() => goSection("generator")}
+            />
+          )}
+
+          {section === "soal" && (
+            <SoalGeneratorSection
+              params={soalParams}
+              mapelSelect={soalMapelSelect}
+              mapelLain={soalMapelLain}
+              groqReady={aiSettings.groqReady}
+              isGenerating={isGeneratingSoal}
+              onChangeMapelSelect={(value) => {
+                setSoalMapelSelect(value);
+                setSoalParams((prev) => ({
+                  ...prev,
+                  mapel: value === "Muatan Lokal / Lainnya" ? soalMapelLain.trim() : value,
+                }));
+              }}
+              onChangeMapelLain={(value) => {
+                setSoalMapelLain(value);
+                if (soalMapelSelect === "Muatan Lokal / Lainnya") {
+                  setSoalParams((prev) => ({ ...prev, mapel: value.trim() }));
+                }
+              }}
+              onChangeParams={(patch) =>
+                setSoalParams((prev) => ({
+                  ...prev,
+                  ...patch,
+                  fase: patch.kelas !== undefined ? sdFaseOf(patch.kelas) : prev.fase,
+                }))
+              }
+              onSelectExamType={handleSelectSoalExamType}
+              onGenerate={() => void handleGenerateSoal()}
+              onImportFile={handleImportSoalFile}
+            />
+          )}
+
+          {section === "soal_hasil" && (
+            <SoalResultsSection
+              pkg={currentSoalPkg}
+              identity={identity}
+              images={images}
+              stampPos={stampPos}
+              driveSaving={soalDriveSaving}
+              driveLinks={soalDriveLinks}
+              onEditOverride={handleEditSoalOverride}
+              onUpdateQuestions={handleUpdateSoalQuestions}
+              onSaveArchive={handleSaveSoalArchive}
+              onLaunchCbt={() => {
+                setCbtPreviewPkg(null);
+                goSection("soal_cbt");
+              }}
+              onExportWord={(tab) => void handleExportSoalWord(tab)}
+              onPrint={handlePrintSoal}
+              onSaveDrive={(tab) => void handleSaveSoalDrive(tab)}
+              onGoToGenerator={() => goSection("soal")}
+            />
+          )}
+
+          {section === "soal_ujian" && (
+            <SoalExamConfigSection
+              identity={identity}
+              soalArchive={soalArchive}
+              currentSoalPkg={currentSoalPkg}
+              getAuthToken={getAuthToken}
+              onSettingsChange={setCbtSettings}
+              onLaunchCbtPacket={handleLaunchCbtPacket}
+              onNotify={notify}
+            />
+          )}
+
+          {section === "soal_pantau" && (
+            <SoalMonitorSection
+              cbtSettings={cbtSettings}
+              getAuthToken={getAuthToken}
+              onNotify={notify}
+            />
+          )}
+
+          {section === "soal_siswa" && (
+            <SoalStudentsSection
+              defaultKelas={soalParams.kelas}
+              getAuthToken={getAuthToken}
+              onPrintCards={handlePrintStudentCards}
+              onNotify={notify}
+            />
+          )}
+
+          {section === "soal_rekap" && (
+            <SoalRekapSection getAuthToken={getAuthToken} onNotify={notify} />
+          )}
+
+          {section === "soal_arsip" && (
+            <SoalArchiveSection
+              items={soalArchive}
+              onOpenResults={(pkg) => {
+                setCurrentSoalPkg(pkg);
+                persistSoalCurrent(pkg);
+                setSoalDriveLinks(null);
+                goSection("soal_hasil");
+              }}
+              onLaunchCbt={(pkg) => {
+                setCbtPreviewPkg(null);
+                setCurrentSoalPkg(pkg);
+                persistSoalCurrent(pkg);
+                goSection("soal_cbt");
+              }}
+              onDelete={handleDeleteSoalArchive}
+              onGoToGenerator={() => goSection("soal")}
+            />
+          )}
+
+          {section === "drive" && (
+            <DriveSettingsSection
+              user={googleUser}
+              accessToken={accessToken}
+              aiSettings={aiSettings}
+              getAuthToken={getAuthToken}
+              onAiSettingsUpdated={setAiSettings}
+              onAuthExpired={(msg) => {
+                if (googleUser.provider === "local") {
+                  clearCachedAccessToken();
+                  setAccessToken("");
+                  notify(msg || "Koneksi Google Drive berakhir. Hubungkan kembali.", "info");
+                } else {
+                  handleAuthExpired(msg);
+                }
+              }}
+              onConnectDrive={() => void handleConnectDriveOptional()}
+              onSignOut={() => void handleSignOut()}
+              onNotify={notify}
+            />
+          )}
+
+          {section === "admin" && googleUser.role === "superadmin" && (
+            <SuperAdminSection
+              currentEmail={googleUser.email}
+              currentUsername={googleUser.username}
+              authProvider={googleUser.provider}
+              getAuthToken={getAuthToken}
+              onNotify={notify}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Dedicated Print Container (Hidden on screen, visible only when printing PDF) */}
+      <div className="hidden print-only-container">
+        {cardPrintStudents.length > 0 ? (
+          <div className="print-portrait p-4 bg-white text-slate-900">
+            <div className="grid grid-cols-2 gap-4">
+              {cardPrintStudents.map((stu) => {
+                const logoLeft = safeImageDataUrl(images.logo_kiri);
+                const logoRight = safeImageDataUrl(images.logo_kanan);
+                return (
+                  <div
+                    key={stu.username}
+                    className="border-2 border-slate-800 rounded-lg p-3.5 text-[11px] leading-snug break-inside-avoid bg-white"
+                  >
+                    <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-800">
+                      <div className="w-9 h-9 shrink-0 grid place-items-center">
+                        {logoLeft ? (
+                          <img src={logoLeft} alt="Logo" className="max-w-full max-h-full object-contain" />
+                        ) : null}
+                      </div>
+                      <div className="text-center min-w-0 flex-1">
+                        <div className="font-bold uppercase tracking-wide text-[10px] text-slate-900 truncate">
+                          {identity.sekolah || "LENTERA GURU"}
+                        </div>
+                        <div className="font-extrabold uppercase text-[11px] text-[#0b4f9f]">
+                          Kartu Peserta Ujian CBT
+                        </div>
+                        <div className="text-[9px] text-slate-600 truncate">
+                          {cbtSettings?.examTitle || "Asesmen & Simulasi TKA SD"}
+                        </div>
+                      </div>
+                      <div className="w-9 h-9 shrink-0 grid place-items-center">
+                        {logoRight ? (
+                          <img src={logoRight} alt="Logo Sekolah" className="max-w-full max-h-full object-contain" />
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <table className="w-full text-[11px]">
+                      <tbody>
+                        <tr>
+                          <td className="py-0.5 text-slate-600 w-[78px]">Nama</td>
+                          <td className="py-0.5 font-bold text-slate-900">: {stu.nama}</td>
+                        </tr>
+                        <tr>
+                          <td className="py-0.5 text-slate-600">NISN</td>
+                          <td className="py-0.5 font-mono text-slate-900">: {stu.nisn || "-"}</td>
+                        </tr>
+                        <tr>
+                          <td className="py-0.5 text-slate-600">Kelas / L-P</td>
+                          <td className="py-0.5 text-slate-900">
+                            : {stu.kelas}
+                            {stu.rombel ? `-${stu.rombel}` : ""} ·{" "}
+                            {stu.jk === "L" ? "Laki-laki" : stu.jk === "P" ? "Perempuan" : "-"}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="py-0.5 text-slate-600">Username</td>
+                          <td className="py-0.5 font-mono font-bold text-[#0b4f9f]">
+                            : {stu.username}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="pt-1.5 text-slate-600">Password</td>
+                          <td className="pt-1.5 text-slate-700">
+                            : <span className="inline-block border-b border-dashed border-slate-500 w-32">&nbsp;</span>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+
+                    <div className="mt-2 pt-1.5 border-t border-slate-200 flex items-center justify-between text-[9px] text-slate-500">
+                      <span>Simpan kartu ini dengan baik</span>
+                      <span>Tulis password oleh wali kelas</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : soalPrintTab && currentSoalPkg ? (
+          <div className="print-portrait">
+            <div className="paper-sheet mx-auto p-6">
+              <div className="paper-kop">
+                <div>
+                  {safeImageDataUrl(images.logo_kiri) && (
+                    <img src={safeImageDataUrl(images.logo_kiri)} alt="Logo Pemda" />
+                  )}
+                </div>
+                <div>
+                  <p className="l1">{identity.pemda || "PEMERINTAH KABUPATEN/KOTA"}</p>
+                  <p className="l1">{identity.dinas || "DINAS PENDIDIKAN"}</p>
+                  <p className="l2">{identity.sekolah || "NAMA SEKOLAH"}</p>
+                  {(identity.npsn || identity.alamat) && (
+                    <p className="l3">
+                      {[identity.npsn && `NPSN: ${identity.npsn}`, identity.alamat]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  )}
+                </div>
+                <div>
+                  {safeImageDataUrl(images.logo_kanan) && (
+                    <img src={safeImageDataUrl(images.logo_kanan)} alt="Logo Sekolah" />
+                  )}
+                </div>
+              </div>
+
+              <div className="paper-doc-title">
+                <h2>{getSoalDocTitle(currentSoalPkg, soalPrintTab)}</h2>
+                <p>
+                  {getExamMeta(currentSoalPkg.params.examType).label} · Kelas{" "}
+                  {currentSoalPkg.params.kelas} (Fase {currentSoalPkg.params.fase}) · Waktu{" "}
+                  {currentSoalPkg.params.durationMinutes} menit
+                </p>
+              </div>
+
+              <table className="info-table">
+                <tbody>
+                  <tr>
+                    <td>Satuan Pendidikan</td>
+                    <td>: {identity.sekolah || "-"}</td>
+                  </tr>
+                  <tr>
+                    <td>Mata Pelajaran</td>
+                    <td>: {currentSoalPkg.params.mapel}</td>
+                  </tr>
+                  <tr>
+                    <td>Materi / Topik</td>
+                    <td>: {currentSoalPkg.params.materi}</td>
+                  </tr>
+                  <tr>
+                    <td>Semester / TA</td>
+                    <td>
+                      : {identity.semester} / {identity.tahun}
+                    </td>
+                  </tr>
+                  {soalPrintTab === "naskah" && (
+                    <tr>
+                      <td>Nama / No. Absen</td>
+                      <td>: ............................................................</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+
+              <div
+                className="doc-body mt-3"
+                dangerouslySetInnerHTML={{
+                  __html: getSoalHtmlByTab(currentSoalPkg, soalPrintTab),
+                }}
+              />
+
+              <div className="paper-sign">
+                <div>
+                  <p>Mengetahui,</p>
+                  <p>
+                    Kepala Sekolah
+                    {identity.sekolah.trim() ? (
+                      <>
+                        <br />
+                        {identity.sekolah.trim()}
+                      </>
+                    ) : null}
+                  </p>
+                  <div className="sign-area">
+                    {safeImageDataUrl(images.stempel) && (
+                      <img
+                        src={safeImageDataUrl(images.stempel)}
+                        alt="Stempel Sekolah"
+                        className="stamp-img"
+                        style={{
+                          left: `calc(8% + ${stampPos.sx}px)`,
+                          top: `${stampPos.sy}px`,
+                          height: `${stampPos.ss}px`,
+                        }}
+                      />
+                    )}
+                    {safeImageDataUrl(images.ttd_kepsek) && (
+                      <img
+                        src={safeImageDataUrl(images.ttd_kepsek)}
+                        alt="TTD Kepala Sekolah"
+                        className="ttd-img"
+                        style={{ transform: `translate(${stampPos.tx}px, ${stampPos.ty}px)` }}
+                      />
+                    )}
+                  </div>
+                  <b>{identity.kepsek || "Nama Kepala Sekolah"}</b>
+                  <p>NIP. {identity.nip_kepsek || "-"}</p>
+                </div>
+
+                <div>
+                  <p>
+                    {[identity.kota, identity.tanggal].filter(Boolean).join(", ") ||
+                      "Kota, tanggal"}
+                  </p>
+                  <p>Guru Penyusun</p>
+                  <div className="sign-area">
+                    {safeImageDataUrl(images.ttd_guru) && (
+                      <img
+                        src={safeImageDataUrl(images.ttd_guru)}
+                        alt="TTD Guru"
+                        className="ttd-img"
+                      />
+                    )}
+                  </div>
+                  <b>{identity.guru || "Nama Guru"}</b>
+                  <p>NIP. {identity.nip_guru || "-"}</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          printDocIds.map((id, idx) => {
+            const rec = docs[id];
+            if (!rec) return null;
+            const isLandscape = isDocLandscape(id);
+            return (
+              <div
+                key={id}
+                className={`${idx > 0 ? "print-page-break" : ""} ${
+                  isLandscape ? "print-landscape" : "print-portrait"
+                }`}
+              >
+                <DocumentPaper
+                  docId={id}
+                  docRecord={rec}
+                  identity={identity}
+                  images={images}
+                  stampPos={stampPos}
+                  isLandscape={isLandscape}
+                  editable={false}
+                />
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      <ToastStack toasts={toasts} />
+    </div>
+  );
+}
+
+const ToastStack: React.FC<{ toasts: ToastMessage[] }> = ({ toasts }) => {
+  if (toasts.length === 0) return null;
+  return (
+    <div
+      aria-live="polite"
+      className="no-print fixed top-4 left-1/2 -translate-x-1/2 z-[200] flex flex-col gap-2 items-center pointer-events-none max-w-[92vw]"
+    >
+      {toasts.map((t) => (
+        <div
+          key={t.id}
+          className={`pointer-events-auto px-4 py-2.5 rounded-xl bg-panel border text-xs sm:text-sm font-semibold text-white shadow-[0_12px_32px_rgba(0,0,0,0.55)] animate-rise ${
+            t.type === "error"
+              ? "border-danger/70 text-[#ffd2d2]"
+              : t.type === "info"
+                ? "border-sky-brand/70"
+                : "border-lime-brand/70"
+          }`}
+        >
+          {t.text}
+        </div>
+      ))}
+    </div>
+  );
+};

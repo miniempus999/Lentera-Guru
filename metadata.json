@@ -1,0 +1,6 @@
+{
+  "name": "Generator Perangkat Ajar AI",
+  "description": "Susun 14 perangkat pembelajaran Kurikulum Merdeka & Deep Learning secara otomatis, siap edit langsung, atur stempel & TTD, cetak PDF portrait/landscape, ekspor Word, dan simpan ke Google Drive.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

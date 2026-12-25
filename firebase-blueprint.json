@@ -1,0 +1,92 @@
+{
+  "entities": {
+    "AllowedUser": {
+      "title": "AllowedUser",
+      "description": "Daftar email guru dan super admin yang diizinkan mengakses aplikasi Perangkat Ajar AI.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 120,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$",
+          "description": "Alamat email Google huruf kecil (sama dengan ID dokumen)."
+        },
+        "nama": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Nama lengkap dan gelar guru atau super admin."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["superadmin", "guru"],
+          "description": "Peran akses di dalam aplikasi."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Status aktif akun. Jika false, akses login dan generator AI ditolak."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu server saat email didaftarkan (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu server saat data terakhir diperbarui."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID Firebase Super Admin yang menambahkan akun (immutable)."
+        }
+      },
+      "required": ["email", "nama", "role", "active", "createdAt", "updatedAt", "createdBy"]
+    },
+    "AppSetting": {
+      "title": "AppSetting",
+      "description": "Preferensi prioritas estafet mesin AI tingkat sekolah.",
+      "type": "object",
+      "properties": {
+        "engineMode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "gemini_fast",
+            "gemini_hydrogen",
+            "gemini_lite",
+            "gemini_25",
+            "groq_priority"
+          ],
+          "description": "Urutan prioritas default estafet AI anti-limit."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu server saat pengaturan diperbarui."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID Firebase Super Admin yang memperbarui pengaturan."
+        }
+      },
+      "required": ["engineMode", "updatedAt", "updatedBy"]
+    }
+  },
+  "firestore": {
+    "/allowed_users/{emailId}": {
+      "schema": { "$ref": "#/entities/AllowedUser" },
+      "description": "Registry email Google guru dan super admin yang diizinkan login dan menggunakan generator AI."
+    },
+    "/app_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSetting" },
+      "description": "Pengaturan aplikasi sekolah (dokumen 'ai' menyimpan prioritas mesin AI)."
+    }
+  }
+}
