@@ -5,18 +5,28 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  ChevronLeft,
+  ChevronRight,
   Grid,
   Layers,
+  ListOrdered,
   Loader2,
   Moon,
   Pause,
+  Pencil,
   Play,
+  Plus,
   RotateCcw,
+  Save,
   Sparkles,
   Square,
   Sun,
+  Trash2,
   Volume2,
   Wand2,
+  X,
 } from "lucide-react";
 import { CustomModelRecord, formatBytes } from "../../utils/customModels";
 import {
@@ -166,6 +176,10 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
   const [rawNodeNames, setRawNodeNames] = useState<string[]>([]);
   const [selectedPartKey, setSelectedPartKey] = useState<string | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
+  const [showNumberedList, setShowNumberedList] = useState(false);
+  const [editingParts, setEditingParts] = useState(false);
+  const [draftParts, setDraftParts] = useState<ModelPartInfo[]>([]);
+  const [savingParts, setSavingParts] = useState(false);
 
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [speechSupported] = useState(
@@ -211,6 +225,11 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
       setDetectedParts(model.parts);
     }
   }, [model.parts]);
+
+  useEffect(() => {
+    setEditingParts(false);
+    setShowNumberedList(false);
+  }, [model.id]);
 
   const stopSpeech = () => {
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
@@ -694,9 +713,99 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
     };
   }, [model.url, model.source]);
 
-  const activePart = selectedPartKey
-    ? detectedParts.find((p) => p.key === selectedPartKey) || null
-    : null;
+  const activePartIdx = selectedPartKey
+    ? detectedParts.findIndex((p) => p.key === selectedPartKey)
+    : -1;
+  const activePart = activePartIdx >= 0 ? detectedParts[activePartIdx] : null;
+  const activePartNumber = activePartIdx >= 0 ? activePartIdx + 1 : null;
+
+  const openPartsEditor = () => {
+    setDraftParts(
+      detectedParts.length > 0
+        ? detectedParts.map((p) => ({ ...p }))
+        : [
+            {
+              key: `bagian_1`,
+              label: "Bagian 1",
+              role: "Bagian Utama",
+              summary: "Tulis penjelasan ramah siswa SD untuk bagian ini.",
+            },
+          ]
+    );
+    setEditingParts(true);
+    setShowNumberedList(false);
+  };
+
+  const handleSaveEditedParts = async () => {
+    if (!getAuthToken || savingParts) return;
+    const authToken = await getAuthToken();
+    if (!authToken) {
+      onNotify?.("Sesi login tidak ditemukan. Silakan masuk ulang.", "error");
+      return;
+    }
+    const cleaned: ModelPartInfo[] = draftParts
+      .map((p, idx) => ({
+        key:
+          (p.key || `bagian_${idx + 1}`)
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9_]+/g, "_")
+            .slice(0, 48) || `bagian_${idx + 1}`,
+        label: p.label.trim(),
+        role: p.role?.trim() || undefined,
+        summary: p.summary.trim(),
+        funFact: p.funFact?.trim() || undefined,
+      }))
+      .filter((p) => p.label.length > 0 && p.summary.length > 0);
+
+    if (cleaned.length === 0) {
+      onNotify?.("Isi minimal 1 bagian lengkap (nama dan penjelasan).", "error");
+      return;
+    }
+
+    setSavingParts(true);
+    try {
+      const saveRes = await fetch(`/api/models/${encodeURIComponent(model.id)}`, {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${authToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          title: model.title,
+          mapel: model.mapel,
+          kelasList: model.kelasList,
+          description: model.description,
+          funFact: model.funFact,
+          parts: cleaned,
+        }),
+      });
+      const saveData = (await saveRes.json().catch(() => ({}))) as {
+        ok?: boolean;
+        model?: CustomModelRecord;
+        error?: string;
+      };
+      if (!saveRes.ok || !saveData.ok || !saveData.model) {
+        throw new Error(saveData.error || "Gagal menyimpan daftar bagian.");
+      }
+      const nextParts = saveData.model.parts || cleaned;
+      setDetectedParts(nextParts);
+      modelPartsRef.current = nextParts;
+      if (selectedPartKey && !nextParts.some((p) => p.key === selectedPartKey)) {
+        setSelectedPartKey(null);
+      }
+      setEditingParts(false);
+      onModelUpdated?.(saveData.model);
+      onNotify?.("Penomoran & penjelasan bagian berhasil disimpan permanen!", "success");
+    } catch (err) {
+      onNotify?.(
+        err instanceof Error ? err.message : "Gagal menyimpan perubahan bagian.",
+        "error"
+      );
+    } finally {
+      setSavingParts(false);
+    }
+  };
 
   const speakText = (text: string) => {
     if (!speechSupported) return;
@@ -837,12 +946,12 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
           }`}
         >
           <div
-            className={`text-[10px] font-bold uppercase tracking-[0.12em] ${
+            className={`text-[10px] font-bold uppercase tracking-[0.12em] tabular-nums ${
               lightBg ? "text-blue-700" : "text-sky-300"
             }`}
           >
             {activePart
-              ? activePart.role || "Bagian Model 3D"
+              ? `Bagian #${activePartNumber} · ${activePart.role || "Model 3D"}`
               : `3D GLB · ${model.mapel} · Kls ${model.kelasList.join(", ")}`}
           </div>
           <div className="font-lentera font-extrabold text-sm leading-snug mt-0.5 line-clamp-2">
@@ -850,7 +959,7 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
           </div>
           {!activePart && detectedParts.length > 0 && (
             <div className={`text-[10px] mt-0.5 ${lightBg ? "text-slate-600" : "text-slate-300"}`}>
-              Klik bagian 3D atau tombol di bawah
+              Klik bagian 3D atau nomor di bawah
             </div>
           )}
         </div>
@@ -945,11 +1054,15 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
                   ? " · Permanen di Server"
                   : " · Link HTTPS"}
             </div>
-            <h3 className="font-lentera font-extrabold text-lg sm:text-2xl text-white leading-tight">
-              {activePart ? activePart.label : model.title}
+            <h3 className="font-lentera font-extrabold text-lg sm:text-2xl text-white leading-tight flex flex-wrap items-center gap-2">
+              {activePartNumber !== null && (
+                <span className="inline-flex items-center justify-center min-w-[28px] h-7 px-2 rounded-full bg-sky-400 text-[#051020] text-sm font-extrabold tabular-nums">
+                  {activePartNumber}
+                </span>
+              )}
+              <span>{activePart ? activePart.label : model.title}</span>
               {activePart?.role ? (
                 <span className="text-sm font-semibold text-amber-300">
-                  {" "}
                   — {activePart.role}
                 </span>
               ) : null}
@@ -957,6 +1070,58 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0 self-start">
+            {detectedParts.length > 0 && (
+              <div className="inline-flex items-center rounded-full bg-white/10 border border-white/15 p-0.5">
+                <button
+                  type="button"
+                  title="Bagian sebelumnya"
+                  onClick={() => {
+                    if (activePartIdx <= 0) {
+                      setSelectedPartKey(detectedParts[detectedParts.length - 1].key);
+                    } else {
+                      setSelectedPartKey(detectedParts[activePartIdx - 1].key);
+                    }
+                  }}
+                  className="h-8 w-8 rounded-full grid place-items-center text-slate-200 hover:bg-white/15 transition"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <span className="px-2 text-[11px] font-bold text-slate-200 tabular-nums">
+                  {activePartNumber ?? 0}/{detectedParts.length}
+                </span>
+                <button
+                  type="button"
+                  title="Bagian berikutnya"
+                  onClick={() => {
+                    if (activePartIdx < 0 || activePartIdx >= detectedParts.length - 1) {
+                      setSelectedPartKey(detectedParts[0].key);
+                    } else {
+                      setSelectedPartKey(detectedParts[activePartIdx + 1].key);
+                    }
+                  }}
+                  className="h-8 w-8 rounded-full grid place-items-center text-slate-200 hover:bg-white/15 transition"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {getAuthToken && (
+              <button
+                type="button"
+                onClick={() => (editingParts ? setEditingParts(false) : openPartsEditor())}
+                className={`h-9 px-3.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 transition border ${
+                  editingParts
+                    ? "bg-white/15 border-sky-400 text-sky-200"
+                    : "bg-white/10 hover:bg-white/20 border-white/15 text-slate-100"
+                }`}
+                title="Tambah, ubah urutan, atau edit penomoran dan penjelasan bagian 3D"
+              >
+                {editingParts ? <X className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
+                <span>{editingParts ? "Tutup Editor" : "Edit Bagian"}</span>
+              </button>
+            )}
+
             {getAuthToken && (
               <button
                 type="button"
@@ -980,7 +1145,7 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
                 onClick={() => {
                   if (activePart) {
                     speakText(
-                      `${activePart.label}. ${activePart.summary} ${
+                      `Bagian ${activePartNumber}. ${activePart.label}. ${activePart.summary} ${
                         activePart.funFact ? `Tahukah kamu? ${activePart.funFact}` : ""
                       }`
                     );
@@ -1010,45 +1175,233 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
         </div>
 
         {/* Active Explanation Text (whole model OR clicked Indonesian part) */}
-        <p className="text-sm sm:text-base text-slate-100 leading-relaxed">
-          {activePart ? activePart.summary : model.description}
-        </p>
-
-        {(activePart?.funFact || (!activePart && model.funFact)) && (
-          <div className="rounded-2xl bg-amber-400/10 border border-amber-300/30 p-4 space-y-1">
-            <div className="text-xs font-extrabold text-amber-300 inline-flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4" />
-              <span>Tahukah Kamu?</span>
-            </div>
-            <p className="text-xs sm:text-sm text-amber-50 leading-relaxed">
-              {activePart?.funFact || model.funFact}
+        {!editingParts && (
+          <>
+            <p className="text-sm sm:text-base text-slate-100 leading-relaxed">
+              {activePart ? activePart.summary : model.description}
             </p>
+
+            {(activePart?.funFact || (!activePart && model.funFact)) && (
+              <div className="rounded-2xl bg-amber-400/10 border border-amber-300/30 p-4 space-y-1">
+                <div className="text-xs font-extrabold text-amber-300 inline-flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4" />
+                  <span>Tahukah Kamu?</span>
+                </div>
+                <p className="text-xs sm:text-sm text-amber-50 leading-relaxed">
+                  {activePart?.funFact || model.funFact}
+                </p>
+              </div>
+            )}
+          </>
+        )}
+
+        {/* Interactive Numbered Parts Editor for Teachers */}
+        {editingParts && (
+          <div className="rounded-2xl bg-[#0c1a33] border border-sky-400/35 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
+              <div>
+                <h4 className="text-sm font-bold text-white">
+                  Edit Penomoran &amp; Penjelasan Bagian ({draftParts.length})
+                </h4>
+                <p className="text-[11px] text-slate-300">
+                  Urutan di bawah otomatis menjadi nomor 1, 2, 3… dan tersimpan permanen di server.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setDraftParts((prev) => [
+                    ...prev,
+                    {
+                      key: `bagian_${Date.now().toString(36)}`,
+                      label: "",
+                      role: "",
+                      summary: "",
+                      funFact: "",
+                    },
+                  ])
+                }
+                className="h-8 px-3 rounded-full bg-white/10 hover:bg-white/20 text-xs font-bold text-sky-200 inline-flex items-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Tambah Bagian</span>
+              </button>
+            </div>
+
+            <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
+              {draftParts.map((part, idx) => (
+                <div
+                  key={`${part.key}_${idx}`}
+                  className="rounded-2xl bg-[#07101f] border border-white/10 p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-2 text-xs font-bold text-sky-300 tabular-nums">
+                      <span className="w-6 h-6 rounded-full bg-sky-400 text-[#051020] grid place-items-center text-[11px] font-extrabold">
+                        {idx + 1}
+                      </span>
+                      <span>Bagian #{idx + 1}</span>
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        title="Naikkan urutan"
+                        onClick={() =>
+                          setDraftParts((prev) => {
+                            const next = [...prev];
+                            [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                            return next;
+                          })
+                        }
+                        className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30 grid place-items-center text-slate-200"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === draftParts.length - 1}
+                        title="Turunkan urutan"
+                        onClick={() =>
+                          setDraftParts((prev) => {
+                            const next = [...prev];
+                            [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+                            return next;
+                          })
+                        }
+                        className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30 grid place-items-center text-slate-200"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Hapus bagian ini"
+                        onClick={() =>
+                          setDraftParts((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="w-7 h-7 rounded-lg bg-rose-500/20 hover:bg-rose-500/40 grid place-items-center text-rose-200"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={part.label}
+                      placeholder="Nama bagian (cth: Paru-Paru Kiri)"
+                      onChange={(e) =>
+                        setDraftParts((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, label: e.target.value } : item
+                          )
+                        )
+                      }
+                      className="h-9 px-3 rounded-xl bg-slate-900 border border-white/15 text-xs text-white focus:border-sky-400 outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={part.role || ""}
+                      placeholder="Peran singkat (cth: Organ Pernapasan)"
+                      onChange={(e) =>
+                        setDraftParts((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, role: e.target.value } : item
+                          )
+                        )
+                      }
+                      className="h-9 px-3 rounded-xl bg-slate-900 border border-white/15 text-xs text-white focus:border-sky-400 outline-none"
+                    />
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={part.summary}
+                    placeholder="Penjelasan jelas dalam Bahasa Indonesia untuk siswa SD..."
+                    onChange={(e) =>
+                      setDraftParts((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, summary: e.target.value } : item
+                        )
+                      )
+                    }
+                    className="w-full p-2.5 rounded-xl bg-slate-900 border border-white/15 text-xs text-white focus:border-sky-400 outline-none resize-y"
+                  />
+                  <input
+                    type="text"
+                    value={part.funFact || ""}
+                    placeholder="Fakta unik singkat (opsional)"
+                    onChange={(e) =>
+                      setDraftParts((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, funFact: e.target.value } : item
+                        )
+                      )
+                    }
+                    className="w-full h-8 px-3 rounded-xl bg-slate-900 border border-white/10 text-[11px] text-amber-100 focus:border-amber-300 outline-none"
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
+              <button
+                type="button"
+                onClick={() => setEditingParts(false)}
+                className="h-9 px-4 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold text-slate-200"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={savingParts}
+                onClick={() => void handleSaveEditedParts()}
+                className="h-9 px-4 rounded-full bg-emerald-400 hover:brightness-105 text-[#051020] text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                {savingParts ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Save className="w-3.5 h-3.5" />
+                )}
+                <span>{savingParts ? "Menyimpan..." : "Simpan Bagian"}</span>
+              </button>
+            </div>
           </div>
         )}
 
-        {/* Clickable Indonesian Parts Switcher */}
-        {detectedParts.length > 0 && (
-          <div className="pt-3 border-t border-white/10 space-y-2.5">
+        {/* Clickable Numbered Indonesian Parts Switcher + Overview List */}
+        {!editingParts && detectedParts.length > 0 && (
+          <div className="pt-3 border-t border-white/10 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-bold text-sky-300 inline-flex items-center gap-1.5">
+              <span className="font-bold text-sky-300 inline-flex items-center gap-1.5 tabular-nums">
                 <Layers className="w-3.5 h-3.5" />
-                <span>Bagian Model dalam Bahasa Indonesia ({detectedParts.length})</span>
+                <span>Penomoran Bagian Bahasa Indonesia ({detectedParts.length})</span>
               </span>
-              {activePart && (
+              <div className="flex items-center gap-3">
                 <button
                   type="button"
-                  onClick={() => setSelectedPartKey(null)}
-                  className="text-[11px] font-semibold text-amber-300 hover:underline"
+                  onClick={() => setShowNumberedList((v) => !v)}
+                  className="text-[11px] font-semibold text-sky-200 hover:text-white inline-flex items-center gap-1"
                 >
-                  Kembali ke Ringkasan Umum
+                  <ListOrdered className="w-3.5 h-3.5" />
+                  <span>{showNumberedList ? "Tutup Daftar Lengkap" : "Lihat Daftar Bernomor"}</span>
                 </button>
-              )}
+                {activePart && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPartKey(null)}
+                    className="text-[11px] font-semibold text-amber-300 hover:underline"
+                  >
+                    Ringkasan Umum
+                  </button>
+                )}
+              </div>
             </div>
+
             <div className="flex flex-wrap gap-1.5">
               <button
                 type="button"
                 onClick={() => setSelectedPartKey(null)}
-                className={`h-7 px-3 rounded-full text-[11px] font-semibold transition ${
+                className={`h-8 px-3 rounded-full text-[11px] font-semibold transition ${
                   !selectedPartKey
                     ? "bg-amber-400 text-[#07101d]"
                     : "bg-white/10 text-slate-200 hover:bg-white/20"
@@ -1056,24 +1409,78 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
               >
                 Ringkasan Umum
               </button>
-              {detectedParts.map((part) => {
+              {detectedParts.map((part, idx) => {
                 const active = selectedPartKey === part.key;
                 return (
                   <button
                     key={part.key}
                     type="button"
                     onClick={() => setSelectedPartKey(part.key)}
-                    className={`h-7 px-3 rounded-full text-[11px] font-semibold transition ${
+                    className={`h-8 pl-1.5 pr-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 transition tabular-nums ${
                       active
                         ? "bg-[#38bdf8] text-[#051020]"
                         : "bg-white/10 text-slate-200 hover:bg-white/20"
                     }`}
                   >
-                    {part.label}
+                    <span
+                      className={`w-5 h-5 rounded-full grid place-items-center text-[10px] font-extrabold ${
+                        active
+                          ? "bg-[#051020] text-[#38bdf8]"
+                          : "bg-white/15 text-sky-200"
+                      }`}
+                    >
+                      {idx + 1}
+                    </span>
+                    <span>{part.label}</span>
                   </button>
                 );
               })}
             </div>
+
+            {showNumberedList && (
+              <ol className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1">
+                {detectedParts.map((part, idx) => {
+                  const active = selectedPartKey === part.key;
+                  return (
+                    <li key={part.key}>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedPartKey(part.key)}
+                        className={`w-full text-left rounded-2xl border p-3.5 transition flex items-start gap-3 ${
+                          active
+                            ? "bg-sky-400/15 border-sky-400/60"
+                            : "bg-white/[0.03] border-white/10 hover:border-sky-400/35"
+                        }`}
+                      >
+                        <span
+                          className={`w-7 h-7 rounded-full grid place-items-center text-xs font-extrabold shrink-0 mt-0.5 tabular-nums ${
+                            active
+                              ? "bg-[#38bdf8] text-[#051020]"
+                              : "bg-white/15 text-sky-200"
+                          }`}
+                        >
+                          {idx + 1}
+                        </span>
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="text-xs sm:text-sm font-bold text-white leading-snug">
+                            {part.label}
+                            {part.role ? (
+                              <span className="text-[11px] font-medium text-amber-300">
+                                {" "}
+                                · {part.role}
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="text-[11px] sm:text-xs text-slate-300 leading-relaxed">
+                            {part.summary}
+                          </p>
+                        </div>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
           </div>
         )}
       </div>

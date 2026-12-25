@@ -18,6 +18,121 @@ export const CURATED_MODEL_CATALOG: Record<string, CuratedModelEntry> = {
   // =========================================================================
   // 1. TUBUH MANUSIA (ORGAN, INDRA & RANGKA)
   // =========================================================================
+  "anatomi_ikan_serta_fungsinya.glb": {
+    title: "Anatomi Ikan & Fungsi Organnya",
+    topic: "Hewan & Tumbuhan",
+    mapel: "IPAS",
+    kelasList: [3, 4, 5],
+    description:
+      "Model 3D penampang tubuh ikan yang memperlihatkan organ luar dan dalam seperti insang, sirip, jantung, gelembung renang, dan saluran pencernaan. Sangat jelas untuk menjelaskan adaptasi hewan yang hidup di air.",
+    funFact:
+      "Ikan memiliki gelembung renang berisi gas yang membuatnya mudah naik, turun, atau melayang tenang di dalam air tanpa cepat lelah.",
+    parts: [
+      { key: "gills", label: "Insang", role: "Alat Pernapasan", summary: "Menyaring oksigen yang terlarut di dalam air agar ikan dapat bernapas." },
+      { key: "fins", label: "Sirip & Ekor", role: "Alat Gerak", summary: "Membantu ikan berenang maju, berbelok, dan menjaga keseimbangan tubuh di dalam air." },
+      { key: "swim_bladder", label: "Gelembung Renang", role: "Pengatur Kedalaman", summary: "Kantung berisi udara yang membantu ikan mengapung pada kedalaman tertentu." },
+      { key: "heart", label: "Jantung", role: "Peredaran Darah", summary: "Memompa darah menuju insang untuk mengambil oksigen lalu diedarkan ke seluruh tubuh ikan." },
+      { key: "scales", label: "Sisik & Lendir", role: "Pelindung Tubuh", summary: "Melindungi kulit ikan dari gesekan dan membantu mengurangi hambatan saat berenang." },
+    ],
+  },
+  "Anatomy_of_A_Flower.glb": {
+    title: "Anatomi Lengkap Bunga",
+    topic: "Hewan & Tumbuhan",
+    mapel: "IPAS",
+    kelasList: [3, 4, 5],
+    description:
+      "Model 3D bunga lengkap yang memperlihatkan kelopak, mahkota, benang sari (alat jantan), putik (alat betina), hingga bakal biji. Cocok untuk menjelaskan proses penyerbukan dan perkembangbiakan generatif tumbuhan.",
+    funFact:
+      "Warna cerah dan aroma harum mahkota bunga berfungsi seperti papan petunjuk untuk mengundang lebah dan kupu-kupu membantu penyerbukan.",
+    parts: [
+      { key: "petal", label: "Mahkota Bunga", role: "Penarik Serangga", summary: "Bagian bunga paling mencolok dan berwarna indah untuk menarik serangga penyerbuk." },
+      { key: "sepal", label: "Kelopak Bunga", role: "Pelindung Kuncup", summary: "Daun hijau pelindung di bagian bawah yang membungkus bunga saat masih kuncup." },
+      { key: "stamen", label: "Benang Sari", role: "Alat Jantan", summary: "Menghasilkan serbuk sari yang mudah terbawa angin atau menempel pada tubuh serangga." },
+      { key: "pistil", label: "Putik", role: "Alat Betina", summary: "Terdiri dari kepala putik, tangkai putik, dan bakal buah tempat terjadinya pembuahan." },
+      { key: "ovary", label: "Bakal Buah & Bakal Biji", role: "Calon Buah & Biji", summary: "Berkembang menjadi buah dan biji setelah serbuk sari berhasil membuahi bakal biji." },
+    ],
+  },
+  "Ekosistem_Sawah.glb": {
+    title: "Ekosistem Sawah & Rantai Makanan",
+    topic: "Hewan & Tumbuhan",
+    mapel: "IPAS",
+    kelasList: [4, 5, 6],
+    description:
+      "Diorama 3D ekosistem sawah yang menggambarkan hubungan antara komponen abiotik (air, tanah, cahaya matahari) dan biotik (padi, belalang, katak, ular, burung). Membantu siswa memahami rantai makanan dan keseimbangan alam.",
+    funFact:
+      "Jika populasi ular atau burung hantu di sawah habis diburu, jumlah tikus akan meningkat pesat dan merusak panen padi petani.",
+    parts: [
+      { key: "rice", label: "Tanaman Padi (Produsen)", role: "Penghasil Makanan", summary: "Membuat makanan sendiri lewat fotosintesis dan menjadi sumber energi utama di sawah." },
+      { key: "consumer1", label: "Belalang & Tikus", role: "Konsumen Tingkat 1", summary: "Hewan pemakan tumbuhan (herbivora) yang memakan daun atau bulir padi." },
+      { key: "consumer2", label: "Katak & Burung", role: "Konsumen Tingkat 2", summary: "Memakan serangga seperti belalang sehingga membantu menjaga jumlah hama tetap terkendali." },
+      { key: "consumer3", label: "Ular / Elang", role: "Konsumen Puncak", summary: "Memangsa tikus atau katak agar keseimbangan rantai makanan sawah tetap terjaga." },
+      { key: "decomposer", label: "Air, Tanah & Pengurai", role: "Penjaga Kesuburan", summary: "Cacing, jamur, dan bakteri menguraikan sisa makhluk hidup menjadi pupuk alami bagi padi." },
+    ],
+  },
+  "water_cycle.glb": {
+    title: "Siklus Air (Hidrologi) 3D",
+    topic: "Bumi & Antariksa",
+    mapel: "IPAS",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D proses perputaran air di Bumi mulai dari penguapan air laut oleh panas Matahari, pembentukan awan, turunnya hujan, hingga air kembali mengalir ke sungai dan laut.",
+    funFact:
+      "Air yang kita minum hari ini sebenarnya adalah air yang sama yang sudah berputar di Bumi selama jutaan tahun!",
+    parts: [
+      { key: "evaporation", label: "Evaporasi (Penguapan)", role: "Tahap ke-1", summary: "Panas Matahari menguapkan air dari laut, sungai, dan danau menjadi uap air yang naik ke langit." },
+      { key: "condensation", label: "Kondensasi (Pengembunan)", role: "Tahap ke-2", summary: "Uap air di udara dingin berubah menjadi titik-titik air halus yang berkumpul membentuk awan." },
+      { key: "precipitation", label: "Presipitasi (Hujan)", role: "Tahap ke-3", summary: "Saat titik air di awan semakin berat dan tidak tertahan, air jatuh kembali ke Bumi sebagai hujan." },
+      { key: "infiltration", label: "Infiltrasi & Aliran Sungai", role: "Tahap ke-4", summary: "Sebagian air hujan meresap ke tanah menjadi air tanah, sisanya mengalir di sungai kembali ke laut." },
+    ],
+  },
+  "Solar_cell_system_home_diagram.glb": {
+    title: "Sistem Panel Surya Rumah Tangga",
+    topic: "Energi, Listrik & Magnet",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Diagram 3D penerapan panel surya di atap rumah mulai dari penyerapan sinar Matahari, pengubahan arus di inverter, penyimpanan di baterai, hingga menyalakan peralatan listrik rumah.",
+    funFact:
+      "Listrik dari atap rumah tenaga surya tidak menghasilkan asap polusi sehingga ramah lingkungan dan menghemat tagihan listrik.",
+    parts: [
+      { key: "solar_panel", label: "Panel Surya di Atap", role: "Penangkap Cahaya", summary: "Menyerap energi cahaya Matahari sepanjang siang dan mengubahnya menjadi arus listrik searah (DC)." },
+      { key: "inverter", label: "Inverter", role: "Pengubah Arus", summary: "Mengubah listrik dari panel surya/baterai (DC) menjadi arus bolak-balik (AC) agar aman untuk lampu dan TV rumah." },
+      { key: "battery", label: "Baterai Penyimpan", role: "Cadangan Malam", summary: "Menyimpan kelebihan energi listrik di siang hari agar tetap bisa dipakai saat malam atau mendung." },
+      { key: "home_load", label: "Peralatan Listrik Rumah", role: "Pemanfaat Energi", summary: "Lampu, kipas angin, kulkas, dan televisi yang memanfaatkan listrik bersih dari tenaga surya." },
+    ],
+  },
+  "Solar_off_Grid_power_system.glb": {
+    title: "Pembangkit Listrik Surya Mandiri (Off-Grid)",
+    topic: "Energi, Listrik & Magnet",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Model 3D sistem pembangkit listrik tenaga surya mandiri (off-grid) yang bekerja tanpa terhubung ke jaringan listrik PLN—cocok untuk menjelaskan penyediaan listrik ramah lingkungan di daerah terpencil atau kepulauan.",
+    funFact:
+      "Banyak sekolah dan desa di pulau-pulau kecil Indonesia memanfaatkan PLTS mandiri agar lampu dan internet tetap menyala.",
+    parts: [
+      { key: "panel", label: "Rangkaian Panel Surya", role: "Sumber Energi", summary: "Mengumpulkan cahaya Matahari dan mengubahnya menjadi energi listrik bersih setiap hari." },
+      { key: "controller", label: "Pengatur Pengisian (SCC)", role: "Pengaman Baterai", summary: "Mengatur arus listrik masuk ke baterai agar baterai tidak kelebihan muatan dan lebih awet." },
+      { key: "battery", label: "Bank Baterai", role: "Penyimpan Energi", summary: "Menyimpan listrik cadangan sehingga peralatan tetap beroperasi pada malam hari." },
+      { key: "inverter", label: "Inverter Mandiri", role: "Penyalur Arus AC", summary: "Mengubah daya baterai menjadi listrik standar yang siap menyalakan alat rumah tangga." },
+    ],
+  },
+  "Wind_turbine_power_system.glb": {
+    title: "Pembangkit Listrik Tenaga Angin (PLTB)",
+    topic: "Energi, Listrik & Magnet",
+    mapel: "IPAS",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D sistem turbin angin (kincir angin modern) yang memperlihatkan bagaimana energi gerak angin memutar bilah baling-baling untuk menggerakkan generator dan menghasilkan listrik.",
+    funFact:
+      "Di Indonesia terdapat Pembangkit Listrik Tenaga Bayu (PLTB) skala besar di Sidrap dan Jeneponto, Sulawesi Selatan!",
+    parts: [
+      { key: "blade", label: "Bilah Baling-Baling", role: "Penangkap Angin", summary: "Berbentuk aerodinamis agar mudah berputar kencang saat terkena hembusan angin." },
+      { key: "rotor", label: "Rotor & Poros", role: "Pengubah Energi Gerak", summary: "Meneruskan putaran baling-baling ke dalam kotak mesin (nacelle) di puncak menara." },
+      { key: "generator", label: "Generator Listrik", role: "Penghasil Listrik", summary: "Mengubah energi gerak putaran poros menjadi energi listrik menggunakan magnet dan kumparan kawat." },
+      { key: "tower", label: "Menara & Kabel Penyalur", role: "Penopang & Distribusi", summary: "Menempatkan baling-baling di ketinggian tempat angin lebih kencang dan menyalurkan listrik ke bawah." },
+    ],
+  },
   "sistem_pernapasan_manusia.glb": {
     title: "Sistem Pernapasan Manusia (Bertekstur)",
     topic: "Tubuh Manusia",
