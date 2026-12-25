@@ -4,24 +4,35 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
+  AlertTriangle,
   Grid,
+  Layers,
   Loader2,
+  Moon,
   Pause,
   Play,
   RotateCcw,
   Sparkles,
   Square,
   Sun,
-  Moon,
   Volume2,
-  AlertTriangle,
-  Layers,
+  Wand2,
 } from "lucide-react";
 import { CustomModelRecord, formatBytes } from "../../utils/customModels";
+import {
+  ModelPartInfo,
+  buildModelExplainPrompt,
+  isNoisePartName,
+  matchIndonesianPart,
+  translateFallbackPartLabel,
+} from "../../utils/glbGlossary";
 
 interface GlbModelViewerProps {
   model: CustomModelRecord;
   compact?: boolean;
+  getAuthToken?: () => Promise<string | null>;
+  onModelUpdated?: (updated: CustomModelRecord) => void;
+  onNotify?: (msg: string, tone?: "success" | "error" | "info") => void;
 }
 
 function disposeObjectTree(root: THREE.Object3D): void {
@@ -31,9 +42,13 @@ function disposeObjectTree(root: THREE.Object3D): void {
       const mats = Array.isArray(node.material) ? node.material : [node.material];
       for (const m of mats) {
         if (!m) continue;
-        // Dispose any embedded textures safely
         for (const val of Object.values(m)) {
-          if (val && typeof val === "object" && "isTexture" in val && typeof (val as THREE.Texture).dispose === "function") {
+          if (
+            val &&
+            typeof val === "object" &&
+            "isTexture" in val &&
+            typeof (val as THREE.Texture).dispose === "function"
+          ) {
             (val as THREE.Texture).dispose();
           }
         }
@@ -43,15 +58,46 @@ function disposeObjectTree(root: THREE.Object3D): void {
   });
 }
 
-function cleanPartLabel(raw: string): string {
-  return raw
-    .replace(/[_-]+/g, " ")
-    .replace(/\.\d+$/, "")
-    .replace(/\s+/g, " ")
-    .trim();
+function extractCandidateNames(mesh: THREE.Mesh): string[] {
+  const names: string[] = [];
+  if (mesh.name && !isNoisePartName(mesh.name)) names.push(mesh.name);
+  let p: THREE.Object3D | null = mesh.parent;
+  let depth = 0;
+  while (p && depth < 5) {
+    if (p.name && !isNoisePartName(p.name)) {
+      names.push(p.name);
+    }
+    p = p.parent;
+    depth += 1;
+  }
+  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  for (const m of mats) {
+    if (m?.name && !isNoisePartName(m.name)) {
+      names.push(m.name);
+    }
+  }
+  return names;
 }
 
-export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({ model, compact = false }) => {
+function extractJsonBlock(rawText: string): string {
+  const trimmed = rawText.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced && fenced[1]) return fenced[1].trim();
+  const firstBrace = trimmed.indexOf("{");
+  const lastBrace = trimmed.lastIndexOf("}");
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    return trimmed.slice(firstBrace, lastBrace + 1);
+  }
+  return trimmed;
+}
+
+export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
+  model,
+  compact = false,
+  getAuthToken,
+  onModelUpdated,
+  onNotify,
+}) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadPct, setLoadPct] = useState<number | null>(null);
@@ -62,7 +108,12 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({ model, compact =
   const [clips, setClips] = useState<string[]>([]);
   const [activeClipIdx, setActiveClipIdx] = useState(0);
   const [playingAnim, setPlayingAnim] = useState(true);
-  const [partNames, setPartNames] = useState<string[]>([]);
+
+  const [detectedParts, setDetectedParts] = useState<ModelPartInfo[]>([]);
+  const [rawNodeNames, setRawNodeNames] = useState<string[]>([]);
+  const [selectedPartKey, setSelectedPartKey] = useState<string | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
+
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [speechSupported] = useState(
     () => typeof window !== "undefined" && "speechSynthesis" in window
@@ -73,7 +124,9 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({ model, compact =
   const lightBgRef = useRef(lightBg);
   const playingAnimRef = useRef(playingAnim);
   const activeClipRef = useRef(activeClipIdx);
+  const selectedPartKeyRef = useRef<string | null>(selectedPartKey);
   const resetReqRef = useRef(0);
+  const modelPartsRef = useRef<ModelPartInfo[] | undefined>(model.parts);
 
   useEffect(() => {
     autoRotateRef.current = autoRotate;
@@ -95,6 +148,17 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({ model, compact =
     activeClipRef.current = activeClipIdx;
   }, [activeClipIdx]);
 
+  useEffect(() => {
+    selectedPartKeyRef.current = selectedPartKey;
+  }, [selectedPartKey]);
+
+  useEffect(() => {
+    modelPartsRef.current = model.parts;
+    if (model.parts && model.parts.length > 0) {
+      setDetectedParts(model.parts);
+    }
+  }, [model.parts]);
+
   const stopSpeech = () => {
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
@@ -104,12 +168,18 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({ model, compact =
 
   useEffect(() => {
     stopSpeech();
+    setSelectedPartKey(null);
     return () => {
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         window.speechSynthesis.cancel();
       }
     };
   }, [model.id]);
+
+  // Stop speech when switching active part so audio always matches visible text
+  useEffect(() => {
+    stopSpeech();
+  }, [selectedPartKey]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -120,7 +190,9 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({ model, compact =
     setErrorMsg("");
     setClips([]);
     setActiveClipIdx(0);
-    setPartNames([]);
+    setDetectedParts(modelPartsRef.current || []);
+    setRawNodeNames([]);
+    setSelectedPartKey(null);
 
     const isSoftwareGl = (() => {
       const gl = document.createElement("canvas").getContext("webgl2");
@@ -162,10 +234,10 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({ model, compact =
     controls.dampingFactor = 0.07;
     controls.minDistance = 0.8;
     controls.maxDistance = 24;
-    controls.autoRotateSpeed = 1.3;
+    controls.autoRotateSpeed = 1.1;
 
-    // Balanced studio lighting for anatomy / science / classroom models
-    const hemi = new THREE.HemisphereLight(0xf0f6ff, 0x3b445c, 1.1);
+    // Balanced studio lighting for anatomy / science / space models
+    const hemi = new THREE.HemisphereLight(0xf0f6ff, 0x3b445c, 1.15);
     scene.add(hemi);
     const keyLight = new THREE.DirectionalLight(0xfff8eb, 2.2);
     keyLight.position.set(6, 9, 8);
@@ -177,7 +249,6 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({ model, compact =
     rimLight.position.set(0, 6, -9);
     scene.add(rimLight);
 
-    // Subtle ground disc
     const floorGeo = new THREE.CircleGeometry(4.2, 48);
     const floorMat = new THREE.MeshStandardMaterial({
       color: lightBgRef.current ? 0xdbe6f5 : 0x152238,
@@ -200,6 +271,53 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({ model, compact =
     let defaultTarget = new THREE.Vector3(0, 0, 0);
     let disposed = false;
 
+    const clickableMeshes: THREE.Mesh[] = [];
+    const savedEmissive = new Map<
+      THREE.MeshStandardMaterial,
+      { color: THREE.Color; intensity: number }
+    >();
+    let lastHighlightedKey: string | null = null;
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let downX = 0;
+    let downY = 0;
+
+    const onPointerDown = (e: PointerEvent) => {
+      downX = e.clientX;
+      downY = e.clientY;
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (clickableMeshes.length === 0) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(clickableMeshes, false);
+      renderer.domElement.style.cursor =
+        hits.some((h) => Boolean(h.object.userData.partKey)) ? "pointer" : "grab";
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
+      if (clickableMeshes.length === 0) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(clickableMeshes, false);
+      const hitWithPart = hits.find((h) => Boolean(h.object.userData.partKey));
+      if (hitWithPart) {
+        const key = String(hitWithPart.object.userData.partKey);
+        setSelectedPartKey((prev) => (prev === key ? null : key));
+      }
+    };
+
+    renderer.domElement.addEventListener("pointerdown", onPointerDown);
+    renderer.domElement.addEventListener("pointermove", onPointerMove);
+    renderer.domElement.addEventListener("pointerup", onPointerUp);
+
     const loader = new GLTFLoader();
     loader.load(
       model.url,
@@ -210,7 +328,6 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({ model, compact =
         }
         const root = gltf.scene;
 
-        // Auto-center and normalize scale so any GLB fits neatly inside the viewport
         const box = new THREE.Box3().setFromObject(root);
         const size = new THREE.Vector3();
         const center = new THREE.Vector3();
@@ -218,26 +335,22 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({ model, compact =
         box.getCenter(center);
 
         const maxDim = Math.max(size.x, size.y, size.z, 0.001);
-        const targetSpan = 2.9;
-        const scale = targetSpan / maxDim;
+        const scale = 2.9 / maxDim;
 
         const pivot = new THREE.Group();
         root.position.sub(center);
         pivot.add(root);
         pivot.scale.setScalar(scale);
 
-        // Place bottom comfortably above the studio disc
         const scaledBox = new THREE.Box3().setFromObject(pivot);
         const minY = scaledBox.min.y;
-        const heightOffset = -1.15 - minY;
-        pivot.position.y += heightOffset;
+        pivot.position.y += -1.15 - minY;
         const finalBox = new THREE.Box3().setFromObject(pivot);
         finalBox.getCenter(defaultTarget);
 
         scene.add(pivot);
         loadedRoot = pivot;
 
-        // Position camera smoothly from normalized bounds
         defaultCamPos = new THREE.Vector3(
           defaultTarget.x + 2.4,
           defaultTarget.y + 1.4,
@@ -247,36 +360,75 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({ model, compact =
         controls.target.copy(defaultTarget);
         controls.update();
 
-        // Collect clean unique part names (for anatomy/science discussion list)
-        const partsSet = new Set<string>();
+        // Collect real educational parts by walking parent nodes + materials
+        const rawSet = new Set<string>();
+        const partsMap = new Map<string, ModelPartInfo>();
+        // Pre-seed with any saved custom/AI Indonesian parts
+        if (modelPartsRef.current) {
+          for (const cp of modelPartsRef.current) {
+            partsMap.set(cp.key.toLowerCase(), cp);
+          }
+        }
+
         root.traverse((obj) => {
-          if (obj instanceof THREE.Mesh && obj.name) {
-            const label = cleanPartLabel(obj.name);
-            if (
-              label.length >= 3 &&
-              label.length <= 48 &&
-              !/^(object|mesh|node|default|cube|sphere|plane|group)\s*\d*$/i.test(label)
-            ) {
-              partsSet.add(label);
+          if (!(obj instanceof THREE.Mesh)) return;
+          const candidateNames = extractCandidateNames(obj);
+          for (const cn of candidateNames) rawSet.add(cn);
+
+          let matched: ModelPartInfo | null = null;
+          for (const cn of candidateNames) {
+            const m = matchIndonesianPart(cn, modelPartsRef.current);
+            if (m) {
+              matched = m;
+              break;
+            }
+          }
+
+          if (matched) {
+            obj.userData.partKey = matched.key;
+            clickableMeshes.push(obj);
+            if (!partsMap.has(matched.key.toLowerCase())) {
+              partsMap.set(matched.key.toLowerCase(), matched);
+            }
+          } else if (candidateNames.length > 0) {
+            // Still make named meshes clickable using translated fallback label
+            const cleanKey = candidateNames[0].toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 40);
+            if (cleanKey) {
+              obj.userData.partKey = cleanKey;
+              clickableMeshes.push(obj);
+              if (!partsMap.has(cleanKey)) {
+                partsMap.set(cleanKey, {
+                  key: cleanKey,
+                  label: translateFallbackPartLabel(candidateNames[0]),
+                  summary:
+                    "Bagian dari model 3D ini. Gunakan tombol Penjelasan AI di bawah untuk menerjemahkan dan menjelaskan semua bagian model ke Bahasa Indonesia.",
+                });
+              }
             }
           }
         });
-        setPartNames(Array.from(partsSet).slice(0, 12));
 
-        // Embedded animations
+        setRawNodeNames(Array.from(rawSet).slice(0, 28));
+        if (partsMap.size > 0) {
+          setDetectedParts(Array.from(partsMap.values()).slice(0, 20));
+        }
+
         if (gltf.animations && gltf.animations.length > 0) {
           mixer = new THREE.AnimationMixer(root);
           actions = gltf.animations.map((clip) => mixer!.clipAction(clip));
           actions[0].play();
           currentClipShown = 0;
           setClips(
-            gltf.animations.map((c, idx) => cleanPartLabel(c.name) || `Animasi ${idx + 1}`)
+            gltf.animations.map((c, idx) =>
+              c.name && c.name.toLowerCase() !== "animation"
+                ? translateFallbackPartLabel(c.name)
+                : `Animasi ${idx + 1}`
+            )
           );
           setActiveClipIdx(0);
           setPlayingAnim(true);
         }
 
-        // Apply initial wireframe toggle if active
         if (wireframeRef.current) {
           root.traverse((obj) => {
             if (obj instanceof THREE.Mesh) {
@@ -346,6 +498,33 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({ model, compact =
         });
       }
 
+      // Highlight selected 3D part cleanly with emissive tint
+      if (lastHighlightedKey !== selectedPartKeyRef.current) {
+        for (const [mat, orig] of savedEmissive.entries()) {
+          mat.emissive.copy(orig.color);
+          mat.emissiveIntensity = orig.intensity;
+        }
+        savedEmissive.clear();
+        lastHighlightedKey = selectedPartKeyRef.current;
+
+        if (lastHighlightedKey) {
+          for (const mesh of clickableMeshes) {
+            if (mesh.userData.partKey !== lastHighlightedKey) continue;
+            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+            for (const m of mats) {
+              if (m instanceof THREE.MeshStandardMaterial && !savedEmissive.has(m)) {
+                savedEmissive.set(m, {
+                  color: m.emissive.clone(),
+                  intensity: m.emissiveIntensity,
+                });
+                m.emissive.setHex(0x38bdf8);
+                m.emissiveIntensity = Math.max(0.45, m.emissiveIntensity);
+              }
+            }
+          }
+        }
+      }
+
       if (mixer && actions.length > 0) {
         if (currentClipShown !== activeClipRef.current && actions[activeClipRef.current]) {
           actions.forEach((a) => a.stop());
@@ -380,6 +559,9 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({ model, compact =
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       resizeObs.disconnect();
+      renderer.domElement.removeEventListener("pointerdown", onPointerDown);
+      renderer.domElement.removeEventListener("pointermove", onPointerMove);
+      renderer.domElement.removeEventListener("pointerup", onPointerUp);
       if (mixer) mixer.stopAllAction();
       if (loadedRoot) disposeObjectTree(loadedRoot);
       floorGeo.dispose();
@@ -390,19 +572,16 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({ model, compact =
     };
   }, [model.url, model.source]);
 
-  const speakInfo = () => {
+  const activePart = selectedPartKey
+    ? detectedParts.find((p) => p.key === selectedPartKey) || null
+    : null;
+
+  const speakText = (text: string) => {
     if (!speechSupported) return;
     if (isSpeaking) {
       stopSpeech();
       return;
     }
-    const text = [
-      model.title + ".",
-      model.description,
-      model.funFact ? `Tahukah kamu? ${model.funFact}` : "",
-    ]
-      .filter(Boolean)
-      .join(" ");
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = "id-ID";
     utter.rate = 0.88;
@@ -418,6 +597,87 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({ model, compact =
     window.speechSynthesis.speak(utter);
   };
 
+  const handleGenerateAiIndonesian = async () => {
+    if (!getAuthToken || aiBusy) return;
+    const authToken = await getAuthToken();
+    if (!authToken) {
+      onNotify?.("Sesi login tidak ditemukan. Silakan masuk ulang.", "error");
+      return;
+    }
+    setAiBusy(true);
+    try {
+      const { system, prompt } = buildModelExplainPrompt({
+        title: model.title,
+        fileName: model.fileName,
+        mapel: model.mapel,
+        kelasList: model.kelasList,
+        rawPartNames: rawNodeNames,
+      });
+
+      const genRes = await fetch("/api/generate", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${authToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ system, prompt }),
+      });
+      const genData = (await genRes.json().catch(() => ({}))) as {
+        ok?: boolean;
+        text?: string;
+        error?: string;
+      };
+      if (!genRes.ok || !genData.ok || !genData.text) {
+        throw new Error(genData.error || "Gagal membuat penjelasan otomatis.");
+      }
+
+      const parsed = JSON.parse(extractJsonBlock(genData.text)) as {
+        title?: string;
+        mapel?: string;
+        kelasList?: number[];
+        description?: string;
+        funFact?: string;
+        parts?: ModelPartInfo[];
+      };
+
+      const saveRes = await fetch(`/api/models/${encodeURIComponent(model.id)}`, {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${authToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          title: parsed.title || model.title,
+          mapel: parsed.mapel || model.mapel,
+          kelasList: parsed.kelasList || model.kelasList,
+          description: parsed.description || model.description,
+          funFact: parsed.funFact || model.funFact,
+          parts: Array.isArray(parsed.parts) ? parsed.parts : model.parts,
+        }),
+      });
+      const saveData = (await saveRes.json().catch(() => ({}))) as {
+        ok?: boolean;
+        model?: CustomModelRecord;
+        error?: string;
+      };
+      if (!saveRes.ok || !saveData.ok || !saveData.model) {
+        throw new Error(saveData.error || "Gagal menyimpan penjelasan ke server.");
+      }
+      if (saveData.model.parts && saveData.model.parts.length > 0) {
+        setDetectedParts(saveData.model.parts);
+      }
+      onModelUpdated?.(saveData.model);
+      onNotify?.("Penjelasan Bahasa Indonesia berhasil dibuat & disimpan permanen!", "success");
+    } catch (err) {
+      onNotify?.(
+        err instanceof Error ? err.message : "Gagal menyusun penjelasan Bahasa Indonesia.",
+        "error"
+      );
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div
@@ -427,7 +687,6 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({ model, compact =
       >
         <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
-        {/* Loading Overlay */}
         {loading && (
           <div className="absolute inset-0 bg-[#0b1426]/90 flex flex-col items-center justify-center gap-3 text-white p-6 text-center">
             <Loader2 className="w-8 h-8 text-sky-400 animate-spin" />
@@ -440,7 +699,6 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({ model, compact =
           </div>
         )}
 
-        {/* Error Overlay */}
         {!loading && errorMsg && (
           <div className="absolute inset-0 bg-[#0b1426]/95 flex flex-col items-center justify-center gap-3 text-white p-6 text-center">
             <AlertTriangle className="w-9 h-9 text-amber-400" />
@@ -448,20 +706,31 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({ model, compact =
           </div>
         )}
 
-        {/* Minimal Top-Left Badge */}
+        {/* Top-Left Live Selected Part / Model Badge */}
         <div
-          className={`pointer-events-none absolute top-3.5 left-3.5 max-w-[280px] rounded-2xl border px-3.5 py-2 text-xs ${
+          className={`pointer-events-none absolute top-3.5 left-3.5 max-w-[290px] rounded-2xl border px-3.5 py-2 text-xs ${
             lightBg
               ? "bg-white/92 border-slate-300 text-slate-900"
               : "bg-[rgba(7,15,32,0.88)] border-sky-400/35 text-white"
           }`}
         >
-          <div className={`text-[10px] font-bold uppercase tracking-[0.12em] ${lightBg ? "text-blue-700" : "text-sky-300"}`}>
-            3D GLB · {model.mapel} · Kelas {model.kelasList.join(", ")}
+          <div
+            className={`text-[10px] font-bold uppercase tracking-[0.12em] ${
+              lightBg ? "text-blue-700" : "text-sky-300"
+            }`}
+          >
+            {activePart
+              ? activePart.role || "Bagian Model 3D"
+              : `3D GLB · ${model.mapel} · Kls ${model.kelasList.join(", ")}`}
           </div>
           <div className="font-lentera font-extrabold text-sm leading-snug mt-0.5 line-clamp-2">
-            {model.title}
+            {activePart ? activePart.label : model.title}
           </div>
+          {!activePart && detectedParts.length > 0 && (
+            <div className={`text-[10px] mt-0.5 ${lightBg ? "text-slate-600" : "text-slate-300"}`}>
+              Klik bagian 3D atau tombol di bawah
+            </div>
+          )}
         </div>
 
         {/* Bottom Interactive Controls */}
@@ -470,7 +739,9 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({ model, compact =
             type="button"
             onClick={() => setAutoRotate((v) => !v)}
             className={`h-7 px-2.5 rounded-lg font-bold inline-flex items-center gap-1 transition ${
-              autoRotate ? "bg-[#38bdf8] text-[#051020]" : "bg-white/10 text-slate-200 hover:bg-white/20"
+              autoRotate
+                ? "bg-[#38bdf8] text-[#051020]"
+                : "bg-white/10 text-slate-200 hover:bg-white/20"
             }`}
           >
             {autoRotate ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
@@ -508,7 +779,9 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({ model, compact =
             type="button"
             onClick={() => setWireframe((v) => !v)}
             className={`h-7 px-2.5 rounded-lg font-semibold inline-flex items-center gap-1 transition ${
-              wireframe ? "bg-amber-400 text-[#07101d]" : "bg-white/10 text-slate-200 hover:bg-white/20"
+              wireframe
+                ? "bg-amber-400 text-[#07101d]"
+                : "bg-white/10 text-slate-200 hover:bg-white/20"
             }`}
           >
             <Grid className="w-3 h-3" />
@@ -537,65 +810,150 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({ model, compact =
         </div>
       </div>
 
-      {/* Classroom Explanation Panel below 3D stage */}
+      {/* Indonesian Explanation & Interactive Parts Panel */}
       <div className="rounded-3xl bg-[#07101f] border border-sky-400/30 p-5 sm:p-6 text-white space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-3.5 border-b border-white/10">
           <div className="space-y-1 min-w-0">
             <div className="text-[11px] font-bold text-sky-300 tabular-nums">
               {model.mapel} · Kelas {model.kelasList.join(", ")} SD
               {model.sizeBytes ? ` · ${formatBytes(model.sizeBytes)}` : ""}
-              {model.source === "folder" ? " · Tersimpan di Proyek" : model.source === "upload" ? " · Permanen di Server" : " · Link HTTPS"}
+              {model.source === "folder"
+                ? " · Tersimpan di Proyek"
+                : model.source === "upload"
+                  ? " · Permanen di Server"
+                  : " · Link HTTPS"}
             </div>
             <h3 className="font-lentera font-extrabold text-lg sm:text-2xl text-white leading-tight">
-              {model.title}
+              {activePart ? activePart.label : model.title}
+              {activePart?.role ? (
+                <span className="text-sm font-semibold text-amber-300">
+                  {" "}
+                  — {activePart.role}
+                </span>
+              ) : null}
             </h3>
           </div>
 
-          {speechSupported && (
-            <button
-              type="button"
-              onClick={speakInfo}
-              className={`h-9 px-4 rounded-full text-xs font-bold inline-flex items-center gap-1.5 shrink-0 self-start transition ${
-                isSpeaking
-                  ? "bg-rose-500 hover:bg-rose-600 text-white"
-                  : "bg-[#38bdf8] hover:brightness-105 text-[#051020]"
-              }`}
-            >
-              {isSpeaking ? <Square className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-              <span>{isSpeaking ? "Hentikan Suara" : "Bacakan Penjelasan"}</span>
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2 shrink-0 self-start">
+            {getAuthToken && (
+              <button
+                type="button"
+                disabled={aiBusy}
+                onClick={() => void handleGenerateAiIndonesian()}
+                className="h-9 px-3.5 rounded-full bg-amber-400 hover:brightness-105 text-[#07101d] text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 transition"
+                title="Terjemahkan semua bagian & buat penjelasan Bahasa Indonesia otomatis dengan AI"
+              >
+                {aiBusy ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Wand2 className="w-3.5 h-3.5" />
+                )}
+                <span>{aiBusy ? "Menyusun..." : "Penjelasan AI (ID)"}</span>
+              </button>
+            )}
+
+            {speechSupported && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (activePart) {
+                    speakText(
+                      `${activePart.label}. ${activePart.summary} ${
+                        activePart.funFact ? `Tahukah kamu? ${activePart.funFact}` : ""
+                      }`
+                    );
+                  } else {
+                    speakText(
+                      `${model.title}. ${model.description} ${
+                        model.funFact ? `Tahukah kamu? ${model.funFact}` : ""
+                      }`
+                    );
+                  }
+                }}
+                className={`h-9 px-4 rounded-full text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                  isSpeaking
+                    ? "bg-rose-500 hover:bg-rose-600 text-white"
+                    : "bg-[#38bdf8] hover:brightness-105 text-[#051020]"
+                }`}
+              >
+                {isSpeaking ? (
+                  <Square className="w-3.5 h-3.5" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5" />
+                )}
+                <span>{isSpeaking ? "Hentikan" : "Bacakan"}</span>
+              </button>
+            )}
+          </div>
         </div>
 
+        {/* Active Explanation Text (whole model OR clicked Indonesian part) */}
         <p className="text-sm sm:text-base text-slate-100 leading-relaxed">
-          {model.description}
+          {activePart ? activePart.summary : model.description}
         </p>
 
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-          {model.funFact && (
-            <div className={`${partNames.length > 0 ? "md:col-span-6" : "md:col-span-12"} rounded-2xl bg-amber-400/10 border border-amber-300/30 p-4 space-y-1.5`}>
-              <div className="text-xs font-extrabold text-amber-300 inline-flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4" />
-                <span>Tahukah Kamu?</span>
-              </div>
-              <p className="text-xs sm:text-sm text-amber-50 leading-relaxed">
-                {model.funFact}
-              </p>
+        {(activePart?.funFact || (!activePart && model.funFact)) && (
+          <div className="rounded-2xl bg-amber-400/10 border border-amber-300/30 p-4 space-y-1">
+            <div className="text-xs font-extrabold text-amber-300 inline-flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4" />
+              <span>Tahukah Kamu?</span>
             </div>
-          )}
+            <p className="text-xs sm:text-sm text-amber-50 leading-relaxed">
+              {activePart?.funFact || model.funFact}
+            </p>
+          </div>
+        )}
 
-          {partNames.length > 0 && (
-            <div className={`${model.funFact ? "md:col-span-6" : "md:col-span-12"} rounded-2xl bg-white/5 border border-white/10 p-4 space-y-2`}>
-              <div className="text-xs font-extrabold text-sky-300 inline-flex items-center gap-1.5">
-                <Layers className="w-4 h-4" />
-                <span>Bagian yang Ada di Model ({partNames.length})</span>
-              </div>
-              <p className="text-xs text-slate-200 leading-relaxed">
-                {partNames.join(" · ")}
-              </p>
+        {/* Clickable Indonesian Parts Switcher */}
+        {detectedParts.length > 0 && (
+          <div className="pt-3 border-t border-white/10 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-sky-300 inline-flex items-center gap-1.5">
+                <Layers className="w-3.5 h-3.5" />
+                <span>Bagian Model dalam Bahasa Indonesia ({detectedParts.length})</span>
+              </span>
+              {activePart && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedPartKey(null)}
+                  className="text-[11px] font-semibold text-amber-300 hover:underline"
+                >
+                  Kembali ke Ringkasan Umum
+                </button>
+              )}
             </div>
-          )}
-        </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setSelectedPartKey(null)}
+                className={`h-7 px-3 rounded-full text-[11px] font-semibold transition ${
+                  !selectedPartKey
+                    ? "bg-amber-400 text-[#07101d]"
+                    : "bg-white/10 text-slate-200 hover:bg-white/20"
+                }`}
+              >
+                Ringkasan Umum
+              </button>
+              {detectedParts.map((part) => {
+                const active = selectedPartKey === part.key;
+                return (
+                  <button
+                    key={part.key}
+                    type="button"
+                    onClick={() => setSelectedPartKey(part.key)}
+                    className={`h-7 px-3 rounded-full text-[11px] font-semibold transition ${
+                      active
+                        ? "bg-[#38bdf8] text-[#051020]"
+                        : "bg-white/10 text-slate-200 hover:bg-white/20"
+                    }`}
+                  >
+                    {part.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

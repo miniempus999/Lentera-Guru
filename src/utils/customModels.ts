@@ -1,3 +1,5 @@
+import type { ModelPartInfo } from "./glbGlossary";
+
 export interface CustomModelRecord {
   id: string;
   title: string;
@@ -8,6 +10,7 @@ export interface CustomModelRecord {
   kelasList: number[];
   description: string;
   funFact?: string;
+  parts?: ModelPartInfo[];
   sizeBytes?: number;
   createdAt: string;
   createdBy?: string;
@@ -208,13 +211,25 @@ const KEYWORD_RULES: KeywordRule[] = [
     },
   },
   {
-    pattern: /solar|planet|earth|bumi|mars|jupiter|saturn|mercury|venus|uranus|neptune|moon|bulan|sun|matahari/,
+    pattern: /solar|tata.?surya/,
     meta: {
-      title: "Model 3D Benda Langit / Tata Surya",
+      title: "Tata Surya 3D Beranimasi",
       mapel: "IPAS",
       kelasList: [5, 6],
       description:
-        "Model 3D planet atau komponen Tata Surya untuk diamati lebih dekat bersama materi rotasi, revolusi, dan ciri tiap planet.",
+        "Model 3D Tata Surya lengkap dengan animasi orbit. Klik langsung Matahari, Merkurius, Venus, Bumi, Bulan, Mars, Jupiter, Saturnus, Uranus, Neptunus, atau Pluto pada model 3D maupun tombol bagian di bawah untuk membaca penjelasan Bahasa Indonesia.",
+      funFact:
+        "Semua planet berputar mengelilingi Matahari (revolusi) sekaligus berputar pada porosnya sendiri (rotasi).",
+    },
+  },
+  {
+    pattern: /planet|earth|bumi|mars|jupiter|saturn|mercury|venus|uranus|neptune|moon|bulan|sun|matahari/,
+    meta: {
+      title: "Model 3D Benda Langit / Planet",
+      mapel: "IPAS",
+      kelasList: [5, 6],
+      description:
+        "Model 3D planet atau komponen Tata Surya untuk diamati lebih dekat bersama materi rotasi, revolusi, dan ciri tiap planet dalam Bahasa Indonesia.",
       funFact:
         "Setiap planet di Tata Surya memiliki ukuran, warna, suhu, serta lama waktu putaran yang berbeda-beda.",
     },

@@ -1110,7 +1110,16 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
                   </form>
                 )}
 
-                <GlbModelViewer model={activeCustomModel} />
+                <GlbModelViewer
+                  model={activeCustomModel}
+                  getAuthToken={getAuthToken}
+                  onModelUpdated={(updated) =>
+                    setCustomModels((prev) =>
+                      prev.map((m) => (m.id === updated.id ? updated : m))
+                    )
+                  }
+                  onNotify={onNotify}
+                />
               </div>
 
               <LabResourcesPanel

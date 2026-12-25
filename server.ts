@@ -9,6 +9,10 @@ import {
   CustomModelRecord,
   suggestModelMeta,
 } from "./src/utils/customModels";
+import {
+  ModelPartInfo,
+  matchIndonesianPart,
+} from "./src/utils/glbGlossary";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1241,6 +1245,75 @@ function normalizeKelasList(raw: unknown, fallback: number[]): number[] {
   return nums.length > 0 ? nums : fallback;
 }
 
+function sanitizeModelParts(raw: unknown): ModelPartInfo[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: ModelPartInfo[] = [];
+  const seen = new Set<string>();
+  for (const item of raw.slice(0, 24)) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+    const key = String(obj.key || "").trim().slice(0, 60);
+    const label = String(obj.label || "").trim().slice(0, 80);
+    const summary = String(obj.summary || "").trim().slice(0, 520);
+    const role = typeof obj.role === "string" ? obj.role.trim().slice(0, 60) : "";
+    const funFact = typeof obj.funFact === "string" ? obj.funFact.trim().slice(0, 320) : "";
+    if (!key || !label || !summary) continue;
+    const lowerKey = key.toLowerCase();
+    if (seen.has(lowerKey)) continue;
+    seen.add(lowerKey);
+    out.push({
+      key,
+      label,
+      ...(role ? { role } : {}),
+      summary,
+      ...(funFact ? { funFact } : {}),
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function extractGlbIndonesianParts(filePath: string): ModelPartInfo[] {
+  try {
+    const fd = fs.openSync(filePath, "r");
+    const header = Buffer.alloc(20);
+    const readHead = fs.readSync(fd, header, 0, 20, 0);
+    if (readHead < 20 || header.readUInt32LE(0) !== 0x46546c67) {
+      fs.closeSync(fd);
+      return [];
+    }
+    const jsonLen = header.readUInt32LE(12);
+    if (jsonLen <= 0 || jsonLen > 5 * 1024 * 1024) {
+      fs.closeSync(fd);
+      return [];
+    }
+    const jsonBuf = Buffer.alloc(jsonLen);
+    fs.readSync(fd, jsonBuf, 0, jsonLen, 20);
+    fs.closeSync(fd);
+
+    const parsed = JSON.parse(jsonBuf.toString("utf8")) as {
+      nodes?: Array<{ name?: string }>;
+      materials?: Array<{ name?: string }>;
+    };
+    const found: ModelPartInfo[] = [];
+    const seenKeys = new Set<string>();
+    const rawNames = [
+      ...(parsed.nodes || []).map((n) => n.name || ""),
+      ...(parsed.materials || []).map((m) => m.name || ""),
+    ];
+    for (const nm of rawNames) {
+      const matched = matchIndonesianPart(nm);
+      if (matched && !seenKeys.has(matched.key)) {
+        seenKeys.add(matched.key);
+        found.push(matched);
+      }
+      if (found.length >= 20) break;
+    }
+    return found;
+  } catch {
+    return [];
+  }
+}
+
 function loadSyncedCustomModels(): CustomModelRecord[] {
   ensureModelsDir();
   const stored = loadJsonArray<CustomModelRecord>(CUSTOM_MODELS_FILE);
@@ -1265,28 +1338,41 @@ function loadSyncedCustomModels(): CustomModelRecord[] {
   // Keep link records + local records whose file still exists
   const validStored: CustomModelRecord[] = [];
   const knownFileNames = new Set<string>();
+  let changed = false;
   for (const item of stored) {
     if (item.source === "link") {
       if (isSafeHttpsUrl(item.url)) validStored.push(item);
+      else changed = true;
       continue;
     }
     const safeName = path.basename(item.fileName || "");
     if (diskFiles.has(safeName)) {
       knownFileNames.add(safeName);
+      let nextParts = item.parts;
+      if (!nextParts || nextParts.length === 0) {
+        const autoParts = extractGlbIndonesianParts(path.join(MODELS_DIR, safeName));
+        if (autoParts.length > 0) {
+          nextParts = autoParts;
+          changed = true;
+        }
+      }
       validStored.push({
         ...item,
         fileName: safeName,
         url: `/models/${encodeURIComponent(safeName)}`,
         sizeBytes: fileSizes.get(safeName) ?? item.sizeBytes,
+        ...(nextParts && nextParts.length > 0 ? { parts: nextParts } : {}),
       });
+    } else {
+      changed = true;
     }
   }
 
   // Auto-discover any .glb files dropped directly into public/models/ (e.g. via GitHub)
-  let changed = validStored.length !== stored.length;
   for (const fileName of Array.from(diskFiles).sort((a, b) => a.localeCompare(b))) {
     if (knownFileNames.has(fileName)) continue;
     const suggested = suggestModelMeta(fileName);
+    const autoParts = extractGlbIndonesianParts(path.join(MODELS_DIR, fileName));
     const created: CustomModelRecord = {
       id: `mdl_dir_${crypto.createHash("sha1").update(fileName).digest("hex").slice(0, 12)}`,
       title: suggested.title,
@@ -1297,6 +1383,7 @@ function loadSyncedCustomModels(): CustomModelRecord[] {
       kelasList: suggested.kelasList,
       description: suggested.description,
       funFact: suggested.funFact,
+      ...(autoParts.length > 0 ? { parts: autoParts } : {}),
       sizeBytes: fileSizes.get(fileName),
       createdAt: new Date().toLocaleDateString("id-ID"),
     };
@@ -1387,6 +1474,7 @@ app.post(
     fs.writeFileSync(targetPath, rawBuffer);
 
     const suggested = suggestModelMeta(decodedName);
+    const autoParts = extractGlbIndonesianParts(targetPath);
     const record: CustomModelRecord = {
       id: `mdl_${Date.now()}_${crypto.randomInt(100, 999)}`,
       title: suggested.title,
@@ -1397,6 +1485,7 @@ app.post(
       kelasList: suggested.kelasList,
       description: suggested.description,
       funFact: suggested.funFact,
+      ...(autoParts.length > 0 ? { parts: autoParts } : {}),
       sizeBytes: rawBuffer.length,
       createdAt: new Date().toLocaleDateString("id-ID"),
       createdBy: getTeacherOwnerKey(authUser),
@@ -1470,6 +1559,7 @@ app.patch("/api/models/:id", requireAuthorizedUser, (req, res) => {
   const current = all[idx];
   const rawMapel = String(req.body?.mapel || current.mapel).trim();
   const mapel = ALLOWED_MODEL_MAPELS.has(rawMapel) ? rawMapel : current.mapel;
+  const nextParts = req.body?.parts !== undefined ? sanitizeModelParts(req.body.parts) : current.parts;
   const updated: CustomModelRecord = {
     ...current,
     title: String(req.body?.title || current.title).trim().slice(0, 120) || current.title,
@@ -1479,6 +1569,7 @@ app.patch("/api/models/:id", requireAuthorizedUser, (req, res) => {
       String(req.body?.description ?? current.description).trim().slice(0, 900) ||
       current.description,
     funFact: String(req.body?.funFact ?? current.funFact ?? "").trim().slice(0, 400),
+    ...(nextParts && nextParts.length > 0 ? { parts: nextParts } : {}),
   };
   all[idx] = updated;
   saveJsonArray(CUSTOM_MODELS_FILE, all);
