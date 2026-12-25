@@ -91,6 +91,59 @@ function extractJsonBlock(rawText: string): string {
   return trimmed;
 }
 
+const CLAY_TINT_RULES: Array<[RegExp, number]> = [
+  [/\bsun\b|matahari/i, 0xfbbf24],
+  [/\bbumi\b|\bearth\b/i, 0x3b82f6],
+  [/\bmoon\b|\bbulan\b/i, 0xcbd5e1],
+  [/g1lava|lava|magma/i, 0xea580c],
+  [/g1dataran|dataran/i, 0x64748b],
+  [/g1bawah/i, 0x78350f],
+  [/tympanic|gendang/i, 0xf59e0b],
+  [/ossicles|osikula/i, 0xf1eadc],
+  [/labirynth|labyrinth|cochlea|koklea/i, 0xf472b6],
+  [/vestibulocochlear|nerve|saraf/i, 0xfde047],
+  [/ear1|ear_part|\bear\b|telinga/i, 0xe4b898],
+  [/m_heart_new|\bheart\b|jantung/i, 0xc83737],
+  [/names_heart|label/i, 0xe2e8f0],
+  [/mt_cs_ht1|circulat/i, 0xd86c60],
+  [/ant|cockroach|beetle|dung/i, 0x7c4a2d],
+  [/bee|scorpion/i, 0xeab308],
+  [/ladybug|firebug/i, 0xdc2626],
+  [/grasshopper|mantis|stick_insect/i, 0x4d9a3e],
+  [/snail/i, 0xa87c51],
+  [/spider|tarantula|centopede/i, 0x6b5b52],
+  [/salmon|piranha|redseabream/i, 0xe06c65],
+  [/regalbluetang/i, 0x2563eb],
+  [/koifish|pufferfish/i, 0xf59e0b],
+  [/sailfish|tuna|barracuda|cutlass|butterfish|flounder/i, 0x5c8ab5],
+];
+
+const CLAY_PALETTE = [
+  0x93b7d8, 0xd9a08a, 0x8cc2a3, 0xd8bf86, 0xa69fd6, 0x84c1c6, 0xc792a6, 0xb2bf8f,
+];
+
+function pickFallbackClayColor(
+  candidateNames: string[],
+  matName: string,
+  fileName: string,
+  meshIdx: number
+): number {
+  const combined = `${matName} ${candidateNames.join(" ")}`.toLowerCase();
+  for (const [re, hex] of CLAY_TINT_RULES) {
+    if (re.test(combined)) return hex;
+  }
+  const fn = fileName.toLowerCase();
+  if (/pernapasan|respir|lung/i.test(fn)) return 0xd9a598;
+  if (/lapisan_bumi|earth.*layer/i.test(fn)) return 0x6b9ac4;
+  if (/ear|telinga/i.test(fn)) return 0xe4b898;
+  if (/heart|jantung|circulat/i.test(fn)) return 0xd0605a;
+  if (/volcano|gunung/i.test(fn)) return 0x8c7365;
+  if (/fish|insect|animal/i.test(fn)) {
+    return CLAY_PALETTE[meshIdx % CLAY_PALETTE.length];
+  }
+  return 0xcbd5e1;
+}
+
 export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
   model,
   compact = false,
@@ -218,7 +271,7 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMappingExposure = 0.96;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.setSize(width, height);
     container.innerHTML = "";
@@ -227,6 +280,7 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = envTex;
+    scene.environmentIntensity = 0.45;
     pmrem.dispose();
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -236,16 +290,16 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
     controls.maxDistance = 24;
     controls.autoRotateSpeed = 1.1;
 
-    // Balanced studio lighting for anatomy / science / space models
-    const hemi = new THREE.HemisphereLight(0xf0f6ff, 0x3b445c, 1.15);
+    // Balanced studio lighting so curves stay sculpted and never blow out to flat white
+    const hemi = new THREE.HemisphereLight(0xf0f6ff, 0x263248, 0.6);
     scene.add(hemi);
-    const keyLight = new THREE.DirectionalLight(0xfff8eb, 2.2);
+    const keyLight = new THREE.DirectionalLight(0xfff5e4, 1.5);
     keyLight.position.set(6, 9, 8);
     scene.add(keyLight);
-    const fillLight = new THREE.DirectionalLight(0xaecbff, 1.0);
+    const fillLight = new THREE.DirectionalLight(0x9ec0f5, 0.58);
     fillLight.position.set(-7, 4, 5);
     scene.add(fillLight);
-    const rimLight = new THREE.DirectionalLight(0xffffff, 0.8);
+    const rimLight = new THREE.DirectionalLight(0xffffff, 0.48);
     rimLight.position.set(0, 6, -9);
     scene.add(rimLight);
 
@@ -319,6 +373,37 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
     renderer.domElement.addEventListener("pointerup", onPointerUp);
 
     const loader = new GLTFLoader();
+    // Compatibility plugin for legacy Sketchfab GLB files using KHR_materials_pbrSpecularGlossiness
+    loader.register((parser) => ({
+      name: "KHR_materials_pbrSpecularGlossiness",
+      extendMaterialParams: async (materialIndex, materialParams) => {
+        const materialDef = parser.json.materials?.[materialIndex];
+        const ext = materialDef?.extensions?.KHR_materials_pbrSpecularGlossiness;
+        if (!ext) return;
+
+        const pending: Promise<unknown>[] = [];
+        if (Array.isArray(ext.diffuseFactor) && ext.diffuseFactor.length >= 3) {
+          const [r, g, b, a = 1] = ext.diffuseFactor;
+          materialParams.color = new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace);
+          materialParams.opacity = a;
+        }
+        if (ext.diffuseTexture) {
+          pending.push(
+            parser.assignTexture(
+              materialParams,
+              "map",
+              ext.diffuseTexture,
+              THREE.SRGBColorSpace
+            )
+          );
+        }
+        const gloss =
+          typeof ext.glossinessFactor === "number" ? ext.glossinessFactor : 0.4;
+        materialParams.roughness = Math.max(0.08, Math.min(1, 1 - gloss));
+        materialParams.metalness = 0.05;
+        await Promise.all(pending);
+      },
+    }));
     loader.load(
       model.url,
       (gltf) => {
@@ -370,10 +455,47 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
           }
         }
 
+        let untexturedIdx = 0;
         root.traverse((obj) => {
           if (!(obj instanceof THREE.Mesh)) return;
           const candidateNames = extractCandidateNames(obj);
           for (const cn of candidateNames) rawSet.add(cn);
+
+          // Apply readable matte clay/educational tint ONLY to pure-white untextured meshes
+          const hasVertexColors = Boolean(obj.geometry?.attributes?.color);
+          const matsArr = Array.isArray(obj.material) ? obj.material : [obj.material];
+          const updatedMats = matsArr.map((rawMat) => {
+            if (!(rawMat instanceof THREE.MeshStandardMaterial)) return rawMat;
+            if (rawMat.map || hasVertexColors || rawMat.vertexColors) return rawMat;
+            const c = rawMat.color;
+            const isPureWhite = c && c.r > 0.94 && c.g > 0.94 && c.b > 0.94;
+            if (!isPureWhite) {
+              // Tone down mirror-like zero roughness on untextured colored materials
+              if (rawMat.roughness < 0.22 && rawMat.metalness < 0.3) {
+                const cloned = rawMat.clone();
+                cloned.roughness = 0.42;
+                return cloned;
+              }
+              return rawMat;
+            }
+            const cloned = rawMat.clone();
+            const hex = pickFallbackClayColor(
+              candidateNames,
+              rawMat.name || "",
+              model.fileName,
+              untexturedIdx
+            );
+            cloned.color.setHex(hex);
+            cloned.roughness = Math.max(0.56, rawMat.roughness);
+            cloned.metalness = Math.min(0.12, rawMat.metalness);
+            untexturedIdx += 1;
+            return cloned;
+          });
+          if (Array.isArray(obj.material)) {
+            obj.material = updatedMats;
+          } else {
+            obj.material = updatedMats[0];
+          }
 
           let matched: ModelPartInfo | null = null;
           for (const cn of candidateNames) {

@@ -225,6 +225,7 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
 }) => {
   const [kelasFilter, setKelasFilter] = useState<number | "all">("all");
   const [mapelFilter, setMapelFilter] = useState<MapelFilter>("Semua");
+  const [topicFilter, setTopicFilter] = useState<string>("Semua");
   const [sortBy, setSortBy] = useState<SortMode>("kelas");
   const [query, setQuery] = useState("");
   const [customModels, setCustomModels] = useState<CustomModelRecord[]>([]);
@@ -306,13 +307,45 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
     });
   }, [kelasFilter, mapelFilter, sortBy, qLower]);
 
+  const availableTopics = useMemo(() => {
+    const order = [
+      "Tubuh Manusia",
+      "Hewan & Tumbuhan",
+      "Bumi & Antariksa",
+      "Energi, Listrik & Magnet",
+    ];
+    const set = new Set<string>();
+    for (const m of customModels) {
+      if (kelasFilter !== "all" && !m.kelasList.includes(kelasFilter)) continue;
+      if (mapelFilter !== "Semua" && m.mapel !== mapelFilter) continue;
+      if (m.topic) set.add(m.topic);
+    }
+    return Array.from(set).sort((a, b) => {
+      const ia = order.indexOf(a);
+      const ib = order.indexOf(b);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return a.localeCompare(b, "id");
+    });
+  }, [customModels, kelasFilter, mapelFilter]);
+
   const filteredCustomModels = useMemo(() => {
+    const order = [
+      "Tubuh Manusia",
+      "Hewan & Tumbuhan",
+      "Bumi & Antariksa",
+      "Energi, Listrik & Magnet",
+    ];
     const list = customModels.filter((m) => {
       if (kelasFilter !== "all" && !m.kelasList.includes(kelasFilter)) return false;
       if (mapelFilter !== "Semua" && m.mapel !== mapelFilter) return false;
+      if (topicFilter !== "Semua" && availableTopics.includes(topicFilter) && m.topic !== topicFilter) {
+        return false;
+      }
       if (
         qLower &&
-        !`${m.title} ${m.fileName} ${m.mapel} ${m.description}`
+        !`${m.title} ${m.fileName} ${m.mapel} ${m.topic || ""} ${m.description}`
           .toLowerCase()
           .includes(qLower)
       ) {
@@ -322,9 +355,14 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
     });
     return [...list].sort((a, b) => {
       if (sortBy === "nama") return a.title.localeCompare(b.title, "id");
-      return (a.kelasList[0] || 0) - (b.kelasList[0] || 0) || a.title.localeCompare(b.title, "id");
+      const ta = order.indexOf(a.topic || "");
+      const tb = order.indexOf(b.topic || "");
+      const ra = ta === -1 ? 99 : ta;
+      const rb = tb === -1 ? 99 : tb;
+      if (ra !== rb) return ra - rb;
+      return a.title.localeCompare(b.title, "id");
     });
-  }, [customModels, kelasFilter, mapelFilter, sortBy, qLower]);
+  }, [customModels, kelasFilter, mapelFilter, topicFilter, availableTopics, sortBy, qLower]);
 
   const activeCustomModel = useMemo(
     () =>
@@ -884,6 +922,36 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
               </p>
             </div>
 
+            {availableTopics.length >= 2 && (
+              <div className="flex flex-wrap items-center gap-2 px-1">
+                <button
+                  type="button"
+                  onClick={() => setTopicFilter("Semua")}
+                  className={`h-8 px-3.5 rounded-full text-xs font-semibold transition border ${
+                    topicFilter === "Semua"
+                      ? "bg-sky-brand/20 border-sky-brand text-sky-200"
+                      : "bg-panel border-line text-muted hover:text-white hover:border-sky-brand/40"
+                  }`}
+                >
+                  Semua Topik
+                </button>
+                {availableTopics.map((topic) => (
+                  <button
+                    key={topic}
+                    type="button"
+                    onClick={() => setTopicFilter(topic)}
+                    className={`h-8 px-3.5 rounded-full text-xs font-semibold transition border ${
+                      topicFilter === topic
+                        ? "bg-sky-brand/20 border-sky-brand text-sky-200"
+                        : "bg-panel border-line text-muted hover:text-white hover:border-sky-brand/40"
+                    }`}
+                  >
+                    {topic}
+                  </button>
+                ))}
+              </div>
+            )}
+
             {filteredLabs.length === 0 && filteredCustomModels.length === 0 ? (
               <div className="bg-panel border border-dashed border-line rounded-3xl p-6 text-center space-y-1.5">
                 <p className="text-sm font-bold text-white">
@@ -953,8 +1021,8 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
                         <span className={active ? "font-bold text-sky-brand" : "font-semibold text-sky-300"}>
                           3D GLB{cm.sizeBytes ? ` · ${formatBytes(cm.sizeBytes)}` : ""}
                         </span>
-                        <span className="text-muted tabular-nums">
-                          {cm.mapel} · Kls {cm.kelasList.join(",")}
+                        <span className="text-muted tabular-nums truncate max-w-[60%]">
+                          {cm.topic ? `${cm.topic} · ` : ""}Kls {cm.kelasList.join(",")}
                         </span>
                       </div>
                       <div className="font-lentera font-bold text-sm sm:text-base text-white">

@@ -1,4 +1,5 @@
 import type { ModelPartInfo } from "./glbGlossary";
+import { CURATED_MODEL_CATALOG } from "./customModelCatalog";
 
 export interface CustomModelRecord {
   id: string;
@@ -7,6 +8,7 @@ export interface CustomModelRecord {
   url: string;
   source: "upload" | "folder" | "link";
   mapel: string;
+  topic?: string;
   kelasList: number[];
   description: string;
   funFact?: string;
@@ -18,10 +20,12 @@ export interface CustomModelRecord {
 
 export interface SuggestedModelMeta {
   title: string;
+  topic?: string;
   mapel: string;
   kelasList: number[];
   description: string;
   funFact: string;
+  parts?: ModelPartInfo[];
 }
 
 interface KeywordRule {
@@ -335,6 +339,18 @@ export function formatFileNameToTitle(fileName: string): string {
 }
 
 export function suggestModelMeta(fileName: string): SuggestedModelMeta {
+  const curated = CURATED_MODEL_CATALOG[fileName];
+  if (curated) {
+    return {
+      title: curated.title,
+      topic: curated.topic,
+      mapel: curated.mapel,
+      kelasList: curated.kelasList,
+      description: curated.description,
+      funFact: curated.funFact,
+      parts: curated.parts,
+    };
+  }
   const lower = fileName.toLowerCase();
   for (const rule of KEYWORD_RULES) {
     if (rule.pattern.test(lower)) {

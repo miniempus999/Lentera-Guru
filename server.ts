@@ -9,6 +9,7 @@ import {
   CustomModelRecord,
   suggestModelMeta,
 } from "./src/utils/customModels";
+import { CURATED_MODEL_CATALOG } from "./src/utils/customModelCatalog";
 import {
   ModelPartInfo,
   matchIndonesianPart,
@@ -1335,6 +1336,13 @@ function loadSyncedCustomModels(): CustomModelRecord[] {
     // ignore readdir errors
   }
 
+  const TOPIC_ORDER = new Map<string, number>([
+    ["Tubuh Manusia", 1],
+    ["Hewan & Tumbuhan", 2],
+    ["Bumi & Antariksa", 3],
+    ["Energi, Listrik & Magnet", 4],
+  ]);
+
   // Keep link records + local records whose file still exists
   const validStored: CustomModelRecord[] = [];
   const knownFileNames = new Set<string>();
@@ -1348,12 +1356,23 @@ function loadSyncedCustomModels(): CustomModelRecord[] {
     const safeName = path.basename(item.fileName || "");
     if (diskFiles.has(safeName)) {
       knownFileNames.add(safeName);
+      const curated = CURATED_MODEL_CATALOG[safeName];
+      let nextTopic = item.topic;
+      if (!nextTopic && curated?.topic) {
+        nextTopic = curated.topic;
+        changed = true;
+      }
       let nextParts = item.parts;
       if (!nextParts || nextParts.length === 0) {
-        const autoParts = extractGlbIndonesianParts(path.join(MODELS_DIR, safeName));
-        if (autoParts.length > 0) {
-          nextParts = autoParts;
+        if (curated?.parts && curated.parts.length > 0) {
+          nextParts = curated.parts;
           changed = true;
+        } else {
+          const autoParts = extractGlbIndonesianParts(path.join(MODELS_DIR, safeName));
+          if (autoParts.length > 0) {
+            nextParts = autoParts;
+            changed = true;
+          }
         }
       }
       validStored.push({
@@ -1361,6 +1380,7 @@ function loadSyncedCustomModels(): CustomModelRecord[] {
         fileName: safeName,
         url: `/models/${encodeURIComponent(safeName)}`,
         sizeBytes: fileSizes.get(safeName) ?? item.sizeBytes,
+        ...(nextTopic ? { topic: nextTopic } : {}),
         ...(nextParts && nextParts.length > 0 ? { parts: nextParts } : {}),
       });
     } else {
@@ -1372,7 +1392,10 @@ function loadSyncedCustomModels(): CustomModelRecord[] {
   for (const fileName of Array.from(diskFiles).sort((a, b) => a.localeCompare(b))) {
     if (knownFileNames.has(fileName)) continue;
     const suggested = suggestModelMeta(fileName);
-    const autoParts = extractGlbIndonesianParts(path.join(MODELS_DIR, fileName));
+    const autoParts =
+      suggested.parts && suggested.parts.length > 0
+        ? suggested.parts
+        : extractGlbIndonesianParts(path.join(MODELS_DIR, fileName));
     const created: CustomModelRecord = {
       id: `mdl_dir_${crypto.createHash("sha1").update(fileName).digest("hex").slice(0, 12)}`,
       title: suggested.title,
@@ -1380,6 +1403,7 @@ function loadSyncedCustomModels(): CustomModelRecord[] {
       url: `/models/${encodeURIComponent(fileName)}`,
       source: "folder",
       mapel: suggested.mapel,
+      ...(suggested.topic ? { topic: suggested.topic } : {}),
       kelasList: suggested.kelasList,
       description: suggested.description,
       funFact: suggested.funFact,
@@ -1390,6 +1414,13 @@ function loadSyncedCustomModels(): CustomModelRecord[] {
     validStored.push(created);
     changed = true;
   }
+
+  validStored.sort((a, b) => {
+    const ta = TOPIC_ORDER.get(a.topic || "") ?? 99;
+    const tb = TOPIC_ORDER.get(b.topic || "") ?? 99;
+    if (ta !== tb) return ta - tb;
+    return a.title.localeCompare(b.title, "id");
+  });
 
   if (changed) {
     saveJsonArray(CUSTOM_MODELS_FILE, validStored);

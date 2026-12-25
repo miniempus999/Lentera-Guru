@@ -1,0 +1,953 @@
+import type { ModelPartInfo } from "./glbGlossary";
+
+export interface CuratedModelEntry {
+  title: string;
+  topic: string;
+  mapel: string;
+  kelasList: number[];
+  description: string;
+  funFact: string;
+  parts: ModelPartInfo[];
+}
+
+/**
+ * Katalog terkurasi Bahasa Indonesia (Kurikulum Merdeka SD) untuk file .glb
+ * di folder public/models/. Key harus sama persis dengan nama file (case-sensitive).
+ */
+export const CURATED_MODEL_CATALOG: Record<string, CuratedModelEntry> = {
+  // =========================================================================
+  // 1. TUBUH MANUSIA (ORGAN, INDRA & RANGKA)
+  // =========================================================================
+  "sistem_pernapasan_manusia.glb": {
+    title: "Sistem Pernapasan Manusia (Bertekstur)",
+    topic: "Tubuh Manusia",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Model 3D bertekstur saluran pernapasan manusia mulai dari hidung, tenggorokan (trakea), bronkus, hingga paru-paru kiri dan kanan. Sangat jelas untuk menjelaskan alur udara masuk membawa oksigen dan keluar membawa karbon dioksida.",
+    funFact:
+      "Dalam sehari, manusia menarik dan mengembuskan napas rata-rata sekitar 20.000 kali tanpa harus kita sadari.",
+    parts: [
+      { key: "nose", label: "Rongga Hidung", role: "Pintu Masuk Udara", summary: "Menyaring debu dengan rambut halus serta menghangatkan dan melembapkan udara sebelum masuk ke paru-paru." },
+      { key: "trachea", label: "Trakea (Batang Tenggorokan)", role: "Saluran Napas", summary: "Saluran pipa bercincin tulang rawan yang mengalirkan udara menuju cabang paru-paru." },
+      { key: "bronchi", label: "Bronkus & Bronkiolus", role: "Percabangan Udara", summary: "Dua cabang dari trakea menuju paru-paru kanan dan kiri lalu bercabang makin kecil." },
+      { key: "lung", label: "Paru-Paru", role: "Organ Utama", summary: "Tempat terjadinya pertukaran gas oksigen dan karbon dioksida di dalam kantung udara alveolus." },
+      { key: "diaphragm", label: "Diafragma", role: "Otot Pernapasan", summary: "Otot berbentuk kubah di bawah paru-paru yang bergerak turun saat menarik napas dan naik saat mengembuskan napas." },
+    ],
+  },
+  "peredaran_darah_manusia.glb": {
+    title: "Sistem Peredaran Darah (Bertekstur)",
+    topic: "Tubuh Manusia",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Model 3D bertekstur sistem peredaran darah manusia yang menampilkan jantung serta jaringan pembuluh darah merah (arteri) dan biru (vena) ke seluruh tubuh. Ideal untuk menjelaskan peredaran darah besar dan kecil.",
+    funFact:
+      "Jika seluruh pembuluh darah manusia disambung lurus, panjangnya diperkirakan hampir 100.000 kilometer!",
+    parts: [
+      { key: "heart", label: "Jantung", role: "Pusat Pemompa", summary: "Memompa darah secara terus-menerus agar oksigen dan sari makanan sampai ke seluruh sel tubuh." },
+      { key: "artery", label: "Pembuluh Nadi (Arteri)", role: "Darah Kaya Oksigen", summary: "Membawa darah kaya oksigen keluar dari jantung menuju seluruh bagian tubuh." },
+      { key: "vein", label: "Pembuluh Balik (Vena)", role: "Darah Kembali ke Jantung", summary: "Membawa darah miskin oksigen dari seluruh tubuh kembali menuju jantung." },
+      { key: "capillary", label: "Pembuluh Kapiler", role: "Pertukaran Zat", summary: "Pembuluh darah halus tempat pertukaran oksigen, sari makanan, dan zat sisa dengan jaringan tubuh." },
+    ],
+  },
+  "Sistem_Pernapasan_Manusia.glb": {
+    title: "Sistem Pernapasan Manusia (Polos)",
+    topic: "Tubuh Manusia",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Model 3D saluran pernapasan manusia secara utuh mulai dari hidung, tenggorokan (trakea), bronkus, hingga paru-paru kiri dan kanan. Cocok digunakan saat menjelaskan jalur udara masuk membawa oksigen dan keluar membawa karbon dioksida.",
+    funFact:
+      "Dalam sehari, manusia menarik dan mengembuskan napas rata-rata sekitar 20.000 kali tanpa harus kita sadari.",
+    parts: [
+      {
+        key: "nose",
+        label: "Rongga Hidung",
+        role: "Pintu Masuk Udara",
+        summary:
+          "Tempat udara pertama kali masuk. Rambut halus dan lendir di dalamnya menyaring debu serta menghangatkan udara.",
+      },
+      {
+        key: "trachea",
+        label: "Trakea (Batang Tenggorokan)",
+        role: "Saluran Napas",
+        summary:
+          "Pipa bercincin tulang rawan yang menyalurkan udara dari tenggorokan menuju cabang paru-paru.",
+      },
+      {
+        key: "bronchi",
+        label: "Bronkus & Bronkiolus",
+        role: "Percabangan Udara",
+        summary:
+          "Dua cabang utama dari trakea menuju paru-paru kiri dan kanan, lalu bercabang makin halus ke seluruh paru-paru.",
+      },
+      {
+        key: "lung",
+        label: "Paru-Paru",
+        role: "Organ Utama",
+        summary:
+          "Sepasang organ lunak yang menampung oksigen dan menukarnya dengan karbon dioksida di kantung udara alveolus.",
+      },
+      {
+        key: "diaphragm",
+        label: "Diafragma",
+        role: "Otot Pernapasan",
+        summary:
+          "Otot berbentuk kubah di bawah paru-paru yang bergerak turun saat menarik napas dan naik saat mengembuskan napas.",
+      },
+    ],
+  },
+  "Lungs_anatomy_and_functions.glb": {
+    title: "Anatomi & Fungsi Paru-Paru",
+    topic: "Tubuh Manusia",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Model 3D beranimasi paru-paru manusia yang memperlihatkan trakea, percabangan bronkus kiri dan kanan, serta gelambir paru-paru secara jelas. Membantu siswa memahami proses bernapas dada dan perut.",
+    funFact:
+      "Paru-paru kiri berukuran sedikit lebih kecil daripada paru-paru kanan karena memberi ruang bagi jantung.",
+    parts: [
+      {
+        key: "trachea",
+        label: "Trakea (Batang Tenggorokan)",
+        role: "Saluran Napas",
+        summary:
+          "Saluran pipa utama bercincin tulang rawan tempat udara mengalir masuk dan keluar paru-paru.",
+      },
+      {
+        key: "bronchi",
+        label: "Bronkus Utama",
+        role: "Cabang Napas",
+        summary:
+          "Cabang trakea yang mengarahkan aliran udara ke paru-paru kiri dan kanan.",
+      },
+      {
+        key: "left_lung",
+        label: "Paru-Paru Kiri",
+        role: "2 Gelambir (Lobus)",
+        summary:
+          "Terdiri dari 2 gelambir dan berlekuk sedikit untuk tempat bersandarnya jantung.",
+      },
+      {
+        key: "right_lung",
+        label: "Paru-Paru Kanan",
+        role: "3 Gelambir (Lobus)",
+        summary:
+          "Terdiri dari 3 gelambir sehingga ukurannya sedikit lebih besar daripada paru-paru kiri.",
+      },
+      {
+        key: "alveoli",
+        label: "Alveolus",
+        role: "Pertukaran Gas",
+        summary:
+          "Jutaan kantung udara kecil di ujung bronkiolus tempat oksigen masuk ke pembuluh darah.",
+      },
+    ],
+  },
+  "Heart_anatomy_and_functions.glb": {
+    title: "Anatomi & Fungsi Jantung",
+    topic: "Tubuh Manusia",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Model 3D jantung manusia untuk mengamati bentuk otot jantung, pembuluh darah besar, dan pembagian empat ruang jantung. Membantu siswa memahami cara jantung memompa darah bersih dan darah kotor.",
+    funFact:
+      "Jantung anak SD berukuran kurang lebih sebesar kepalan tangannya sendiri dan berdetak 70–100 kali setiap menit.",
+    parts: [
+      {
+        key: "atrium",
+        label: "Serambi Jantung (Atrium)",
+        role: "Ruang Penerima",
+        summary:
+          "Dua ruang bagian atas (kanan dan kiri) yang menerima darah kembali dari seluruh tubuh dan paru-paru.",
+      },
+      {
+        key: "ventricle",
+        label: "Bilik Jantung (Ventrikel)",
+        role: "Ruang Pemompa",
+        summary:
+          "Dua ruang bawah berdinding tebal yang memompa darah ke paru-paru (kanan) dan seluruh tubuh (kiri).",
+      },
+      {
+        key: "aorta",
+        label: "Aorta (Arteri Utama)",
+        role: "Pembuluh Keluar",
+        summary:
+          "Pembuluh darah arteri terbesar yang menyalurkan darah kaya oksigen dari bilik kiri ke seluruh tubuh.",
+      },
+      {
+        key: "vena_cava",
+        label: "Vena Kava",
+        role: "Pembuluh Balik",
+        summary:
+          "Pembuluh darah besar yang mengembalikan darah miskin oksigen dari seluruh tubuh ke serambi kanan.",
+      },
+    ],
+  },
+  "Human_Heart_Anatomy_Labeled.glb": {
+    title: "Diagram Jantung Manusia Berlabel",
+    topic: "Tubuh Manusia",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Model 3D jantung manusia lengkap dengan panah aliran darah dan penanda bagiannya. Sangat membantu untuk menjelaskan arah peredaran darah kecil (jantung–paru-paru) dan peredaran darah besar (jantung–seluruh tubuh).",
+    funFact:
+      "Di dalam jantung terdapat katup-katup tipis yang memastikan darah selalu mengalir satu arah dan tidak berbalik.",
+    parts: [
+      {
+        key: "heart_mesh",
+        label: "Otot Jantung",
+        role: "Organ Pemompa",
+        summary:
+          "Otot istimewa yang terus bekerja menguncup dan mengembang memompa darah tanpa kenal lelah seumur hidup.",
+      },
+      {
+        key: "arrows",
+        label: "Arah Aliran Darah",
+        role: "Jalur Peredaran",
+        summary:
+          "Panah penunjuk arah masuk dan keluarnya darah melalui serambi, bilik, pembuluh nadi, dan pembuluh balik.",
+      },
+      {
+        key: "atrium",
+        label: "Serambi Kanan & Kiri",
+        role: "Ruang Atas",
+        summary:
+          "Menerima darah masuk sebelum diteruskan ke ruang bilik di bawahnya.",
+      },
+      {
+        key: "ventricle",
+        label: "Bilik Kanan & Kiri",
+        role: "Ruang Bawah",
+        summary:
+          "Memompa darah keluar menuju paru-paru dan ke seluruh organ tubuh.",
+      },
+    ],
+  },
+  "Cuerpo_Humano_Sistema_Circulatorio_Femenino.glb": {
+    title: "Sistem Peredaran Darah Tubuh Manusia",
+    topic: "Tubuh Manusia",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Model 3D jaringan pembuluh darah arteri dan vena di seluruh tubuh manusia, dari kepala hingga ujung kaki. Membantu siswa melihat betapa rapatnya pembuluh darah mengantarkan oksigen dan sari makanan.",
+    funFact:
+      "Jika seluruh pembuluh darah manusia disambung menjadi satu garis lurus, panjangnya diperkirakan hampir 100.000 kilometer!",
+    parts: [
+      {
+        key: "heart",
+        label: "Jantung",
+        role: "Pusat Pemompa",
+        summary:
+          "Organ utama di rongga dada kiri yang memompa darah agar beredar ke seluruh bagian tubuh.",
+      },
+      {
+        key: "artery",
+        label: "Pembuluh Nadi (Arteri)",
+        role: "Darah Kaya Oksigen",
+        summary:
+          "Pembuluh berwarna merah yang membawa darah kaya oksigen keluar dari jantung menuju organ dan otot tubuh.",
+      },
+      {
+        key: "vein",
+        label: "Pembuluh Balik (Vena)",
+        role: "Darah Kembali ke Jantung",
+        summary:
+          "Pembuluh berwarna biru yang membawa darah miskin oksigen dari seluruh tubuh kembali ke jantung.",
+      },
+      {
+        key: "capillary",
+        label: "Pembuluh Kapiler",
+        role: "Pertukaran Zat",
+        summary:
+          "Pembuluh darah super halus di ujung jaringan tubuh tempat oksigen dan nutrisi diserap oleh sel.",
+      },
+    ],
+  },
+  "SISTEM_PENCERNAAN_MANUSIA.glb": {
+    title: "Sistem Pencernaan Manusia",
+    topic: "Tubuh Manusia",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Model 3D organ pencernaan manusia secara berurutan mulai dari kerongkongan, lambung, hati, usus halus, hingga usus besar. Memudahkan siswa memahami proses pengolahan makanan menjadi energi.",
+    funFact:
+      "Usus halus orang dewasa panjangnya sekitar 6 meter, tetapi terlipat rapi di dalam rongga perut.",
+    parts: [
+      {
+        key: "esophagus",
+        label: "Kerongkongan",
+        role: "Saluran Makanan",
+        summary:
+          "Tabung berotot yang mendorong makanan dari mulut ke lambung dengan gerakan meremas (peristaltik).",
+      },
+      {
+        key: "stomach",
+        label: "Lambung",
+        role: "Pencernaan Kimiawi",
+        summary:
+          "Kantung berotot tempat makanan diaduk dan dipecah oleh asam lambung serta enzim menjadi bubur makanan.",
+      },
+      {
+        key: "liver",
+        label: "Hati",
+        role: "Penghasil Empedu",
+        summary:
+          "Organ besar yang menghasilkan cairan empedu untuk membantu mencerna lemak serta menyaring racun.",
+      },
+      {
+        key: "small_intestine",
+        label: "Usus Halus",
+        role: "Penyerap Sari Makanan",
+        summary:
+          "Saluran panjang berlipat tempat sebagian besar sari makanan diserap ke dalam aliran darah.",
+      },
+      {
+        key: "large_intestine",
+        label: "Usus Besar",
+        role: "Penyerap Air",
+        summary:
+          "Bagian akhir pencernaan yang menyerap air dan garam mineral dari sisa makanan sebelum dibuang.",
+      },
+    ],
+  },
+  "Eye_anatomy_and_functions.glb": {
+    title: "Anatomi & Fungsi Mata",
+    topic: "Tubuh Manusia",
+    mapel: "IPAS",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D beranimasi bola mata manusia untuk mengenali bagian luar dan dalam indra penglihatan beserta fungsinya dalam menangkap cahaya hingga membentuk bayangan benda.",
+    funFact:
+      "Pola warna pada bagian iris mata setiap manusia berbeda-beda dan sama uniknya dengan sidik jari.",
+    parts: [
+      {
+        key: "cornea",
+        label: "Kornea",
+        role: "Pelindung Depan",
+        summary:
+          "Lapisan bening paling depan pada mata yang melindungi bagian dalam dan meneruskan cahaya masuk.",
+      },
+      {
+        key: "iris",
+        label: "Iris",
+        role: "Pengatur Cahaya",
+        summary:
+          "Bagian berwarna pada mata yang mengatur besar kecilnya lubang pupil sesuai terang atau gelap.",
+      },
+      {
+        key: "pupil",
+        label: "Pupil",
+        role: "Jalan Masuk Cahaya",
+        summary:
+          "Lubang hitam di tengah iris yang mengecil saat cahaya silau dan membesar di tempat redup.",
+      },
+      {
+        key: "lens",
+        label: "Lensa Mata",
+        role: "Pemfokus Cahaya",
+        summary:
+          "Bagian bening cembung yang memfokuskan cahaya agar bayangan benda jatuh tepat di retina.",
+      },
+      {
+        key: "retina",
+        label: "Retina",
+        role: "Layar Penangkap Bayangan",
+        summary:
+          "Lapisan peka cahaya di dinding belakang mata yang meneruskan sinyal gambar ke saraf penglihatan dan otak.",
+      },
+    ],
+  },
+  "Ear_cross-section.glb": {
+    title: "Penampang Dalam Telinga",
+    topic: "Tubuh Manusia",
+    mapel: "IPAS",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D irisan melintang telinga yang menampilkan daun telinga, gendang telinga, tulang-tulang pendengaran, rumah siput (koklea), hingga saraf pendengaran. Klik langsung tiap bagian pada model 3D untuk membaca fungsinya.",
+    funFact:
+      "Tiga tulang pendengaran di telinga tengah adalah tulang paling kecil di seluruh tubuh manusia.",
+    parts: [
+      {
+        key: "ear",
+        label: "Daun & Liang Telinga",
+        role: "Telinga Luar",
+        summary:
+          "Berfungsi menangkap gelombang bunyi dari udara di sekitar dan mengarahkannya masuk ke gendang telinga.",
+      },
+      {
+        key: "tympanic_membrane",
+        label: "Gendang Telinga",
+        role: "Telinga Tengah",
+        summary:
+          "Selaput tipis lentur yang ikut bergetar setiap kali menerima gelombang bunyi dari liang telinga.",
+      },
+      {
+        key: "ossicles",
+        label: "Tulang Pendengaran (Osikula)",
+        role: "Penguat Getaran",
+        summary:
+          "Tiga tulang kecil (martil, landasan, sanggurdi) yang meneruskan dan memperkuat getaran bunyi ke telinga dalam.",
+      },
+      {
+        key: "labirynth",
+        label: "Koklea & Labirin",
+        role: "Telinga Dalam",
+        summary:
+          "Rumah siput berisi cairan yang mengubah getaran menjadi sinyal bunyi, serta saluran keseimbangan tubuh.",
+      },
+      {
+        key: "vestibulocochlear_nerve",
+        label: "Saraf Pendengaran",
+        role: "Penghantar Sinyal",
+        summary:
+          "Menghantarkan sinyal bunyi dan informasi keseimbangan dari telinga dalam menuju otak.",
+      },
+    ],
+  },
+  "Human_Ear_Anatomy.glb": {
+    title: "Anatomi Telinga Manusia",
+    topic: "Tubuh Manusia",
+    mapel: "IPAS",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D struktur lengkap telinga luar dan telinga dalam untuk memahami proses mendengar serta menjaga keseimbangan tubuh. Dapat dibandingkan langsung dengan model Penampang Dalam Telinga.",
+    funFact:
+      "Telinga tidak hanya untuk mendengar, tetapi juga membantu tubuh tetap seimbang saat berjalan, berlari, atau berputar.",
+    parts: [
+      {
+        key: "ear_part",
+        label: "Saluran & Bagian Dalam",
+        role: "Penghantar Getaran",
+        summary:
+          "Meneruskan getaran bunyi dari telinga luar melewati telinga tengah menuju koklea.",
+      },
+      {
+        key: "ear",
+        label: "Daun Telinga",
+        role: "Penangkap Bunyi",
+        summary:
+          "Bentuknya yang melengkung membantu mengumpulkan gelombang suara dari berbagai arah ke lubang telinga.",
+      },
+      {
+        key: "tympanic_membrane",
+        label: "Gendang Telinga",
+        role: "Selaput Getar",
+        summary:
+          "Bergetar mengikuti kuat-lemahnya bunyi sebelum diteruskan ke tulang pendengaran.",
+      },
+      {
+        key: "labirynth",
+        label: "Koklea (Rumah Siput)",
+        role: "Telinga Dalam",
+        summary:
+          "Mengubah getaran suara menjadi rangsang listrik yang dikenali otak sebagai suara.",
+      },
+    ],
+  },
+  "Ribcage_Anatomy_Labeled_Diagram_Names_of_Ribcage.glb": {
+    title: "Tulang Rusuk & Rangka Dada",
+    topic: "Tubuh Manusia",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Model 3D sangkar tulang rusuk, tulang dada (sternum), dan ruas tulang belakang lengkap dengan penanda bagiannya. Memperlihatkan bagaimana rangka dada melindungi jantung dan paru-paru.",
+    funFact:
+      "Manusia umumnya memiliki 12 pasang tulang rusuk: 7 pasang sejati, 3 pasang palsu, dan 2 pasang melayang.",
+    parts: [
+      {
+        key: "sternum",
+        label: "Tulang Dada (Sternum)",
+        role: "Penghubung Depan",
+        summary:
+          "Tulang pipih di tengah dada tempat ujung depan tulang rusuk sejati menempel untuk melindungi jantung.",
+      },
+      {
+        key: "ribcage",
+        label: "Tulang Rusuk",
+        role: "Pelindung Rongga Dada",
+        summary:
+          "Lengkungan tulang berbentuk sangkar yang melindungi paru-paru dan jantung serta ikut mengembang saat bernapas.",
+      },
+      {
+        key: "spine",
+        label: "Ruas Tulang Belakang",
+        role: "Penyangga Belakang",
+        summary:
+          "Bagian punggung tempat pangkal belakang setiap pasang tulang rusuk melekat dengan kuat.",
+      },
+      {
+        key: "floating_rib",
+        label: "Rusuk Melayang",
+        role: "2 Pasang Bawah",
+        summary:
+          "Dua pasang tulang rusuk terbawah yang ujung depannya tidak menempel pada tulang dada.",
+      },
+    ],
+  },
+  "male_human_skeleton_-_zbrush_-_anatomy_study.glb": {
+    title: "Rangka Tubuh Manusia Lengkap",
+    topic: "Tubuh Manusia",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Model 3D kerangka manusia utuh dari kepala hingga kaki untuk mengenali pembagian rangka kepala (tengkorak), rangka badan, dan rangka anggota gerak (tangan dan kaki).",
+    funFact:
+      "Saat lahir bayi memiliki sekitar 270 tulang, kemudian sebagian tulang menyatu sehingga orang dewasa memiliki 206 tulang.",
+    parts: [
+      {
+        key: "skull",
+        label: "Tengkorak (Rangka Kepala)",
+        role: "Pelindung Otak",
+        summary:
+          "Tulang-tulang keras yang membentuk wajah dan melindungi organ lunak seperti otak, mata, dan telinga dalam.",
+      },
+      {
+        key: "spine",
+        label: "Tulang Belakang",
+        role: "Penopang Utama",
+        summary:
+          "Susunan ruas tulang yang membuat tubuh dapat berdiri tegak, membungkuk, serta melindungi sumsum tulang belakang.",
+      },
+      {
+        key: "rib",
+        label: "Tulang Rusuk & Panggul",
+        role: "Rangka Badan",
+        summary:
+          "Rangka dada melindungi jantung dan paru-paru, sedangkan tulang panggul melindungi organ perut bawah.",
+      },
+      {
+        key: "limbs",
+        label: "Anggota Gerak (Tangan & Kaki)",
+        role: "Alat Gerak Pasif",
+        summary:
+          "Tulang lengan dan tungkai yang bekerja sama dengan otot dan sendi untuk menulis, berjalan, dan berlari.",
+      },
+    ],
+  },
+
+  // =========================================================================
+  // 2. HEWAN & TUMBUHAN
+  // =========================================================================
+  "Parts_of_A_Flower_-_Ovary_Stages.glb": {
+    title: "Bagian Bunga & Tahap Bakal Buah",
+    topic: "Hewan & Tumbuhan",
+    mapel: "IPAS",
+    kelasList: [3, 4, 5],
+    description:
+      "Model 3D penampang bunga yang menunjukkan bagian bunga serta tahapan perkembangan bakal buah (ovarium) menjadi biji dan buah setelah terjadi penyerbukan. Klik langsung tiap bagian pada model 3D untuk penjelasannya.",
+    funFact:
+      "Buah yang sering kita makan seperti mangga atau apel sebenarnya berkembang dari bakal buah bunga yang membesar.",
+    parts: [
+      {
+        key: "flower",
+        label: "Mahkota & Kelopak Bunga",
+        role: "Bagian Luar Bunga",
+        summary:
+          "Kelopak melindungi bunga saat kuncup, sedangkan mahkota berwarna cerah menarik perhatian serangga penyerbuk.",
+      },
+      {
+        key: "ovary",
+        label: "Bakal Buah (Ovarium)",
+        role: "Tempat Pembuahan",
+        summary:
+          "Bagian dasar putik yang melindungi bakal biji dan nantinya berkembang membesar menjadi buah.",
+      },
+      {
+        key: "tubes",
+        label: "Tangkai Putik & Saluran Serbuk",
+        role: "Jalur Penyerbukan",
+        summary:
+          "Saluran tempat serbuk sari tumbuh menuju bakal biji agar pembuahan dapat berlangsung.",
+      },
+      {
+        key: "seed_1",
+        label: "Bakal Biji (Tahap Awal)",
+        role: "Calon Biji",
+        summary:
+          "Bakal biji sebelum dan saat baru dibuahi oleh serbuk sari di dalam bakal buah.",
+      },
+      {
+        key: "seed_2",
+        label: "Biji Matang",
+        role: "Calon Tumbuhan Baru",
+        summary:
+          "Hasil pembuahan yang menyimpan cadangan makanan dan siap tumbuh menjadi tumbuhan baru.",
+      },
+      {
+        key: "stages",
+        label: "Tahapan Perkembangan",
+        role: "Urutan Proses",
+        summary:
+          "Rangkaian perubahan bentuk dari bunga mekar, penyerbukan, hingga terbentuk buah dan biji.",
+      },
+    ],
+  },
+  "Process_Of_Seed_Germination.glb": {
+    title: "Proses Perkecambahan Biji",
+    topic: "Hewan & Tumbuhan",
+    mapel: "IPAS",
+    kelasList: [3, 4],
+    description:
+      "Model 3D tahapan pertumbuhan biji kacang dari biji utuh, pecahnya kulit biji, munculnya akar pertama, hingga tumbuhnya batang dan daun muda. Klik tiap tahap biji, akar, atau daun pada model 3D.",
+    funFact:
+      "Pada awal berkecambah, tunas belum bisa berfotosintesis sehingga makanannya diambil dari keping biji (kotiledon).",
+    parts: [
+      {
+        key: "bean",
+        label: "Biji & Keping Biji",
+        role: "Cadangan Makanan",
+        summary:
+          "Bagian dalam biji (kotiledon) yang menyimpan makanan untuk pertumbuhan awal kecambah sebelum daun tumbuh.",
+      },
+      {
+        key: "shell",
+        label: "Kulit Biji",
+        role: "Pelindung Biji",
+        summary:
+          "Lapisan luar yang melindungi calon tumbuhan di dalam biji lalu terkelupas saat biji menyerap air.",
+      },
+      {
+        key: "root",
+        label: "Akar Pertama (Radikula)",
+        role: "Penyerap Air",
+        summary:
+          "Bagian pertama yang muncul dari biji, tumbuh ke bawah menembus tanah untuk menyerap air dan mineral.",
+      },
+      {
+        key: "leaf",
+        label: "Daun Muda",
+        role: "Mulai Fotosintesis",
+        summary:
+          "Setelah muncul ke permukaan dan terkena cahaya matahari, daun hijau mulai membuat makanan sendiri.",
+      },
+    ],
+  },
+  "life_cycle_of_a_butterfly.glb": {
+    title: "Daur Hidup Kupu-Kupu (Metamorfosis)",
+    topic: "Hewan & Tumbuhan",
+    mapel: "IPAS",
+    kelasList: [3, 4],
+    description:
+      "Model 3D metamorfosis sempurna kupu-kupu yang memperlihatkan perubahan bentuk dari telur, ulat (larva), kepompong (pupa), hingga menjadi kupu-kupu dewasa bersayap indah.",
+    funFact:
+      "Kupu-kupu dewasa merasakan manisnya nektar bunga dengan sensor perasa yang berada di kakinya!",
+    parts: [
+      {
+        key: "egg",
+        label: "Telur",
+        role: "Tahap ke-1",
+        summary:
+          "Telur kecil yang diletakkan induk kupu-kupu di bawah permukaan daun sebagai tempat makan ulat saat menetas.",
+      },
+      {
+        key: "larva",
+        label: "Ulat (Larva)",
+        role: "Tahap ke-2",
+        summary:
+          "Aktif memakan daun dan berganti kulit beberapa kali untuk tumbuh besar sebelum berubah menjadi kepompong.",
+      },
+      {
+        key: "pupa",
+        label: "Kepompong (Pupa)",
+        role: "Tahap ke-3",
+        summary:
+          "Tahap istirahat terbungkus selubung pelindung; di dalamnya tubuh ulat berubah total menjadi kupu-kupu.",
+      },
+      {
+        key: "butterfly",
+        label: "Kupu-Kupu Dewasa (Imago)",
+        role: "Tahap ke-4",
+        summary:
+          "Keluar dari kepompong dengan sayap indah, menghisap nektar, dan membantu penyerbukan bunga.",
+      },
+    ],
+  },
+  "life_cycle_of_a_frog.glb": {
+    title: "Daur Hidup Katak (Metamorfosis)",
+    topic: "Hewan & Tumbuhan",
+    mapel: "IPAS",
+    kelasList: [3, 4],
+    description:
+      "Model 3D beranimasi metamorfosis katak dari kelompok telur di air, berudu (kecebong), berudu berkaki, katak berekor, hingga katak dewasa yang dapat hidup di air dan darat.",
+    funFact:
+      "Saat masih menjadi berudu, katak bernapas menggunakan insang; setelah dewasa, katak bernapas dengan paru-paru dan kulit.",
+    parts: [
+      {
+        key: "egg",
+        label: "Telur Katak",
+        role: "Tahap ke-1 (Air)",
+        summary:
+          "Diletakkan berkelompok di air yang tenang dan dilapisi selaput lendir seperti agar-agar.",
+      },
+      {
+        key: "tadpole",
+        label: "Berudu / Kecebong",
+        role: "Tahap ke-2",
+        summary:
+          "Hidup sepenuhnya di air, bergerak dengan ekor panjang, dan bernapas menggunakan insang seperti ikan.",
+      },
+      {
+        key: "froglet",
+        label: "Katak Muda Berekor",
+        role: "Tahap ke-3",
+        summary:
+          "Mulai tumbuh kaki belakang dan depan sementara ekornya perlahan memendek dan paru-paru berkembang.",
+      },
+      {
+        key: "frog",
+        label: "Katak Dewasa",
+        role: "Tahap ke-4 (Amfibi)",
+        summary:
+          "Sudah tidak berekor, mahir melompat di darat maupun berenang di air, dan bernapas dengan paru-paru serta kulit.",
+      },
+    ],
+  },
+  "Animals_Pack_-_Fish.glb": {
+    title: "Ragam Jenis Ikan 3D",
+    topic: "Hewan & Tumbuhan",
+    mapel: "IPAS",
+    kelasList: [3, 4, 5],
+    description:
+      "Koleksi model 3D berbagai jenis ikan air tawar dan laut seperti salmon, tuna, ikan layar, koi, buntal, hingga piranha. Klik langsung setiap ikan di layar 3D untuk mengenal namanya dan habitatnya.",
+    funFact:
+      "Ikan bernapas di dalam air menggunakan insang yang menyaring oksigen terlarut dari air.",
+    parts: [
+      { key: "sailfish", label: "Ikan Layar", role: "Ikan Laut Cepat", summary: "Memiliki sirip punggung lebar seperti layar dan moncong runcing untuk berenang sangat cepat di laut." },
+      { key: "salmon", label: "Ikan Salmon", role: "Ikan Perenang", summary: "Terkenal mampu bermigrasi jauh dari laut kembali ke sungai air tawar untuk bertelur." },
+      { key: "tuna", label: "Ikan Tuna", role: "Ikan Laut Dalam", summary: "Ikan perenang kuat bertubuh ramping yang hidup berkelompok di samudra luas." },
+      { key: "barracuda", label: "Ikan Barakuda", role: "Predator Laut", summary: "Ikan bertubuh panjang dan cepat dengan deretan gigi tajam di perairan tropis." },
+      { key: "regalbluetang", label: "Ikan Dori (Blue Tang)", role: "Ikan Karang", summary: "Ikan hias laut berwarna biru cerah dengan ekor kuning yang hidup di sekitar terumbu karang." },
+      { key: "koifish", label: "Ikan Koi", role: "Ikan Air Tawar", summary: "Ikan hias kolam populer dengan corak warna oranye, putih, dan hitam yang indah." },
+      { key: "pufferfish", label: "Ikan Buntal", role: "Pertahanan Unik", summary: "Dapat menggembungkan tubuhnya seperti bola saat merasa terancam oleh pemangsa." },
+      { key: "piranhafish", label: "Ikan Piranha", role: "Ikan Sungai", summary: "Ikan air tawar asal Sungai Amazon yang hidup berkelompok dan memiliki gigi segitiga tajam." },
+      { key: "flounderfish", label: "Ikan Sebelah (Flounder)", role: "Ikan Dasar Laut", summary: "Bertubuh pipih dan pandai berkamuflase menyamai warna pasir di dasar laut." },
+      { key: "redseabream", label: "Ikan Kakap Merah", role: "Ikan Laut", summary: "Ikan laut berwarna kemerahan yang banyak ditemukan di perairan hangat dan pesisir." },
+    ],
+  },
+  "Animals_Pack_-_Insect.glb": {
+    title: "Ragam Serangga & Hewan Kecil 3D",
+    topic: "Hewan & Tumbuhan",
+    mapel: "IPAS",
+    kelasList: [3, 4, 5],
+    description:
+      "Koleksi model 3D berbagai serangga dan hewan tidak bertulang belakang (invertebrata) seperti semut, lebah, kepik, belalang, laba-laba, hingga siput. Klik tiap hewan untuk membaca ciri dan perannya di ekosistem.",
+    funFact:
+      "Serangga sejati memiliki 3 pasang kaki (6 kaki), sedangkan laba-laba dan kalajengking memiliki 4 pasang kaki (8 kaki)!",
+    parts: [
+      { key: "ant", label: "Semut", role: "Serangga Sosial (6 Kaki)", summary: "Hidup bergotong-royong dalam koloni besar dan berkomunikasi dengan antena serta zat bau." },
+      { key: "ladybug", label: "Kumbang Kepik", role: "Sahabat Petani", summary: "Kumbang kecil bertotol yang membantu memakan kutu daun perusak tanaman." },
+      { key: "bee", label: "Lebah", role: "Penyerbuk Utama", summary: "Menghasilkan madu sekaligus sangat berjasa membantu penyerbukan bunga di alam." },
+      { key: "grasshopper", label: "Belalang", role: "Serangga Pelompat", summary: "Memiliki kaki belakang panjang dan kuat untuk melompat jauh di padang rumput." },
+      { key: "snail", label: "Siput", role: "Moluska Bercangkang", summary: "Hewan bertubuh lunak yang membawa cangkang keras di punggungnya sebagai rumah pelindung." },
+      { key: "spider", label: "Laba-Laba", role: "Araknida (8 Kaki)", summary: "Bukan serangga karena berkaki 8; membuat jaring sutra untuk menangkap serangga kecil." },
+      { key: "mantis", label: "Belalang Sembah", role: "Predator Penyamaran", summary: "Pandai berkamuflase seperti daun dan memakai kaki depan bergerigi untuk menangkap mangsa." },
+      { key: "beetle", label: "Kumbang", role: "Sayap Keras", summary: "Serangga dengan pasangan sayap depan keras untuk melindungi tubuh dan sayap terbang di bawahnya." },
+      { key: "stick_insect", label: "Serangga Ranting", role: "Ahli Kamuflase", summary: "Tubuhnya menyerupai ranting kayu kering agar aman dari penglihatan pemangsa." },
+      { key: "scorpion", label: "Kalajengking", role: "Araknida (8 Kaki)", summary: "Memiliki capit besar di depan dan sengat di ujung ekor yang biasa aktif pada malam hari." },
+    ],
+  },
+
+  // =========================================================================
+  // 3. BUMI & ANTARIKSA
+  // =========================================================================
+  "solar_system_animation.glb": {
+    title: "Tata Surya 3D Beranimasi",
+    topic: "Bumi & Antariksa",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Model 3D Tata Surya lengkap dengan animasi orbit planet mengelilingi Matahari. Klik langsung Matahari, Merkurius, Venus, Bumi, Bulan, Mars, Jupiter, Saturnus, Uranus, Neptunus, atau Pluto pada model 3D maupun tombol bagian di bawah.",
+    funFact:
+      "Semua planet berputar mengelilingi Matahari (revolusi) sekaligus berputar pada porosnya sendiri (rotasi).",
+    parts: [
+      { key: "sun", label: "Matahari", role: "Pusat Tata Surya", summary: "Bintang raksasa di tengah Tata Surya yang memancarkan cahaya dan panas. Gravitasinya menjaga planet tetap di orbitnya.", funFact: "Cahaya Matahari sampai ke Bumi dalam waktu sekitar 8 menit 20 detik." },
+      { key: "mercury", label: "Merkurius", role: "Planet ke-1", summary: "Planet terkecil dan terdekat dari Matahari dengan permukaan berbatu penuh kawah.", funFact: "Satu tahun di Merkurius hanya 88 hari Bumi." },
+      { key: "venus", label: "Venus", role: "Planet ke-2", summary: "Planet terpanas di Tata Surya karena atmosfer tebal memerangkap panas Matahari.", funFact: "Venus berputar berlawanan arah dengan Bumi sehingga Matahari terbit di barat." },
+      { key: "earth", label: "Bumi", role: "Planet ke-3", summary: "Satu-satunya planet yang diketahui memiliki kehidupan, air cair, dan atmosfer beroksigen.", funFact: "Sekitar 71% permukaan Bumi ditutupi air laut." },
+      { key: "moon", label: "Bulan", role: "Satelit Alami Bumi", summary: "Mengelilingi Bumi setiap sekitar 29,5 hari dan bersinar karena memantulkan cahaya Matahari.", funFact: "Gravitasi Bulan memengaruhi pasang surut air laut." },
+      { key: "mars", label: "Mars", role: "Planet ke-4", summary: "Dijuluki Planet Merah karena tanahnya kaya besi oksida (karat). Memiliki 2 satelit kecil.", funFact: "Gunung tertinggi di Tata Surya (Olympus Mons) berada di Mars." },
+      { key: "jupiter", label: "Jupiter", role: "Planet ke-5", summary: "Planet gas terbesar di Tata Surya yang terkenal dengan badai Bintik Merah Besar.", funFact: "Satu hari di Jupiter hanya berlangsung sekitar 10 jam!" },
+      { key: "saturn", label: "Saturnus", role: "Planet ke-6", summary: "Planet gas raksasa yang sangat terkenal karena cincin es dan batuannya yang lebar.", funFact: "Massa jenis Saturnus lebih kecil dari air." },
+      { key: "saturn_ring", label: "Cincin Saturnus", role: "Es & Batuan", summary: "Miliaran kepingan es, debu, dan batuan yang berputar mengelilingi Saturnus membentuk lingkaran lebar." },
+      { key: "uranus", label: "Uranus", role: "Planet ke-7", summary: "Planet raksasa es berwarna biru kehijauan dengan sumbu rotasi yang miring hampir rebah." },
+      { key: "neptune", label: "Neptunus", role: "Planet ke-8", summary: "Planet terjauh berwarna biru tua dengan angin badai terkencang di Tata Surya." },
+      { key: "pluto", label: "Pluto", role: "Planet Kerdil", summary: "Benda langit ber-es di luar Neptunus yang sejak 2006 digolongkan sebagai planet kerdil (dwarf planet)." },
+    ],
+  },
+  "fad1f8a62d3848d0be664339e6f3b1a2.glb": {
+    title: "Tata Surya & Jalur Orbit (Versi 2)",
+    topic: "Bumi & Antariksa",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Model 3D alternatif Tata Surya beranimasi yang menonjolkan cincin lintasan orbit setiap planet di sekitar Matahari. Cocok untuk menjelaskan perbedaan planet dalam (berbatu) dan planet luar (gas raksasa).",
+    funFact:
+      "Semakin jauh posisi sebuah planet dari Matahari, semakin panjang lintasan orbit dan semakin lama waktu satu tahunnya.",
+    parts: [
+      { key: "sun", label: "Matahari", role: "Pusat Gravitasi", summary: "Bintang bercahaya di pusat Tata Surya yang menjadi titik edar seluruh planet." },
+      { key: "inner_planets", label: "Planet Dalam (Berbatu)", role: "Merkurius–Mars", summary: "Empat planet terdekat Matahari yang tersusun dari batuan padat: Merkurius, Venus, Bumi, dan Mars." },
+      { key: "outer_planets", label: "Planet Luar (Raksasa Gas)", role: "Jupiter–Neptunus", summary: "Empat planet besar yang tersusun terutama dari gas dan es: Jupiter, Saturnus, Uranus, dan Neptunus." },
+      { key: "orbit", label: "Jalur Orbit Elips", role: "Lintasan Planet", summary: "Lintasan imajiner berbentuk lonjong yang dilalui planet saat berevolusi mengelilingi Matahari." },
+    ],
+  },
+  "Gerhana_Bulan.glb": {
+    title: "Gerhana Bulan (Model Ringan)",
+    topic: "Bumi & Antariksa",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Model 3D ringkas posisi lurus Matahari, Bumi, dan Bulan saat terjadi gerhana bulan. Ringan dan cepat dimuat di laptop maupun ponsel siswa untuk demonstrasi cepat.",
+    funFact:
+      "Gerhana bulan hanya dapat terjadi pada saat fase bulan purnama ketika Bumi berada tepat di antara Matahari dan Bulan.",
+    parts: [
+      { key: "sun", label: "Matahari", role: "Sumber Cahaya", summary: "Memancarkan cahaya lurus ke arah Bumi sehingga di belakang Bumi terbentuk kerucut bayangan." },
+      { key: "earth", label: "Bumi", role: "Penghalang Cahaya", summary: "Berada di tengah-tengah antara Matahari dan Bulan sehingga bayangannya menutupi permukaan Bulan." },
+      { key: "moon", label: "Bulan", role: "Masuk Bayangan Bumi", summary: "Tampak gelap atau kemerahan saat melintasi bayangan inti (umbra) Bumi." },
+    ],
+  },
+  "gerhana_bulan.glb": {
+    title: "Gerhana Bulan (Model Detail)",
+    topic: "Bumi & Antariksa",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Model 3D bertekstur detail peristiwa gerhana bulan yang menunjukkan Matahari, Bumi, Bulan, dan wilayah bayangan. Cocok untuk menjelaskan perbedaan bayangan umbra (gelap inti) dan penumbra (bayangan samar).",
+    funFact:
+      "Saat gerhana bulan total, Bulan sering tampak berwarna merah kecokelatan (blood moon) karena cahaya merah dibiaskan atmosfer Bumi.",
+    parts: [
+      { key: "sun", label: "Matahari", role: "Sumber Cahaya", summary: "Sinar Matahari mengenai Bumi dan membentuk dua daerah bayangan di belakangnya: umbra dan penumbra." },
+      { key: "earth", label: "Bumi", role: "Di Antara Keduanya", summary: "Menghalangi cahaya Matahari langsung yang seharusnya memantul di permukaan Bulan." },
+      { key: "umbra", label: "Umbra (Bayangan Inti)", role: "Gerhana Total", summary: "Daerah bayangan paling gelap; jika seluruh Bulan berada di sini, terjadilah gerhana bulan total." },
+      { key: "penumbra", label: "Penumbra (Bayangan Samar)", role: "Gerhana Penumbra", summary: "Daerah bayangan bagian luar yang membuat cahaya Bulan hanya tampak sedikit meredup." },
+    ],
+  },
+  "Struktur_Lapisan_Bumi.glb": {
+    title: "Struktur Lapisan Bumi",
+    topic: "Bumi & Antariksa",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Model 3D penampang dalam Bumi seperti buah yang dibelah, memperlihatkan lapisan kerak bumi tempat kita tinggal, mantel bumi yang panas, inti luar cair, serta inti dalam yang sangat panas.",
+    funFact:
+      "Suhu di pusat inti dalam Bumi diperkirakan mencapai sekitar 5.000°C—hampir sepanas permukaan Matahari!",
+    parts: [
+      { key: "crust", label: "Kerak Bumi", role: "Lapisan Terluar", summary: "Lapisan batuan tipis dan keras tempat manusia, hewan, tumbuhan, gunung, serta samudra berada." },
+      { key: "mantle", label: "Mantel Bumi", role: "Lapisan Tengah", summary: "Lapisan batuan sangat tebal dan panas yang berada di bawah kerak bumi; pergerakannya memicu gempa dan gunung api." },
+      { key: "outer_core", label: "Inti Luar", role: "Logam Cair", summary: "Lapisan besi dan nikel cair panas yang berputar menghasilkan medan magnet pelindung Bumi." },
+      { key: "core", label: "Inti Dalam", role: "Pusat Padat", summary: "Bola besi-nikel padat terpanas di pusat Bumi akibat tekanan luar biasa dari seluruh lapisan di atasnya." },
+    ],
+  },
+  "Stratovolcano_Model.glb": {
+    title: "Penampang Gunung Berapi (Stratovulkan)",
+    topic: "Bumi & Antariksa",
+    mapel: "IPAS",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D potongan gunung berapi kerucut (stratovulkan) yang memperlihatkan lapisan batuan bawah tanah, dataran lereng, dan aliran lava panas. Klik bagian gunung untuk melihat penjelasannya.",
+    funFact:
+      "Indonesia berada di jalur Cincin Api Pasifik sehingga memiliki lebih dari 120 gunung api aktif, sebagian besar berbentuk stratovulkan.",
+    parts: [
+      { key: "g1lava", label: "Aliran Lava & Kawah", role: "Batuan Cair Panas", summary: "Magma panas yang keluar ke permukaan lewat kawah gunung lalu mengalir menuruni lereng sebagai lava." },
+      { key: "g1dataran", label: "Lereng & Dataran Gunung", role: "Lapisan Luar", summary: "Terbentuk dari tumpukan lava dingin dan abu vulkanik selama ribuan tahun yang membuat tanah sekitarnya subur." },
+      { key: "g1bawah", label: "Lapisan Bawah & Dapur Magma", role: "Sumber Tekanan", summary: "Bagian dalam gunung tempat batuan cair panas (magma) terkumpul sebelum terdorong naik saat erupsi." },
+    ],
+  },
+  "erupsi_gunung_berapi.glb": {
+    title: "Erupsi Gunung Berapi",
+    topic: "Bumi & Antariksa",
+    mapel: "IPAS",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D adegan gunung berapi yang sedang meletus dengan semburan abu dan aliran lava. Membantu menjelaskan dampak letusan gunung api serta pentingnya kewaspadaan bencana bagi siswa di Indonesia.",
+    funFact:
+      "Meski berbahaya saat meletus, abu vulkanik yang sudah lama mendingin justru membuat tanah pertanian di lereng gunung sangat subur.",
+    parts: [
+      { key: "magma", label: "Magma & Kawah Puncak", role: "Sumber Letusan", summary: "Tekanan gas dari dalam perut bumi mendorong magma keluar melalui lubang kawah di puncak gunung." },
+      { key: "lava", label: "Aliran Lava", role: "Cairan Panas", summary: "Batuan cair berpijar yang mengalir menuruni lereng lalu mengeras menjadi batu beku saat mendingin." },
+      { key: "ash", label: "Awan Abu Vulkanik", role: "Material Udara", summary: "Semburan debu dan pecahan batuan halus ke udara yang dapat terbawa angin hingga jarak jauh." },
+    ],
+  },
+
+  // =========================================================================
+  // 4. ENERGI, LISTRIK & MAGNET
+  // =========================================================================
+  "electric_circuit.glb": {
+    title: "Rangkaian Listrik Sederhana",
+    topic: "Energi, Listrik & Magnet",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Model 3D rangkaian listrik tertutup sederhana yang memperlihatkan baterai sebagai sumber listrik, kabel penghantar, sakelar, dan lampu yang menyala. Ideal untuk mengenalkan energi listrik dan perubahan bentuk energi.",
+    funFact:
+      "Arus listrik hanya dapat mengalir dan menyalakan lampu apabila rangkaian tertutup rapat tanpa ada kabel yang terputus.",
+    parts: [
+      { key: "battery", label: "Baterai", role: "Sumber Energi", summary: "Mengubah energi kimia menjadi energi listrik untuk mendorong arus mengalir ke seluruh rangkaian." },
+      { key: "wire", label: "Kabel Penghantar", role: "Jalur Arus (Konduktor)", summary: "Biasanya berbahan tembaga di dalam lapisan plastik isolator agar aman dan mengalirkan listrik lancar." },
+      { key: "switch", label: "Sakelar", role: "Pemutus & Penyambung", summary: "Menghubungkan rangkaian (lampu menyala) atau memutusnya (lampu padam) dengan aman." },
+      { key: "bulb", label: "Lampu", role: "Pengubah Energi", summary: "Mengubah energi listrik yang melewatinya menjadi energi cahaya dan sedikit energi panas." },
+    ],
+  },
+  "Solar_panel_diagram.glb": {
+    title: "Diagram Cara Kerja Panel Surya",
+    topic: "Energi, Listrik & Magnet",
+    mapel: "IPAS",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D beranimasi penampang panel surya untuk menjelaskan bagaimana energi cahaya Matahari diubah menjadi energi listrik yang bersih dan ramah lingkungan.",
+    funFact:
+      "Cahaya matahari disebut energi terbarukan karena tersedia melimpah setiap hari dan tidak menimbulkan polusi asap.",
+    parts: [
+      { key: "glass", label: "Kaca Pelindung", role: "Lapisan Atas", summary: "Lapisan kaca bening kuat yang melindungi sel surya dari hujan, debu, dan benturan sambil meneruskan cahaya." },
+      { key: "solar_cell", label: "Sel Surya (Silikon)", role: "Pengubah Cahaya", summary: "Menyerap energi cahaya matahari dan mengubahnya langsung menjadi arus listrik." },
+      { key: "frame", label: "Rangka & Pelindung Bawah", role: "Penyangga Panel", summary: "Menjaga panel tetap kokoh dipasang di atap rumah, lampu jalan, atau pembangkit listrik." },
+      { key: "cable", label: "Kabel Keluaran", role: "Penyalur Listrik", summary: "Mengalirkan listrik yang dihasilkan menuju baterai penyimpanan (aki) atau peralatan listrik." },
+    ],
+  },
+  "Magnetic_fields.glb": {
+    title: "Garis Medan Magnet",
+    topic: "Energi, Listrik & Magnet",
+    mapel: "IPAS",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D magnet batang lengkap dengan lengkungan garis medan magnet di sekelilingnya. Membantu siswa membayangkan gaya tarik magnet yang tidak terlihat mata antara kutub utara dan kutub selatan.",
+    funFact:
+      "Dua kutub magnet yang sama (U–U atau S–S) akan tolak-menolak, sedangkan kutub yang berbeda (U–S) saling tarik-menarik.",
+    parts: [
+      { key: "magnet", label: "Batang Magnet", role: "Kutub Utara & Selatan", summary: "Gaya tarik magnet paling kuat berada di kedua ujung kutubnya, yaitu kutub utara (N) dan kutub selatan (S)." },
+      { key: "field", label: "Garis Medan Magnet", role: "Wilayah Gaya Magnet", summary: "Garis lengkung yang keluar dari kutub utara menuju kutub selatan tempat benda logam seperti besi dapat tertarik." },
+    ],
+  },
+  "feld-hufeisenmagnet.glb": {
+    title: "Magnet Tapal Kuda & Medan Magnet",
+    topic: "Energi, Listrik & Magnet",
+    mapel: "IPAS",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D magnet berbentuk huruf U (tapal kuda) beserta visualisasi arah garis gaya magnet di antara kedua kutubnya. Karena kedua ujungnya berdekatan, daya tarik di celah magnet ini menjadi lebih kuat.",
+    funFact:
+      "Magnet tapal kuda sering dipakai di percobaan sekolah karena lebih kuat mengangkat paku atau klip kertas dibanding magnet batang biasa.",
+    parts: [
+      { key: "north_pole", label: "Kutub Utara (N)", role: "Arah Keluar Medan", summary: "Ujung magnet tempat garis-garis medan magnet dimulai dan memancar keluar." },
+      { key: "south_pole", label: "Kutub Selatan (S)", role: "Arah Masuk Medan", summary: "Ujung magnet tempat garis-garis medan magnet kembali masuk." },
+      { key: "field", label: "Medan Magnet di Celah U", role: "Area Terkuat", summary: "Garis gaya magnet tampak lebih rapat di antara kedua ujung yang saling berhadapan." },
+    ],
+  },
+  "Compas.glb": {
+    title: "Kompas (Penunjuk Arah Mata Angin)",
+    topic: "Energi, Listrik & Magnet",
+    mapel: "IPAS",
+    kelasList: [3, 4, 5, 6],
+    description:
+      "Model 3D kompas klasik lengkap dengan jarum penunjuk, angka derajat, dan kaca pelindung. Cocok untuk menjelaskan pemanfaatan magnet dalam kehidupan sehari-hari sebagai penunjuk arah utara, selatan, timur, dan barat.",
+    funFact:
+      "Jarum kompas selalu mengarah ke utara–selatan karena tertarik oleh medan magnet raksasa milik Bumi!",
+    parts: [
+      { key: "needle", label: "Jarum Magnet", role: "Penunjuk Utara–Selatan", summary: "Magnet ringan yang bebas berputar dan selalu menyejajarkan diri dengan kutub magnet Bumi." },
+      { key: "diff", label: "Piringan Mata Angin", role: "U, T, S, B", summary: "Menampilkan petunjuk arah mata angin (Utara, Timur, Selatan, Barat) serta sudut derajat." },
+      { key: "glass", label: "Kaca Pelindung", role: "Penutup Atas", summary: "Melindungi jarum kompas dari angin dan sentuhan agar penunjukannya tetap stabil dan akurat." },
+      { key: "gold", label: "Rumah Kompas", role: "Casing Pelindung", summary: "Badan luar kompas tempat seluruh komponen penunjuk arah tersimpan rapi." },
+    ],
+  },
+};
