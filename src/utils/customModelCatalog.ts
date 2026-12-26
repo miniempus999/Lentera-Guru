@@ -16,6 +16,81 @@ export interface CuratedModelEntry {
  */
 export const CURATED_MODEL_CATALOG: Record<string, CuratedModelEntry> = {
   // =========================================================================
+  // KOLEKSI TERBARU (BERWARNA & TERKURASI)
+  // =========================================================================
+  "Sisterm pernafasan manusia.glb": {
+    title: "Sistem Pernapasan Manusia",
+    topic: "Tubuh Manusia",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Model 3D sistem pernapasan manusia berwarna lengkap dengan animasi bernapas yang memperlihatkan naik-turunnya paru-paru dan diafragma. Sangat jelas untuk menjelaskan alur udara masuk dan keluar saat bernapas.",
+    funFact:
+      "Saat kita menarik napas, otot diafragma bergerak turun sehingga rongga dada membesar dan udara mengalir masuk ke paru-paru.",
+    parts: [
+      { key: "trachealis", label: "Trakea (Batang Tenggorokan)", role: "Saluran Udara", summary: "Saluran berotot dan bercincin tulang rawan yang mengalirkan udara dari tenggorokan menuju bronkus." },
+      { key: "right_inferior_lobar_bronchus", label: "Bronkus & Cabang Paru-Paru", role: "Percabangan Udara", summary: "Cabang-cabang saluran udara yang membagi aliran oksigen ke seluruh bagian paru-paru kanan dan kiri." },
+      { key: "respiratorysystem", label: "Paru-Paru (Organ Pernapasan)", role: "Pertukaran Gas", summary: "Sepasang organ utama tempat oksigen diserap ke dalam darah dan karbon dioksida dikeluarkan." },
+      { key: "diaphragm", label: "Diafragma", role: "Otot Pernapasan", summary: "Sekat otot di bawah paru-paru yang berkontraksi dan mengendur untuk membantu proses menghirup dan mengembuskan napas." },
+    ],
+  },
+  "paru-paru.glb": {
+    title: "Paru-Paru Manusia",
+    topic: "Tubuh Manusia",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Model 3D organ paru-paru manusia berwarna untuk mengamati bentuk trakea, percabangan bronkus, serta paru-paru kanan dan kiri dalam proses pernapasan manusia.",
+    funFact:
+      "Paru-paru kanan sedikit lebih besar daripada paru-paru kiri karena sisi kiri tubuh juga memberi ruang bagi jantung.",
+    parts: [
+      { key: "trakea", label: "Trakea", role: "Saluran Udara", summary: "Menghubungkan tenggorokan menuju percabangan bronkus ke dalam paru-paru." },
+      { key: "bronkus", label: "Bronkus", role: "Percabangan", summary: "Membagi aliran udara menuju paru-paru kanan dan paru-paru kiri." },
+      { key: "paru_kanan", label: "Paru-Paru Kanan", role: "Organ Utama", summary: "Memiliki tiga belahan (lobus) dan menyerap oksigen dari udara yang dihirup." },
+      { key: "paru_kiri", label: "Paru-Paru Kiri", role: "Organ Utama", summary: "Memiliki dua belahan (lobus) karena memberi ruang bagi jantung di dada sebelah kiri." },
+      { key: "alveolus", label: "Alveolus", role: "Pertukaran Gas", summary: "Kantung udara mikroskopis tempat oksigen berpindah ke darah dan karbon dioksida dikeluarkan." },
+    ],
+  },
+  "skeleton.glb": {
+    title: "Rangka Manusia Lengkap",
+    topic: "Tubuh Manusia",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Model 3D rangka tubuh manusia lengkap berwarna yang bagian-bagiannya terpisah rapi sehingga siswa bisa langsung mengklik tengkorak, gigi, tulang belakang, bantalan tulang belakang, dan tulang anggota gerak.",
+    funFact:
+      "Bayi lahir dengan sekitar 300 tulang, lalu sebagian menyatu saat tumbuh hingga berjumlah 206 tulang pada orang dewasa.",
+    parts: [
+      { key: "skull", label: "Tengkorak", role: "Pelindung Otak", summary: "Rangkaian tulang kuat yang melindungi otak, mata, telinga dalam, serta membentuk wajah." },
+      { key: "teeth", label: "Gigi & Rahang", role: "Pengunyah Makanan", summary: "Membantu memotong, merobek, dan menghaluskan makanan saat dikunyah di dalam mulut." },
+      { key: "spine", label: "Tulang Belakang", role: "Penopang Tubuh", summary: "Susunan ruas tulang yang menopang tubuh agar tegak sekaligus melindungi sumsum tulang belakang." },
+      { key: "disc", label: "Bantalan Tulang Belakang (Diskus)", role: "Peredam Guncangan", summary: "Lapisan lunak di antara ruas tulang belakang agar punggung lentur dan meredam guncangan saat bergerak." },
+      { key: "limbs", label: "Tulang Anggota Gerak", role: "Alat Gerak", summary: "Tulang lengan dan kaki yang bekerja bersama otot untuk berjalan, berlari, menulis, dan memegang benda." },
+    ],
+  },
+  "tata_surya.glb": {
+    title: "Tata Surya 3D Beranimasi",
+    topic: "Bumi & Antariksa",
+    mapel: "IPAS",
+    kelasList: [6],
+    description:
+      "Model 3D animasi tata surya berwarna yang memperlihatkan Matahari sebagai pusat serta delapan planet yang beredar pada garis orbitnya masing-masing.",
+    funFact:
+      "Planet yang paling dekat dengan Matahari bukan yang paling panas—Venus justru paling panas karena atmosfernya sangat tebal memerangkap panas.",
+    parts: [
+      { key: "matahari", label: "Matahari", role: "Pusat Tata Surya", summary: "Bintang besar yang memancarkan cahaya dan panas sekaligus menarik planet-planet agar tetap pada orbitnya." },
+      { key: "merkurius", label: "Merkurius", role: "Planet ke-1", summary: "Planet terkecil dan terdekat dengan Matahari, hampir tanpa atmosfer." },
+      { key: "venus", label: "Venus", role: "Planet ke-2", summary: "Planet terpanas di tata surya dengan awan tebal yang sering tampak terang sebagai bintang fajar atau senja." },
+      { key: "bumi", label: "Bumi", role: "Planet ke-3", summary: "Satu-satunya planet yang diketahui memiliki kehidupan, air cair, dan oksigen untuk bernapas." },
+      { key: "mars", label: "Mars", role: "Planet ke-4", summary: "Dijuluki Planet Merah karena tanahnya banyak mengandung debu besi oksida." },
+      { key: "jupiter", label: "Jupiter", role: "Planet ke-5", summary: "Planet terbesar di tata surya yang tersusun dari gas raksasa dan memiliki badai besar berwarna kemerahan." },
+      { key: "saturnus", label: "Saturnus", role: "Planet ke-6", summary: "Planet gas raksasa yang terkenal dengan cincin indah dari bongkahan es dan batuan." },
+      { key: "uranus", label: "Uranus", role: "Planet ke-7", summary: "Raksasa es berwarna biru pucat yang berotasi miring hampir rebah." },
+      { key: "neptunus", label: "Neptunus", role: "Planet ke-8", summary: "Planet terjauh dari Matahari yang berwarna biru tua dan memiliki angin sangat kencang." },
+    ],
+  },
+
+  // =========================================================================
   // 1. TUBUH MANUSIA (ORGAN, INDRA & RANGKA)
   // =========================================================================
   "anatomi_ikan_serta_fungsinya.glb": {

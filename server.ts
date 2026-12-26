@@ -1343,12 +1343,20 @@ function loadSyncedCustomModels(): CustomModelRecord[] {
     ["Energi, Listrik & Magnet", 4],
   ]);
 
-  // Keep link records + local records whose file still exists
+  // Large (>10MB) IPAS models hosted in the user's public GitHub repo via CORS raw URL
+  const GITHUB_LARGE_MODELS: Array<{ fileName: string; sizeBytes: number }> = [];
+  const activeGhFileSet = new Set(GITHUB_LARGE_MODELS.map((g) => g.fileName));
+
+  // Keep active link records + local records whose file still exists
   const validStored: CustomModelRecord[] = [];
   const knownFileNames = new Set<string>();
   let changed = false;
   for (const item of stored) {
     if (item.source === "link") {
+      if (item.id.startsWith("mdl_gh_") && !activeGhFileSet.has(item.fileName)) {
+        changed = true;
+        continue;
+      }
       if (isSafeHttpsUrl(item.url)) validStored.push(item);
       else changed = true;
       continue;
@@ -1357,26 +1365,43 @@ function loadSyncedCustomModels(): CustomModelRecord[] {
     if (diskFiles.has(safeName)) {
       knownFileNames.add(safeName);
       const curated = CURATED_MODEL_CATALOG[safeName];
+      let nextTitle = item.title;
+      let nextDescription = item.description;
+      let nextFunFact = item.funFact;
       let nextTopic = item.topic;
+      if (curated && item.id.startsWith("mdl_dir_")) {
+        if (nextTitle === "Sisterm Pernafasan Manusia" || !nextTopic) {
+          nextTitle = curated.title;
+          nextDescription = curated.description;
+          nextFunFact = curated.funFact;
+          changed = true;
+        }
+      }
       if (!nextTopic && curated?.topic) {
         nextTopic = curated.topic;
         changed = true;
       }
       let nextParts = item.parts;
-      if (!nextParts || nextParts.length === 0) {
-        if (curated?.parts && curated.parts.length > 0) {
-          nextParts = curated.parts;
+      if (
+        curated?.parts &&
+        curated.parts.length > 0 &&
+        item.id.startsWith("mdl_dir_") &&
+        (!nextParts || nextParts.length === 0 || !item.topic)
+      ) {
+        nextParts = curated.parts;
+        changed = true;
+      } else if (!nextParts || nextParts.length === 0) {
+        const autoParts = extractGlbIndonesianParts(path.join(MODELS_DIR, safeName));
+        if (autoParts.length > 0) {
+          nextParts = autoParts;
           changed = true;
-        } else {
-          const autoParts = extractGlbIndonesianParts(path.join(MODELS_DIR, safeName));
-          if (autoParts.length > 0) {
-            nextParts = autoParts;
-            changed = true;
-          }
         }
       }
       validStored.push({
         ...item,
+        title: nextTitle,
+        description: nextDescription,
+        ...(nextFunFact ? { funFact: nextFunFact } : {}),
         fileName: safeName,
         url: `/models/${encodeURIComponent(safeName)}`,
         sizeBytes: fileSizes.get(safeName) ?? item.sizeBytes,
@@ -1415,8 +1440,6 @@ function loadSyncedCustomModels(): CustomModelRecord[] {
     changed = true;
   }
 
-  // Register large (>10MB) IPAS models hosted in the user's public GitHub repo via CORS raw URL
-  const GITHUB_LARGE_MODELS: Array<{ fileName: string; sizeBytes: number }> = [];
   const existingFiles = new Set(validStored.map((m) => path.basename(m.fileName || "")));
   for (const gh of GITHUB_LARGE_MODELS) {
     if (existingFiles.has(gh.fileName)) continue;
