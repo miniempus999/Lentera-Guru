@@ -13,6 +13,9 @@ import {
   Layers,
   ListOrdered,
   Loader2,
+  MapPin,
+  Maximize2,
+  Minimize2,
   Moon,
   Pause,
   Pencil,
@@ -180,6 +183,13 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
   const [editingParts, setEditingParts] = useState(false);
   const [draftParts, setDraftParts] = useState<ModelPartInfo[]>([]);
   const [savingParts, setSavingParts] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showPins, setShowPins] = useState(true);
+  const [matchedPinKeys, setMatchedPinKeys] = useState<string[]>([]);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const pinElementsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const detectedPartsRef = useRef<ModelPartInfo[]>(detectedParts);
+  const rebuildPinsRef = useRef(0);
 
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [speechSupported] = useState(
@@ -192,6 +202,7 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
   const playingAnimRef = useRef(playingAnim);
   const activeClipRef = useRef(activeClipIdx);
   const selectedPartKeyRef = useRef<string | null>(selectedPartKey);
+  const showPinsRef = useRef(showPins);
   const resetReqRef = useRef(0);
   const modelPartsRef = useRef<ModelPartInfo[] | undefined>(model.parts);
 
@@ -220,6 +231,15 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
   }, [selectedPartKey]);
 
   useEffect(() => {
+    showPinsRef.current = showPins;
+  }, [showPins]);
+
+  useEffect(() => {
+    detectedPartsRef.current = detectedParts;
+    rebuildPinsRef.current += 1;
+  }, [detectedParts]);
+
+  useEffect(() => {
     modelPartsRef.current = model.parts;
     if (model.parts && model.parts.length > 0) {
       setDetectedParts(model.parts);
@@ -230,6 +250,15 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
     setEditingParts(false);
     setShowNumberedList(false);
   }, [model.id]);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsFullscreen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isFullscreen]);
 
   const stopSpeech = () => {
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
@@ -265,6 +294,7 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
     setDetectedParts(modelPartsRef.current || []);
     setRawNodeNames([]);
     setSelectedPartKey(null);
+    setMatchedPinKeys([]);
 
     const isSoftwareGl = (() => {
       const gl = document.createElement("canvas").getContext("webgl2");
@@ -350,6 +380,76 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
       { color: THREE.Color; intensity: number }
     >();
     let lastHighlightedKey: string | null = null;
+    interface PinAnchor {
+      key: string;
+      mesh: THREE.Mesh;
+      localCenter: THREE.Vector3;
+    }
+    let pinAnchors: PinAnchor[] = [];
+    let lastPinBuild = -1;
+    let modelCenterWorld = new THREE.Vector3(0, 0, 0);
+    let modelBoxWorld = new THREE.Box3();
+    const tmpPinPos = new THREE.Vector3();
+    const tmpProj = new THREE.Vector3();
+
+    const buildPinAnchors = () => {
+      pinAnchors = [];
+      const parts = detectedPartsRef.current;
+      if (!loadedRoot || parts.length === 0) {
+        if (!disposed) setMatchedPinKeys([]);
+        return;
+      }
+
+      loadedRoot.updateMatrixWorld(true);
+      modelBoxWorld.setFromObject(loadedRoot);
+      modelBoxWorld.getCenter(modelCenterWorld);
+
+      const meshSize = new THREE.Vector3();
+      const matchedKeys: string[] = [];
+
+      parts.forEach((part) => {
+        const lowerKey = part.key.toLowerCase();
+        const matches = clickableMeshes.filter(
+          (m) => String(m.userData.partKey || "").toLowerCase() === lowerKey
+        );
+        if (matches.length === 0) return;
+
+        // Prefer a mesh whose own name matches directly (not a sibling/child), then largest volume
+        let bestMesh = matches[0];
+        let bestScore = -1;
+        for (const m of matches) {
+          if (!m.geometry) continue;
+          if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+          let vol = 0;
+          if (m.geometry.boundingBox) {
+            m.geometry.boundingBox.getSize(meshSize);
+            vol =
+              Math.max(meshSize.x, 0.001) *
+              Math.max(meshSize.y, 0.001) *
+              Math.max(meshSize.z, 0.001);
+          }
+          const directBoost = m.userData.directMatch ? 1000 : 0;
+          // Penalize compound prefix like "dung_beetle" when key is plain "beetle"
+          const namePenalty =
+            m.name && m.name.toLowerCase().includes("dung_") && lowerKey === "beetle" ? -500 : 0;
+          const score = directBoost + namePenalty + vol;
+          if (score > bestScore) {
+            bestScore = score;
+            bestMesh = m;
+          }
+        }
+        const localCenter = new THREE.Vector3();
+        if (bestMesh.geometry) {
+          if (!bestMesh.geometry.boundingBox) bestMesh.geometry.computeBoundingBox();
+          bestMesh.geometry.boundingBox?.getCenter(localCenter);
+        }
+        pinAnchors.push({ key: part.key, mesh: bestMesh, localCenter });
+        matchedKeys.push(part.key);
+      });
+
+      if (!disposed) setMatchedPinKeys(matchedKeys);
+      lastPinBuild = rebuildPinsRef.current;
+    };
 
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
@@ -475,6 +575,7 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
         }
 
         let untexturedIdx = 0;
+        const hasCuratedParts = Boolean(modelPartsRef.current && modelPartsRef.current.length > 0);
         root.traverse((obj) => {
           if (!(obj instanceof THREE.Mesh)) return;
           const candidateNames = extractCandidateNames(obj);
@@ -517,22 +618,26 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
           }
 
           let matched: ModelPartInfo | null = null;
-          for (const cn of candidateNames) {
+          let matchedFromOwnName = false;
+          for (let ci = 0; ci < candidateNames.length; ci++) {
+            const cn = candidateNames[ci];
             const m = matchIndonesianPart(cn, modelPartsRef.current);
             if (m) {
               matched = m;
+              matchedFromOwnName = ci === 0 && Boolean(obj.name && cn === obj.name);
               break;
             }
           }
 
           if (matched) {
             obj.userData.partKey = matched.key;
+            obj.userData.directMatch = matchedFromOwnName;
             clickableMeshes.push(obj);
             if (!partsMap.has(matched.key.toLowerCase())) {
               partsMap.set(matched.key.toLowerCase(), matched);
             }
-          } else if (candidateNames.length > 0) {
-            // Still make named meshes clickable using translated fallback label
+          } else if (!hasCuratedParts && candidateNames.length > 0) {
+            // Only add translated fallback mesh labels when the model has no curated/saved parts
             const cleanKey = candidateNames[0].toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 40);
             if (cleanKey) {
               obj.userData.partKey = cleanKey;
@@ -551,8 +656,11 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
 
         setRawNodeNames(Array.from(rawSet).slice(0, 28));
         if (partsMap.size > 0) {
-          setDetectedParts(Array.from(partsMap.values()).slice(0, 20));
+          const nextParts = Array.from(partsMap.values()).slice(0, 20);
+          detectedPartsRef.current = nextParts;
+          setDetectedParts(nextParts);
         }
+        buildPinAnchors();
 
         if (gltf.animations && gltf.animations.length > 0) {
           mixer = new THREE.AnimationMixer(root);
@@ -686,6 +794,86 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
       controls.autoRotate = autoRotateRef.current;
       controls.update();
       renderer.render(scene, camera);
+
+      // Keep 3D numbered hotspot pins projected smoothly at 60fps without React re-renders
+      if (loadedRoot && lastPinBuild !== rebuildPinsRef.current) {
+        buildPinAnchors();
+      }
+      if (pinAnchors.length > 0) {
+        const viewW = container.clientWidth;
+        const viewH = container.clientHeight;
+        const camCenterDist = camera.position.distanceTo(modelCenterWorld);
+        const visiblePins: Array<{
+          el: HTMLButtonElement;
+          x: number;
+          y: number;
+          isBack: boolean;
+          isActive: boolean;
+        }> = [];
+
+        for (const anchor of pinAnchors) {
+          const el = pinElementsRef.current.get(anchor.key);
+          if (!el) continue;
+          if (!showPinsRef.current) {
+            el.style.opacity = "0";
+            el.style.pointerEvents = "none";
+            continue;
+          }
+          tmpPinPos.copy(anchor.localCenter).applyMatrix4(anchor.mesh.matrixWorld);
+          const camPinDist = camera.position.distanceTo(tmpPinPos);
+          tmpProj.copy(tmpPinPos).project(camera);
+          const x = (tmpProj.x * 0.5 + 0.5) * viewW;
+          const y = (-tmpProj.y * 0.5 + 0.5) * viewH;
+          const inView =
+            tmpProj.z >= -1 &&
+            tmpProj.z <= 1 &&
+            x >= -16 &&
+            x <= viewW + 16 &&
+            y >= -16 &&
+            y <= viewH + 16;
+
+          if (!inView) {
+            el.style.opacity = "0";
+            el.style.pointerEvents = "none";
+            continue;
+          }
+          visiblePins.push({
+            el,
+            x: Math.max(18, Math.min(viewW - 18, x)),
+            y: Math.max(18, Math.min(viewH - 18, y)),
+            isBack: camPinDist > camCenterDist + 0.45,
+            isActive: selectedPartKeyRef.current === anchor.key,
+          });
+        }
+
+        // Lightweight separation pass so two nearby pins never completely cover each other
+        for (let i = 0; i < visiblePins.length; i++) {
+          for (let j = i + 1; j < visiblePins.length; j++) {
+            const a = visiblePins[i];
+            const b = visiblePins[j];
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const dist = Math.hypot(dx, dy);
+            const minGap = 28;
+            if (dist < minGap) {
+              const push = (minGap - dist) / 2;
+              const ux = dist > 0.01 ? dx / dist : Math.cos((i + j) * 1.1);
+              const uy = dist > 0.01 ? dy / dist : Math.sin((i + j) * 1.1);
+              a.x = Math.max(18, Math.min(viewW - 18, a.x - ux * push));
+              a.y = Math.max(18, Math.min(viewH - 18, a.y - uy * push));
+              b.x = Math.max(18, Math.min(viewW - 18, b.x + ux * push));
+              b.y = Math.max(18, Math.min(viewH - 18, b.y + uy * push));
+            }
+          }
+        }
+
+        for (const p of visiblePins) {
+          p.el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+          p.el.style.opacity = p.isActive ? "1" : p.isBack ? "0.48" : "0.96";
+          p.el.style.zIndex = p.isActive ? "30" : p.isBack ? "1" : "12";
+          p.el.style.pointerEvents = "auto";
+        }
+      }
 
       if (isSoftwareGl) {
         frameId = window.setTimeout(tick, 90);
@@ -910,224 +1098,368 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
   };
 
   return (
-    <div className="space-y-4">
-      <div
-        className={`relative w-full overflow-hidden rounded-3xl border border-slate-700/60 bg-[#0b1426] ${
-          compact ? "h-[360px] sm:h-[420px]" : "h-[430px] sm:h-[520px]"
-        }`}
-      >
-        <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
-
-        {loading && (
-          <div className="absolute inset-0 bg-[#0b1426]/90 flex flex-col items-center justify-center gap-3 text-white p-6 text-center">
-            <Loader2 className="w-8 h-8 text-sky-400 animate-spin" />
-            <div className="space-y-0.5">
-              <p className="text-sm font-bold">
-                Memuat Model 3D{loadPct !== null ? ` (${loadPct}%)` : "..."}
-              </p>
-              <p className="text-xs text-slate-300 truncate max-w-xs">{model.fileName}</p>
-            </div>
-          </div>
-        )}
-
-        {!loading && errorMsg && (
-          <div className="absolute inset-0 bg-[#0b1426]/95 flex flex-col items-center justify-center gap-3 text-white p-6 text-center">
-            <AlertTriangle className="w-9 h-9 text-amber-400" />
-            <p className="text-sm font-bold max-w-md">{errorMsg}</p>
-          </div>
-        )}
-
-        {/* Top-Left Live Selected Part / Model Badge */}
+    <div
+      ref={stageRef}
+      className={
+        isFullscreen
+          ? "fixed inset-0 z-50 bg-[#050b16] p-3 sm:p-5 lg:p-6 overflow-y-auto space-y-4"
+          : "space-y-4"
+      }
+    >
+      {/* Unified unobstructed 3D viewport + clean docked toolbar below */}
+      <div className="overflow-hidden rounded-3xl border border-slate-700/60 bg-[#0b1426]">
         <div
-          className={`pointer-events-none absolute top-3.5 left-3.5 max-w-[290px] rounded-2xl border px-3.5 py-2 text-xs ${
-            lightBg
-              ? "bg-white/92 border-slate-300 text-slate-900"
-              : "bg-[rgba(7,15,32,0.88)] border-sky-400/35 text-white"
+          className={`relative w-full ${
+            isFullscreen
+              ? "h-[58vh] sm:h-[64vh] min-h-[360px]"
+              : compact
+                ? "h-[300px] sm:h-[380px]"
+                : "h-[340px] sm:h-[460px] lg:h-[520px]"
           }`}
         >
-          <div
-            className={`text-[10px] font-bold uppercase tracking-[0.12em] tabular-nums ${
-              lightBg ? "text-blue-700" : "text-sky-300"
-            }`}
-          >
-            {activePart
-              ? `Bagian #${activePartNumber} · ${activePart.role || "Model 3D"}`
-              : `3D GLB · ${model.mapel} · Kls ${model.kelasList.join(", ")}`}
-          </div>
-          <div className="font-lentera font-extrabold text-sm leading-snug mt-0.5 line-clamp-2">
-            {activePart ? activePart.label : model.title}
-          </div>
-          {!activePart && detectedParts.length > 0 && (
-            <div className={`text-[10px] mt-0.5 ${lightBg ? "text-slate-600" : "text-slate-300"}`}>
-              Klik bagian 3D atau nomor di bawah
-            </div>
-          )}
-        </div>
+          <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
-        {/* Bottom Interactive Controls */}
-        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 w-[min(94%,780px)] flex flex-wrap items-center justify-center gap-1.5 rounded-2xl bg-[rgba(7,15,32,0.9)] border border-sky-400/35 px-3 py-2 text-[11px] text-white">
-          <button
-            type="button"
-            onClick={() => setAutoRotate((v) => !v)}
-            className={`h-7 px-2.5 rounded-lg font-bold inline-flex items-center gap-1 transition ${
-              autoRotate
-                ? "bg-[#38bdf8] text-[#051020]"
-                : "bg-white/10 text-slate-200 hover:bg-white/20"
-            }`}
-          >
-            {autoRotate ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-            <span>Putar</span>
-          </button>
-
-          {clips.length > 0 && (
-            <>
-              <button
-                type="button"
-                onClick={() => setPlayingAnim((v) => !v)}
-                className="h-7 px-2.5 rounded-lg bg-lime-400 text-[#07101d] font-bold inline-flex items-center gap-1"
-              >
-                {playingAnim ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-                <span>Animasi</span>
-              </button>
-              {clips.length > 1 && (
-                <select
-                  aria-label="Pilih animasi model"
-                  value={activeClipIdx}
-                  onChange={(e) => setActiveClipIdx(Number(e.target.value))}
-                  className="h-7 px-2 rounded-lg bg-slate-800 border border-slate-600 text-[11px] text-white"
-                >
-                  {clips.map((name, i) => (
-                    <option key={i} value={i}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setWireframe((v) => !v)}
-            className={`h-7 px-2.5 rounded-lg font-semibold inline-flex items-center gap-1 transition ${
-              wireframe
-                ? "bg-amber-400 text-[#07101d]"
-                : "bg-white/10 text-slate-200 hover:bg-white/20"
-            }`}
-          >
-            <Grid className="w-3 h-3" />
-            <span>Rangka</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setLightBg((v) => !v)}
-            className="h-7 px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-100 font-semibold inline-flex items-center gap-1 transition"
-          >
-            {lightBg ? <Moon className="w-3 h-3" /> : <Sun className="w-3 h-3" />}
-            <span>{lightBg ? "Gelap" : "Terang"}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              resetReqRef.current += 1;
-            }}
-            className="h-7 px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-100 font-semibold inline-flex items-center gap-1 transition"
-          >
-            <RotateCcw className="w-3 h-3" />
-            <span>Reset</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Indonesian Explanation & Interactive Parts Panel */}
-      <div className="rounded-3xl bg-[#07101f] border border-sky-400/30 p-5 sm:p-6 text-white space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-3.5 border-b border-white/10">
-          <div className="space-y-1 min-w-0">
-            <div className="text-[11px] font-bold text-sky-300 tabular-nums">
-              {model.mapel} · Kelas {model.kelasList.join(", ")} SD
-              {model.sizeBytes ? ` · ${formatBytes(model.sizeBytes)}` : ""}
-              {model.source === "folder"
-                ? " · Tersimpan di Proyek"
-                : model.source === "upload"
-                  ? " · Permanen di Server"
-                  : " · Link HTTPS"}
-            </div>
-            <h3 className="font-lentera font-extrabold text-lg sm:text-2xl text-white leading-tight flex flex-wrap items-center gap-2">
-              {activePartNumber !== null && (
-                <span className="inline-flex items-center justify-center min-w-[28px] h-7 px-2 rounded-full bg-sky-400 text-[#051020] text-sm font-extrabold tabular-nums">
-                  {activePartNumber}
-                </span>
-              )}
-              <span>{activePart ? activePart.label : model.title}</span>
-              {activePart?.role ? (
-                <span className="text-sm font-semibold text-amber-300">
-                  — {activePart.role}
-                </span>
-              ) : null}
-            </h3>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0 self-start">
-            {detectedParts.length > 0 && (
-              <div className="inline-flex items-center rounded-full bg-white/10 border border-white/15 p-0.5">
-                <button
-                  type="button"
-                  title="Bagian sebelumnya"
-                  onClick={() => {
-                    if (activePartIdx <= 0) {
-                      setSelectedPartKey(detectedParts[detectedParts.length - 1].key);
-                    } else {
-                      setSelectedPartKey(detectedParts[activePartIdx - 1].key);
-                    }
-                  }}
-                  className="h-8 w-8 rounded-full grid place-items-center text-slate-200 hover:bg-white/15 transition"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <span className="px-2 text-[11px] font-bold text-slate-200 tabular-nums">
-                  {activePartNumber ?? 0}/{detectedParts.length}
-                </span>
-                <button
-                  type="button"
-                  title="Bagian berikutnya"
-                  onClick={() => {
-                    if (activePartIdx < 0 || activePartIdx >= detectedParts.length - 1) {
-                      setSelectedPartKey(detectedParts[0].key);
-                    } else {
-                      setSelectedPartKey(detectedParts[activePartIdx + 1].key);
-                    }
-                  }}
-                  className="h-8 w-8 rounded-full grid place-items-center text-slate-200 hover:bg-white/15 transition"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
+          {loading && (
+            <div className="absolute inset-0 bg-[#0b1426]/90 flex flex-col items-center justify-center gap-3 text-white p-6 text-center">
+              <Loader2 className="w-8 h-8 text-sky-400 animate-spin" />
+              <div className="space-y-1">
+                <p className="text-sm sm:text-base font-bold">
+                  Memuat Model 3D{loadPct !== null ? ` (${loadPct}%)` : "..."}
+                </p>
+                <p className="text-xs text-slate-300 truncate max-w-xs">{model.fileName}</p>
               </div>
+            </div>
+          )}
+
+          {!loading && errorMsg && (
+            <div className="absolute inset-0 bg-[#0b1426]/95 flex flex-col items-center justify-center gap-3 text-white p-6 text-center">
+              <AlertTriangle className="w-9 h-9 text-amber-400" />
+              <p className="text-sm sm:text-base font-bold max-w-md">{errorMsg}</p>
+            </div>
+          )}
+
+          {/* Interactive 3D-Projected Numbered Pins Overlay (only genuinely matched meshes!) */}
+          {!loading && !errorMsg && matchedPinKeys.length > 0 && (
+            <div className="pointer-events-none absolute inset-0 overflow-hidden">
+              {detectedParts.map((part, idx) => {
+                if (!matchedPinKeys.includes(part.key)) return null;
+                const isSelected = selectedPartKey === part.key;
+                return (
+                  <button
+                    key={part.key}
+                    type="button"
+                    ref={(node) => {
+                      if (node) {
+                        pinElementsRef.current.set(part.key, node);
+                      } else {
+                        pinElementsRef.current.delete(part.key);
+                      }
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedPartKey((prev) => (prev === part.key ? null : part.key));
+                    }}
+                    title={`${idx + 1}. ${part.label}`}
+                    style={{ opacity: 0, willChange: "transform, opacity" }}
+                    className={`absolute top-0 left-0 inline-flex items-center gap-1.5 rounded-full border font-extrabold transition-[background-color,border-color,color,box-shadow] duration-150 tabular-nums ${
+                      isSelected
+                        ? "h-8 pl-1 pr-2.5 bg-[#38bdf8] border-white text-[#051020] shadow-[0_0_0_3px_rgba(56,189,248,0.35)]"
+                        : lightBg
+                          ? "w-7 h-7 sm:w-8 sm:h-8 justify-center bg-white/95 hover:bg-sky-100 border-slate-700 text-slate-900 shadow-md"
+                          : "w-7 h-7 sm:w-8 sm:h-8 justify-center bg-[rgba(7,16,31,0.9)] hover:bg-[#38bdf8] hover:text-[#051020] border-sky-300 text-white shadow-md"
+                    }`}
+                  >
+                    <span
+                      className={
+                        isSelected
+                          ? "w-6 h-6 rounded-full bg-[#051020] text-[#38bdf8] grid place-items-center text-[11px] font-extrabold shrink-0"
+                          : "text-[11px] sm:text-xs leading-none"
+                      }
+                    >
+                      {idx + 1}
+                    </span>
+                    {isSelected && (
+                      <span className="text-[11px] sm:text-xs font-bold whitespace-nowrap max-w-[140px] sm:max-w-[190px] truncate">
+                        {part.label}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Minimal Top-Left Badge only when a specific part is selected (keeps viewport calm!) */}
+          {activePart && (
+            <div
+              className={`pointer-events-none absolute top-3 left-3 max-w-[75%] sm:max-w-[320px] rounded-2xl border px-3 py-1.5 text-xs ${
+                lightBg
+                  ? "bg-white/92 border-slate-300 text-slate-900"
+                  : "bg-[rgba(7,15,32,0.88)] border-sky-400/40 text-white"
+              }`}
+            >
+              <div
+                className={`text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.08em] tabular-nums ${
+                  lightBg ? "text-blue-700" : "text-sky-300"
+                }`}
+              >
+                Bagian #{activePartNumber}
+              </div>
+              <div className="font-lentera font-bold text-xs sm:text-sm leading-snug line-clamp-1">
+                {activePart.label}
+              </div>
+            </div>
+          )}
+
+          {/* Compact Fullscreen / Exit button in top-right corner */}
+          <button
+            type="button"
+            onClick={() => setIsFullscreen((v) => !v)}
+            title={isFullscreen ? "Keluar layar penuh (Esc)" : "Mode layar penuh untuk TV/IFP"}
+            className={`absolute top-3 right-3 h-9 px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition ${
+              lightBg
+                ? "bg-white/90 hover:bg-white border-slate-300 text-slate-900"
+                : "bg-[rgba(7,15,32,0.82)] hover:bg-[rgba(15,28,54,0.95)] border-white/20 text-white"
+            }`}
+          >
+            {isFullscreen ? (
+              <>
+                <Minimize2 className="w-4 h-4" />
+                <span className="hidden sm:inline">Keluar</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="w-4 h-4" />
+                <span className="hidden sm:inline">Layar Penuh</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* Clean Docked Control Strip BELOW canvas — zero overlap on mobile & TV */}
+        <div className="flex flex-wrap items-center justify-center sm:justify-between gap-2 px-3 sm:px-5 py-2.5 bg-[#07101f] border-t border-white/10 text-xs text-white">
+          <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => setAutoRotate((v) => !v)}
+              className={`h-9 px-3 sm:px-3.5 rounded-xl font-bold inline-flex items-center gap-1.5 transition ${
+                autoRotate
+                  ? "bg-[#38bdf8] text-[#051020]"
+                  : "bg-white/10 text-slate-200 hover:bg-white/20"
+              }`}
+            >
+              {autoRotate ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+              <span>Putar</span>
+            </button>
+
+            {clips.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setPlayingAnim((v) => !v)}
+                  className="h-9 px-3 sm:px-3.5 rounded-xl bg-lime-400 text-[#07101d] font-bold inline-flex items-center gap-1.5"
+                >
+                  {playingAnim ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                  <span>Animasi</span>
+                </button>
+                {clips.length > 1 && (
+                  <select
+                    aria-label="Pilih animasi model"
+                    value={activeClipIdx}
+                    onChange={(e) => setActiveClipIdx(Number(e.target.value))}
+                    className="h-9 px-2.5 rounded-xl bg-slate-800 border border-slate-600 text-xs text-white"
+                  >
+                    {clips.map((name, i) => (
+                      <option key={i} value={i}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </>
             )}
 
-            {getAuthToken && (
+            {matchedPinKeys.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowPins((v) => !v)}
+                className={`h-9 px-3 rounded-xl font-semibold inline-flex items-center gap-1.5 transition ${
+                  showPins
+                    ? "bg-emerald-400 text-[#051020]"
+                    : "bg-white/10 text-slate-200 hover:bg-white/20"
+                }`}
+                title="Tampilkan atau sembunyikan angka penomoran langsung di atas gambar 3D"
+              >
+                <MapPin className="w-3.5 h-3.5" />
+                <span>Nomor</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setWireframe((v) => !v)}
+              className={`h-9 px-3 rounded-xl font-semibold inline-flex items-center gap-1.5 transition ${
+                wireframe
+                  ? "bg-amber-400 text-[#07101d]"
+                  : "bg-white/10 text-slate-200 hover:bg-white/20"
+              }`}
+            >
+              <Grid className="w-3.5 h-3.5" />
+              <span>Rangka</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setLightBg((v) => !v)}
+              className="h-9 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-slate-100 font-semibold inline-flex items-center gap-1.5 transition"
+            >
+              {lightBg ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
+              <span>{lightBg ? "Gelap" : "Terang"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                resetReqRef.current += 1;
+              }}
+              className="h-9 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-slate-100 font-semibold inline-flex items-center gap-1.5 transition"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reset</span>
+            </button>
+          </div>
+
+          <span className="hidden md:inline text-xs text-slate-400">
+            Geser untuk putar · Cubit/gulir untuk zoom · Klik objek
+          </span>
+        </div>
+
+        {!loading && !errorMsg && detectedParts.length > 0 && matchedPinKeys.length === 0 && (
+          <div className="px-4 py-2 bg-slate-900/80 border-t border-white/10 text-[11px] sm:text-xs text-slate-300 text-center">
+            Model ini menyatu dalam 1 lapisan 3D tanpa nama bagian terpisah, sehingga pin angka tidak ditempatkan sembarangan di gambar. Gunakan daftar bernomor di bawah untuk membaca penjelasan tiap bagian.
+          </div>
+        )}
+      </div>
+
+      {/* Spacious Indonesian Explanation & Interactive Parts Panel */}
+      <div className="rounded-3xl bg-[#07101f] border border-sky-400/25 p-4 sm:p-6 lg:p-7 text-white space-y-5">
+        <div className="flex flex-col gap-3.5 pb-4 border-b border-white/10">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+            <div className="space-y-1.5 min-w-0">
+              <div className="text-xs font-semibold text-sky-300 tabular-nums">
+                {model.topic ? `${model.topic} · ` : `${model.mapel} · `}Kelas {model.kelasList.join(", ")} SD
+                {model.sizeBytes ? ` · ${formatBytes(model.sizeBytes)}` : ""}
+              </div>
+              <h3 className="font-lentera font-extrabold text-xl sm:text-2xl lg:text-3xl text-white leading-tight flex flex-wrap items-center gap-2.5">
+                {activePartNumber !== null && (
+                  <span className="inline-flex items-center justify-center min-w-[32px] h-8 px-2.5 rounded-full bg-sky-400 text-[#051020] text-sm sm:text-base font-extrabold tabular-nums">
+                    {activePartNumber}
+                  </span>
+                )}
+                <span>{activePart ? activePart.label : model.title}</span>
+                {activePart?.role ? (
+                  <span className="text-sm sm:text-base font-semibold text-amber-300">
+                    — {activePart.role}
+                  </span>
+                ) : null}
+              </h3>
+            </div>
+
+            {/* Primary Student-Facing Controls */}
+            <div className="flex flex-wrap items-center gap-2 shrink-0 self-start">
+              {detectedParts.length > 0 && (
+                <div className="inline-flex items-center rounded-full bg-white/10 border border-white/15 p-0.5">
+                  <button
+                    type="button"
+                    title="Bagian sebelumnya"
+                    onClick={() => {
+                      if (activePartIdx <= 0) {
+                        setSelectedPartKey(detectedParts[detectedParts.length - 1].key);
+                      } else {
+                        setSelectedPartKey(detectedParts[activePartIdx - 1].key);
+                      }
+                    }}
+                    className="h-9 w-9 rounded-full grid place-items-center text-slate-100 hover:bg-white/15 transition"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <span className="px-2.5 text-xs font-bold text-slate-100 tabular-nums">
+                    {activePartNumber ?? 0}/{detectedParts.length}
+                  </span>
+                  <button
+                    type="button"
+                    title="Bagian berikutnya"
+                    onClick={() => {
+                      if (activePartIdx < 0 || activePartIdx >= detectedParts.length - 1) {
+                        setSelectedPartKey(detectedParts[0].key);
+                      } else {
+                        setSelectedPartKey(detectedParts[activePartIdx + 1].key);
+                      }
+                    }}
+                    className="h-9 w-9 rounded-full grid place-items-center text-slate-100 hover:bg-white/15 transition"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+
+              {speechSupported && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activePart) {
+                      speakText(
+                        `Bagian ${activePartNumber}. ${activePart.label}. ${activePart.summary} ${
+                          activePart.funFact ? `Tahukah kamu? ${activePart.funFact}` : ""
+                        }`
+                      );
+                    } else {
+                      speakText(
+                        `${model.title}. ${model.description} ${
+                          model.funFact ? `Tahukah kamu? ${model.funFact}` : ""
+                        }`
+                      );
+                    }
+                  }}
+                  className={`h-10 px-4 sm:px-5 rounded-full text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition ${
+                    isSpeaking
+                      ? "bg-rose-500 hover:bg-rose-600 text-white"
+                      : "bg-[#38bdf8] hover:brightness-105 text-[#051020]"
+                  }`}
+                >
+                  {isSpeaking ? (
+                    <Square className="w-3.5 h-3.5" />
+                  ) : (
+                    <Volume2 className="w-4 h-4" />
+                  )}
+                  <span>{isSpeaking ? "Hentikan" : "Bacakan"}</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Subtle Secondary Teacher Tools Row */}
+          {getAuthToken && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => (editingParts ? setEditingParts(false) : openPartsEditor())}
-                className={`h-9 px-3.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 transition border ${
+                className={`h-8 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition border ${
                   editingParts
                     ? "bg-white/15 border-sky-400 text-sky-200"
-                    : "bg-white/10 hover:bg-white/20 border-white/15 text-slate-100"
+                    : "bg-white/5 hover:bg-white/15 border-white/15 text-slate-200"
                 }`}
                 title="Tambah, ubah urutan, atau edit penomoran dan penjelasan bagian 3D"
               >
                 {editingParts ? <X className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
                 <span>{editingParts ? "Tutup Editor" : "Edit Bagian"}</span>
               </button>
-            )}
 
-            {getAuthToken && (
               <button
                 type="button"
                 disabled={aiBusy}
                 onClick={() => void handleGenerateAiIndonesian()}
-                className="h-9 px-3.5 rounded-full bg-amber-400 hover:brightness-105 text-[#07101d] text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 transition"
+                className="h-8 px-3.5 rounded-full bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/40 text-amber-200 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60 transition"
                 title="Terjemahkan semua bagian & buat penjelasan Bahasa Indonesia otomatis dengan AI"
               >
                 {aiBusy ? (
@@ -1137,57 +1469,24 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
                 )}
                 <span>{aiBusy ? "Menyusun..." : "Penjelasan AI (ID)"}</span>
               </button>
-            )}
-
-            {speechSupported && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (activePart) {
-                    speakText(
-                      `Bagian ${activePartNumber}. ${activePart.label}. ${activePart.summary} ${
-                        activePart.funFact ? `Tahukah kamu? ${activePart.funFact}` : ""
-                      }`
-                    );
-                  } else {
-                    speakText(
-                      `${model.title}. ${model.description} ${
-                        model.funFact ? `Tahukah kamu? ${model.funFact}` : ""
-                      }`
-                    );
-                  }
-                }}
-                className={`h-9 px-4 rounded-full text-xs font-bold inline-flex items-center gap-1.5 transition ${
-                  isSpeaking
-                    ? "bg-rose-500 hover:bg-rose-600 text-white"
-                    : "bg-[#38bdf8] hover:brightness-105 text-[#051020]"
-                }`}
-              >
-                {isSpeaking ? (
-                  <Square className="w-3.5 h-3.5" />
-                ) : (
-                  <Volume2 className="w-3.5 h-3.5" />
-                )}
-                <span>{isSpeaking ? "Hentikan" : "Bacakan"}</span>
-              </button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
 
         {/* Active Explanation Text (whole model OR clicked Indonesian part) */}
         {!editingParts && (
           <>
-            <p className="text-sm sm:text-base text-slate-100 leading-relaxed">
+            <p className="text-sm sm:text-base lg:text-lg text-slate-100 leading-relaxed">
               {activePart ? activePart.summary : model.description}
             </p>
 
             {(activePart?.funFact || (!activePart && model.funFact)) && (
-              <div className="rounded-2xl bg-amber-400/10 border border-amber-300/30 p-4 space-y-1">
-                <div className="text-xs font-extrabold text-amber-300 inline-flex items-center gap-1.5">
+              <div className="rounded-2xl bg-amber-400/10 border border-amber-300/30 p-4 sm:p-5 space-y-1.5">
+                <div className="text-xs sm:text-sm font-extrabold text-amber-300 inline-flex items-center gap-1.5">
                   <Sparkles className="w-4 h-4" />
                   <span>Tahukah Kamu?</span>
                 </div>
-                <p className="text-xs sm:text-sm text-amber-50 leading-relaxed">
+                <p className="text-sm sm:text-base text-amber-50 leading-relaxed">
                   {activePart?.funFact || model.funFact}
                 </p>
               </div>
@@ -1397,11 +1696,11 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={() => setSelectedPartKey(null)}
-                className={`h-8 px-3 rounded-full text-[11px] font-semibold transition ${
+                className={`h-9 px-4 rounded-full text-xs sm:text-sm font-semibold transition ${
                   !selectedPartKey
                     ? "bg-amber-400 text-[#07101d]"
                     : "bg-white/10 text-slate-200 hover:bg-white/20"
@@ -1416,14 +1715,14 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
                     key={part.key}
                     type="button"
                     onClick={() => setSelectedPartKey(part.key)}
-                    className={`h-8 pl-1.5 pr-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 transition tabular-nums ${
+                    className={`h-9 pl-1.5 pr-3.5 rounded-full text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition tabular-nums ${
                       active
                         ? "bg-[#38bdf8] text-[#051020]"
                         : "bg-white/10 text-slate-200 hover:bg-white/20"
                     }`}
                   >
                     <span
-                      className={`w-5 h-5 rounded-full grid place-items-center text-[10px] font-extrabold ${
+                      className={`w-6 h-6 rounded-full grid place-items-center text-[11px] font-extrabold ${
                         active
                           ? "bg-[#051020] text-[#38bdf8]"
                           : "bg-white/15 text-sky-200"
@@ -1438,7 +1737,7 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
             </div>
 
             {showNumberedList && (
-              <ol className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1">
+              <ol className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
                 {detectedParts.map((part, idx) => {
                   const active = selectedPartKey === part.key;
                   return (
@@ -1446,14 +1745,14 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
                       <button
                         type="button"
                         onClick={() => setSelectedPartKey(part.key)}
-                        className={`w-full text-left rounded-2xl border p-3.5 transition flex items-start gap-3 ${
+                        className={`w-full text-left rounded-2xl border p-4 transition flex items-start gap-3.5 ${
                           active
                             ? "bg-sky-400/15 border-sky-400/60"
                             : "bg-white/[0.03] border-white/10 hover:border-sky-400/35"
                         }`}
                       >
                         <span
-                          className={`w-7 h-7 rounded-full grid place-items-center text-xs font-extrabold shrink-0 mt-0.5 tabular-nums ${
+                          className={`w-8 h-8 rounded-full grid place-items-center text-xs sm:text-sm font-extrabold shrink-0 mt-0.5 tabular-nums ${
                             active
                               ? "bg-[#38bdf8] text-[#051020]"
                               : "bg-white/15 text-sky-200"
@@ -1461,17 +1760,17 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
                         >
                           {idx + 1}
                         </span>
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="text-xs sm:text-sm font-bold text-white leading-snug">
+                        <div className="min-w-0 space-y-1">
+                          <div className="text-sm font-bold text-white leading-snug">
                             {part.label}
                             {part.role ? (
-                              <span className="text-[11px] font-medium text-amber-300">
+                              <span className="text-xs font-medium text-amber-300">
                                 {" "}
                                 · {part.role}
                               </span>
                             ) : null}
                           </div>
-                          <p className="text-[11px] sm:text-xs text-slate-300 leading-relaxed">
+                          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
                             {part.summary}
                           </p>
                         </div>

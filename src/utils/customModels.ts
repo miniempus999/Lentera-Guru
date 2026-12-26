@@ -1,5 +1,5 @@
-import type { ModelPartInfo } from "./glbGlossary";
-import { CURATED_MODEL_CATALOG } from "./customModelCatalog";
+import type { ModelPartInfo } from "./glbGlossary.ts";
+import { CURATED_MODEL_CATALOG } from "./customModelCatalog.ts";
 
 export interface CustomModelRecord {
   id: string;

@@ -1,4 +1,4 @@
-import type { ModelPartInfo } from "./glbGlossary";
+import type { ModelPartInfo } from "./glbGlossary.ts";
 
 export interface CuratedModelEntry {
   title: string;
@@ -134,7 +134,7 @@ export const CURATED_MODEL_CATALOG: Record<string, CuratedModelEntry> = {
     ],
   },
   "sistem_pernapasan_manusia.glb": {
-    title: "Sistem Pernapasan Manusia (Bertekstur)",
+    title: "Sistem Pernapasan Manusia",
     topic: "Tubuh Manusia",
     mapel: "IPAS",
     kelasList: [5, 6],
@@ -151,7 +151,7 @@ export const CURATED_MODEL_CATALOG: Record<string, CuratedModelEntry> = {
     ],
   },
   "peredaran_darah_manusia.glb": {
-    title: "Sistem Peredaran Darah (Bertekstur)",
+    title: "Sistem Peredaran Darah Manusia",
     topic: "Tubuh Manusia",
     mapel: "IPAS",
     kelasList: [5, 6],
@@ -923,7 +923,7 @@ export const CURATED_MODEL_CATALOG: Record<string, CuratedModelEntry> = {
     ],
   },
   "gerhana_bulan.glb": {
-    title: "Gerhana Bulan (Model Detail)",
+    title: "Gerhana Bulan",
     topic: "Bumi & Antariksa",
     mapel: "IPAS",
     kelasList: [5, 6],

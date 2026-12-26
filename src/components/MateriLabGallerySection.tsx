@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   BookOpenText,
@@ -234,6 +234,8 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
   const [editingModel, setEditingModel] = useState<CustomModelRecord | null>(null);
   const [editSaving, setEditSaving] = useState(false);
   const [confirmDeleteModelId, setConfirmDeleteModelId] = useState<string | null>(null);
+  const [listCollapsed, setListCollapsed] = useState(false);
+  const stageContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -509,7 +511,7 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
             : "Coba ubah filter Kelas, Mapel, atau kata pencarian di bawah untuk menampilkan materi yang sesuai.";
 
   return (
-    <div className="space-y-5 animate-rise max-w-[1220px] mx-auto">
+    <div className="space-y-5 animate-rise max-w-[1360px] mx-auto">
       {/* Header */}
       <div className="bg-panel border border-line rounded-3xl p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
@@ -912,14 +914,25 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
       {/* === LEVEL 3: DAFTAR LAB + MODEL .GLB + PANGGUNG INTERAKTIF + LINK GURU === */}
       {viewMode === "lab_detail" && (
         <>
-          <section className="space-y-3">
-            <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
-              <h2 className="font-lentera font-bold text-base text-white tabular-nums">
-                Lab Interaktif &amp; 3D ({filteredLabs.length + filteredCustomModels.length})
-              </h2>
-              <p className="text-xs text-muted">
-                Klik kotak materi untuk membukanya langsung di panggung di bawah
-              </p>
+          <section className="space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+              <div className="space-y-0.5">
+                <h2 className="font-lentera font-bold text-base sm:text-lg text-white tabular-nums">
+                  Lab Interaktif &amp; 3D ({filteredLabs.length + filteredCustomModels.length})
+                </h2>
+                <p className="text-xs text-muted">
+                  Pilih materi untuk langsung membukanya di panggung 3D di bawah
+                </p>
+              </div>
+              {(filteredLabs.length + filteredCustomModels.length > 3) && (
+                <button
+                  type="button"
+                  onClick={() => setListCollapsed((v) => !v)}
+                  className="h-9 px-3.5 rounded-full bg-panel border border-line hover:border-sky-brand/60 text-xs font-semibold text-ink transition"
+                >
+                  {listCollapsed ? "Tampilkan Daftar Model" : "Sembunyikan Daftar"}
+                </button>
+              )}
             </div>
 
             {availableTopics.length >= 2 && (
@@ -927,7 +940,7 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
                 <button
                   type="button"
                   onClick={() => setTopicFilter("Semua")}
-                  className={`h-8 px-3.5 rounded-full text-xs font-semibold transition border ${
+                  className={`h-9 px-4 rounded-full text-xs sm:text-sm font-semibold transition border ${
                     topicFilter === "Semua"
                       ? "bg-sky-brand/20 border-sky-brand text-sky-200"
                       : "bg-panel border-line text-muted hover:text-white hover:border-sky-brand/40"
@@ -940,7 +953,7 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
                     key={topic}
                     type="button"
                     onClick={() => setTopicFilter(topic)}
-                    className={`h-8 px-3.5 rounded-full text-xs font-semibold transition border ${
+                    className={`h-9 px-4 rounded-full text-xs sm:text-sm font-semibold transition border ${
                       topicFilter === topic
                         ? "bg-sky-brand/20 border-sky-brand text-sky-200"
                         : "bg-panel border-line text-muted hover:text-white hover:border-sky-brand/40"
@@ -952,7 +965,7 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
               </div>
             )}
 
-            {filteredLabs.length === 0 && filteredCustomModels.length === 0 ? (
+            {listCollapsed ? null : filteredLabs.length === 0 && filteredCustomModels.length === 0 ? (
               <div className="bg-panel border border-dashed border-line rounded-3xl p-6 text-center space-y-1.5">
                 <p className="text-sm font-bold text-white">
                   Belum ada lab bawaan khusus untuk pilihan ini
@@ -1010,6 +1023,10 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
                         setSelectedCustomId(cm.id);
                         setEditingModel(null);
                         setConfirmDeleteModelId(null);
+                        setListCollapsed(true);
+                        requestAnimationFrame(() =>
+                          stageContainerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+                        );
                       }}
                       className={`rounded-3xl p-4 sm:p-5 border text-left transition duration-200 hover:-translate-y-0.5 flex flex-col gap-1.5 ${
                         active
@@ -1017,7 +1034,7 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
                           : "bg-panel border-sky-brand/30 hover:border-sky-brand/70"
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <div className="flex items-center justify-between gap-2 text-xs">
                         <span className={active ? "font-bold text-sky-brand" : "font-semibold text-sky-300"}>
                           3D GLB{cm.sizeBytes ? ` · ${formatBytes(cm.sizeBytes)}` : ""}
                         </span>
@@ -1028,7 +1045,7 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
                       <div className="font-lentera font-bold text-sm sm:text-base text-white">
                         {cm.title}
                       </div>
-                      <div className="text-[11px] text-muted line-clamp-2 leading-relaxed">
+                      <div className="text-xs text-muted line-clamp-2 leading-relaxed">
                         {cm.description}
                       </div>
                     </button>
@@ -1039,6 +1056,7 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
           </section>
 
           {/* Live Stage: Custom GLB Model */}
+          <div ref={stageContainerRef} className="scroll-mt-4" />
           {activeCustomModel && (
             <>
               <div className="bg-panel border border-sky-brand/40 rounded-3xl p-3 sm:p-5 space-y-4 overflow-hidden">

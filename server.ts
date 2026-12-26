@@ -6,14 +6,14 @@ import crypto from "crypto";
 import { fileURLToPath } from "url";
 import { GoogleGenAI } from "@google/genai";
 import {
-  CustomModelRecord,
+  type CustomModelRecord,
   suggestModelMeta,
-} from "./src/utils/customModels";
-import { CURATED_MODEL_CATALOG } from "./src/utils/customModelCatalog";
+} from "./src/utils/customModels.ts";
+import { CURATED_MODEL_CATALOG } from "./src/utils/customModelCatalog.ts";
 import {
-  ModelPartInfo,
+  type ModelPartInfo,
   matchIndonesianPart,
-} from "./src/utils/glbGlossary";
+} from "./src/utils/glbGlossary.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1413,6 +1413,44 @@ function loadSyncedCustomModels(): CustomModelRecord[] {
     };
     validStored.push(created);
     changed = true;
+  }
+
+  // Register large (>10MB) IPAS models hosted in the user's public GitHub repo via CORS raw URL
+  const GITHUB_LARGE_MODELS: Array<{ fileName: string; sizeBytes: number }> = [];
+  const existingFiles = new Set(validStored.map((m) => path.basename(m.fileName || "")));
+  for (const gh of GITHUB_LARGE_MODELS) {
+    if (existingFiles.has(gh.fileName)) continue;
+    const suggested = suggestModelMeta(gh.fileName);
+    validStored.push({
+      id: `mdl_gh_${crypto.createHash("sha1").update(gh.fileName).digest("hex").slice(0, 12)}`,
+      title: suggested.title,
+      fileName: gh.fileName,
+      url: `https://raw.githubusercontent.com/miniempus999/Lentera-Guru/main/public/models/${encodeURIComponent(gh.fileName)}`,
+      source: "link",
+      mapel: suggested.mapel,
+      ...(suggested.topic ? { topic: suggested.topic } : {}),
+      kelasList: suggested.kelasList,
+      description: suggested.description,
+      funFact: suggested.funFact,
+      ...(suggested.parts && suggested.parts.length > 0 ? { parts: suggested.parts } : {}),
+      sizeBytes: gh.sizeBytes,
+      createdAt: new Date().toLocaleDateString("id-ID"),
+    });
+    changed = true;
+  }
+
+  // Tidy legacy duplicate suffixes on the 3 surviving textured models
+  const LEGACY_TITLE_CLEANUP: Record<string, string> = {
+    "Sistem Pernapasan Manusia (Bertekstur)": "Sistem Pernapasan Manusia",
+    "Sistem Peredaran Darah (Bertekstur)": "Sistem Peredaran Darah Manusia",
+    "Gerhana Bulan (Model Detail)": "Gerhana Bulan",
+  };
+  for (const m of validStored) {
+    const clean = LEGACY_TITLE_CLEANUP[m.title];
+    if (clean) {
+      m.title = clean;
+      changed = true;
+    }
   }
 
   validStored.sort((a, b) => {

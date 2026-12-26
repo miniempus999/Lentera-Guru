@@ -20,19 +20,21 @@ interface GlossaryEntry {
   funFact?: string;
 }
 
-// Technical Sketchfab / Blender boilerplate names we never show as educational parts
+// Technical Sketchfab / Blender / Cinema4D boilerplate names we never show as educational parts
 const NOISE_NAME_RE =
-  /^(sketchfab|root|gltf|sceneroot|object|mesh|node|default|group|empty|armature|material|lambert|phong|bezier|circle|path|camera|light|sunlamp|plane|grid|wireframe)/i;
+  /^(sketchfab|root|gltf|sceneroot|object|mesh|node|default|group|empty|armature|material|lambert|phong|bezier|circle|path|camera|light|sunlamp|plane|grid|wireframe|motext|cap_\d|text_\d|null_\d|cube_\d|pcube\d|cylinder_\d|sphere_\d|torus_\d|unnamed)/i;
 
-// Check whether a raw GLB node/material name is just boilerplate or orbit curve
+// Check whether a raw GLB node/material name is just boilerplate, 3D text letter caps, or orbit curve
 export function isNoisePartName(raw: string): boolean {
   const cleaned = raw.trim();
   if (!cleaned || cleaned.length < 2) return true;
   const lower = cleaned.toLowerCase();
   if (lower.includes("beziercircle") || lower.includes("orbit")) return true;
-  // Ignore pure numeric / Object_XX
+  // Ignore pure numeric / Object_XX / single-letter Cinema4D MoText geometry (e.g. "e_12_8", "T_4_35")
   if (/^object[_\s-]*\d+$/i.test(cleaned)) return true;
   if (/^material(\.\d+)?$/i.test(cleaned)) return true;
+  if (/^[a-z]_\d+(_\d+)?$/i.test(cleaned)) return true;
+  if (/^\d+_\d+(_\d+)?$/.test(cleaned)) return true;
   if (NOISE_NAME_RE.test(cleaned) && !/saturn_ring|sun|moon|earth|erath|lung|heart|brain/i.test(lower)) {
     return true;
   }
@@ -563,11 +565,29 @@ const INDONESIAN_GLB_GLOSSARY: GlossaryEntry[] = [
   { key: "cockroach", pattern: /cockroach|kecoa/i, label: "Kecoa", role: "Serangga (6 Kaki)", summary: "Serangga nokturnal yang sangat tahan hidup di tempat gelap dan lembap." },
 ];
 
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function normalizeWithDigits(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/\.glb$/i, "")
+    .replace(/[_\-\.\/]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function containsWholeWords(haystack: string, needle: string): boolean {
+  if (!needle) return false;
+  return new RegExp(`(?:^|\\s)${escapeRegExp(needle)}s?(?:\\s|$)`).test(haystack);
+}
+
 export function normalizeGlbName(raw: string): string {
   return raw
     .toLowerCase()
     .replace(/\.glb$/i, "")
-    .replace(/[_\-\.]+/g, " ")
+    .replace(/[_\-\.\/]+/g, " ")
     .replace(/\b\d+\b/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -577,18 +597,52 @@ export function matchIndonesianPart(
   rawName: string,
   customParts?: ModelPartInfo[]
 ): ModelPartInfo | null {
-  const cleaned = normalizeGlbName(rawName);
-  if (!cleaned || isNoisePartName(rawName)) return null;
+  const cleanedRaw = normalizeGlbName(rawName);
+  const withDigitsRaw = normalizeWithDigits(rawName);
+  if (!cleanedRaw || cleanedRaw.length < 2 || isNoisePartName(rawName)) return null;
 
-  // 1. First prioritize AI-generated or teacher-edited Indonesian parts saved with this model
+  // Known Sketchfab typos so planetary pins still land accurately
+  const cleaned = cleanedRaw.replace(/\berath\b/g, "earth");
+  const withDigits = withDigitsRaw.replace(/\berath\b/g, "earth");
+
+  // 1. Prioritize AI-generated or teacher-edited Indonesian parts using longest/most-specific word-boundary match
   if (customParts && customParts.length > 0) {
-    for (const p of customParts) {
+    const sorted = [...customParts].sort((a, b) => b.key.length - a.key.length);
+
+    // Pass A: Exact normalized match (preserving digits so seed_1 != seed_2)
+    for (const p of sorted) {
+      const kDigits = normalizeWithDigits(p.key);
+      const lbl = normalizeGlbName(p.label);
+      if (kDigits && (withDigits === kDigits || cleaned === kDigits)) return p;
+      if (lbl && cleaned === lbl) return p;
+    }
+
+    // Pass B: Whole-word boundary match (prevents "ant" matching "tarantula" or "ear" matching "vestibulocochlear")
+    for (const p of sorted) {
+      const kDigits = normalizeWithDigits(p.key);
       const k = normalizeGlbName(p.key);
       const lbl = normalizeGlbName(p.label);
-      if (k && (cleaned === k || cleaned.includes(k) || k.includes(cleaned))) {
+      if (kDigits && kDigits.length >= 3 && containsWholeWords(withDigits, kDigits)) {
         return p;
       }
-      if (lbl && (cleaned === lbl || cleaned.includes(lbl))) {
+      if (k && k.length >= 3 && !/\d/.test(p.key) && containsWholeWords(cleaned, k)) {
+        return p;
+      }
+      if (lbl && lbl.length >= 4 && containsWholeWords(cleaned, lbl)) {
+        return p;
+      }
+    }
+
+    // Pass C: Joined compact match for camel/snake pack names (e.g. "redseabream" vs "RedSeaBream_Texture...")
+    const compactRaw = withDigits.replace(/\s+/g, "");
+    for (const p of sorted) {
+      const kCompact = normalizeWithDigits(p.key).replace(/\s+/g, "");
+      if (
+        kCompact.length >= 5 &&
+        compactRaw.length >= kCompact.length &&
+        (compactRaw.startsWith(kCompact) ||
+          (kCompact.length >= 7 && compactRaw.includes(kCompact)))
+      ) {
         return p;
       }
     }
