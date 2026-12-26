@@ -18,6 +18,43 @@ export const CURATED_MODEL_CATALOG: Record<string, CuratedModelEntry> = {
   // =========================================================================
   // KOLEKSI TERBARU (BERWARNA & TERKURASI)
   // =========================================================================
+  "beating-heart (1).glb": {
+    title: "Jantung Manusia Berdetak",
+    topic: "Tubuh Manusia",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Model 3D jantung manusia berwarna lengkap dengan animasi detak jantung asli. Setiap penomoran menempel tepat pada posisi ruang jantung dan katup aslinya serta ikut bergerak saat jantung berdetak.",
+    funFact:
+      "Jantung anak SD berdetak sekitar 70–100 kali setiap menit dan memompa darah tanpa pernah berhenti beristirahat.",
+    parts: [
+      { key: "right_atrium", label: "Serambi Kanan", role: "Ruang Jantung", summary: "Menerima darah kotor (kaya karbon dioksida) dari seluruh tubuh sebelum diteruskan ke bilik kanan." },
+      { key: "left_atrium", label: "Serambi Kiri", role: "Ruang Jantung", summary: "Menerima darah bersih (kaya oksigen) dari paru-paru sebelum diteruskan ke bilik kiri." },
+      { key: "cardiac_muscle", label: "Otot Jantung (Bilik)", role: "Pemompa Utama", summary: "Otot tebal dan kuat pada dinding jantung yang berkontraksi untuk memompa darah ke paru-paru dan seluruh tubuh." },
+      { key: "tricuspid_valve", label: "Katup Trikuspid", role: "Katup Jantung", summary: "Pintu satu arah antara serambi kanan dan bilik kanan agar darah tidak mengalir balik." },
+      { key: "mitral_valve", label: "Katup Mitral", role: "Katup Jantung", summary: "Pintu satu arah antara serambi kiri dan bilik kiri agar aliran darah tetap searah." },
+      { key: "pulmonary_valve", label: "Katup Pulmonal", role: "Katup Jantung", summary: "Membuka jalur darah dari bilik kanan menuju paru-paru untuk mengambil oksigen." },
+      { key: "aortic_valve", label: "Katup Aorta", role: "Katup Jantung", summary: "Membuka jalur darah bersih dari bilik kiri menuju aorta agar beredar ke seluruh tubuh." },
+    ],
+  },
+  "organ_tubuh-sistem_pencernaan.glb": {
+    title: "Sistem Pencernaan Manusia",
+    topic: "Tubuh Manusia",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Model 3D organ sistem pencernaan manusia berwarna yang membantu siswa mengenal urutan perjalanan makanan dari kerongkongan, lambung, hati, hingga usus halus dan usus besar.",
+    funFact:
+      "Jika direntangkan, panjang usus halus orang dewasa bisa mencapai sekitar 6–7 meter di dalam rongga perut!",
+    parts: [
+      { key: "kerongkongan", label: "Kerongkongan (Esofagus)", role: "Saluran Makanan", summary: "Mendorong makanan yang sudah dikunyah dari mulut menuju lambung lewat gerakan meremas (peristaltik)." },
+      { key: "lambung", label: "Lambung", role: "Pencernaan Kimiawi", summary: "Mengaduk dan melumat makanan menggunakan asam lambung serta enzim agar menjadi bubur halus." },
+      { key: "hati", label: "Hati", role: "Penghasil Empedu", summary: "Menghasilkan cairan empedu untuk membantu mencerna lemak serta menyaring zat berbahaya." },
+      { key: "pankreas", label: "Pankreas", role: "Penghasil Enzim", summary: "Menghasilkan enzim pencernaan yang membantu menguraikan karbohidrat, protein, dan lemak di usus halus." },
+      { key: "usus_halus", label: "Usus Halus", role: "Penyerapan Sari Makanan", summary: "Menyerap sari-sari makanan (nutrisi) agar masuk ke aliran darah dan memberi energi bagi tubuh." },
+      { key: "usus_besar", label: "Usus Besar", role: "Penyerapan Air", summary: "Menyerap sisa air dan mineral lalu membentuk ampas makanan menjadi feses untuk dikeluarkan." },
+    ],
+  },
   "Sisterm pernafasan manusia.glb": {
     title: "Sistem Pernapasan Manusia",
     topic: "Tubuh Manusia",

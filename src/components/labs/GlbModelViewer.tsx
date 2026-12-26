@@ -375,6 +375,7 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
     let disposed = false;
 
     const clickableMeshes: THREE.Mesh[] = [];
+    const partJointNodes: Array<{ partKey: string; node: THREE.Object3D }> = [];
     const savedEmissive = new Map<
       THREE.MeshStandardMaterial,
       { color: THREE.Color; intensity: number }
@@ -382,8 +383,9 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
     let lastHighlightedKey: string | null = null;
     interface PinAnchor {
       key: string;
-      mesh: THREE.Mesh;
-      localCenter: THREE.Vector3;
+      mesh?: THREE.Mesh;
+      localCenter?: THREE.Vector3;
+      boneNode?: THREE.Object3D;
     }
     let pinAnchors: PinAnchor[] = [];
     let lastPinBuild = -1;
@@ -412,39 +414,47 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
         const matches = clickableMeshes.filter(
           (m) => String(m.userData.partKey || "").toLowerCase() === lowerKey
         );
-        if (matches.length === 0) return;
+        if (matches.length > 0) {
+          // Prefer a mesh whose own name matches directly (not a sibling/child), then largest volume
+          let bestMesh = matches[0];
+          let bestScore = -1;
+          for (const m of matches) {
+            if (!m.geometry) continue;
+            if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+            let vol = 0;
+            if (m.geometry.boundingBox) {
+              m.geometry.boundingBox.getSize(meshSize);
+              vol =
+                Math.max(meshSize.x, 0.001) *
+                Math.max(meshSize.y, 0.001) *
+                Math.max(meshSize.z, 0.001);
+            }
+            const directBoost = m.userData.directMatch ? 1000 : 0;
+            // Penalize compound prefix like "dung_beetle" when key is plain "beetle"
+            const namePenalty =
+              m.name && m.name.toLowerCase().includes("dung_") && lowerKey === "beetle" ? -500 : 0;
+            const score = directBoost + namePenalty + vol;
+            if (score > bestScore) {
+              bestScore = score;
+              bestMesh = m;
+            }
+          }
+          const localCenter = new THREE.Vector3();
+          if (bestMesh.geometry) {
+            if (!bestMesh.geometry.boundingBox) bestMesh.geometry.computeBoundingBox();
+            bestMesh.geometry.boundingBox?.getCenter(localCenter);
+          }
+          pinAnchors.push({ key: part.key, mesh: bestMesh, localCenter });
+          matchedKeys.push(part.key);
+          return;
+        }
 
-        // Prefer a mesh whose own name matches directly (not a sibling/child), then largest volume
-        let bestMesh = matches[0];
-        let bestScore = -1;
-        for (const m of matches) {
-          if (!m.geometry) continue;
-          if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
-          let vol = 0;
-          if (m.geometry.boundingBox) {
-            m.geometry.boundingBox.getSize(meshSize);
-            vol =
-              Math.max(meshSize.x, 0.001) *
-              Math.max(meshSize.y, 0.001) *
-              Math.max(meshSize.z, 0.001);
-          }
-          const directBoost = m.userData.directMatch ? 1000 : 0;
-          // Penalize compound prefix like "dung_beetle" when key is plain "beetle"
-          const namePenalty =
-            m.name && m.name.toLowerCase().includes("dung_") && lowerKey === "beetle" ? -500 : 0;
-          const score = directBoost + namePenalty + vol;
-          if (score > bestScore) {
-            bestScore = score;
-            bestMesh = m;
-          }
+        // Fall back to exact named skeleton/joint nodes (e.g. heart chambers & valves inside beating-heart)
+        const boneMatch = partJointNodes.find((j) => j.partKey.toLowerCase() === lowerKey);
+        if (boneMatch) {
+          pinAnchors.push({ key: part.key, boneNode: boneMatch.node });
+          matchedKeys.push(part.key);
         }
-        const localCenter = new THREE.Vector3();
-        if (bestMesh.geometry) {
-          if (!bestMesh.geometry.boundingBox) bestMesh.geometry.computeBoundingBox();
-          bestMesh.geometry.boundingBox?.getCenter(localCenter);
-        }
-        pinAnchors.push({ key: part.key, mesh: bestMesh, localCenter });
-        matchedKeys.push(part.key);
       });
 
       if (!disposed) setMatchedPinKeys(matchedKeys);
@@ -576,7 +586,22 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
 
         let untexturedIdx = 0;
         const hasCuratedParts = Boolean(modelPartsRef.current && modelPartsRef.current.length > 0);
+        const seenJointKeys = new Set<string>();
         root.traverse((obj) => {
+          // Track exact named anatomy bones/joints (skip endjnt/storage helper joints)
+          if (
+            !(obj instanceof THREE.Mesh) &&
+            obj.name &&
+            hasCuratedParts &&
+            !/endjnt|storage|rootjoint|rootnode|sketchfab|gltf/i.test(obj.name) &&
+            (obj instanceof THREE.Bone || /_jnt|jnt\./i.test(obj.name))
+          ) {
+            const jm = matchIndonesianPart(obj.name, modelPartsRef.current);
+            if (jm && !seenJointKeys.has(jm.key.toLowerCase())) {
+              seenJointKeys.add(jm.key.toLowerCase());
+              partJointNodes.push({ partKey: jm.key, node: obj });
+            }
+          }
           if (!(obj instanceof THREE.Mesh)) return;
           const candidateNames = extractCandidateNames(obj);
           for (const cn of candidateNames) rawSet.add(cn);
@@ -819,7 +844,13 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
             el.style.pointerEvents = "none";
             continue;
           }
-          tmpPinPos.copy(anchor.localCenter).applyMatrix4(anchor.mesh.matrixWorld);
+          if (anchor.boneNode) {
+            anchor.boneNode.getWorldPosition(tmpPinPos);
+          } else if (anchor.mesh && anchor.localCenter) {
+            tmpPinPos.copy(anchor.localCenter).applyMatrix4(anchor.mesh.matrixWorld);
+          } else {
+            continue;
+          }
           const camPinDist = camera.position.distanceTo(tmpPinPos);
           tmpProj.copy(tmpPinPos).project(camera);
           const x = (tmpProj.x * 0.5 + 0.5) * viewW;
