@@ -2,11 +2,10 @@ import React from "react";
 import {
   ArrowLeft,
   ArrowRight,
-  Gamepad2,
   NotebookPen,
 } from "lucide-react";
 
-export type UpcomingModuleId = "game" | "refleksi";
+export type UpcomingModuleId = "refleksi";
 
 interface ModulePreviewSectionProps {
   moduleId: UpcomingModuleId;
@@ -27,22 +26,6 @@ const MODULE_INFO: Record<
     highlights: string[];
   }
 > = {
-  game: {
-    index: "04",
-    title: "Game Interaktif",
-    tagline: "Belajar Sambil Bermain di Semua Mapel",
-    summary:
-      "Kumpulan permainan edukatif yang isinya otomatis terisi dari topik pelajaran atau bank soal guru — cocok untuk ice breaking, penguatan materi, dan kerja kelompok di kelas.",
-    scope: "Semua Mapel · Wali Kelas, PAI & PJOK",
-    icon: <Gamepad2 className="w-6 h-6" />,
-    accentClass: "text-lime-brand",
-    highlights: [
-      "Beberapa template game siap pakai: Kuis Cepat, Cocok Pasangan, Susun Kata/Angka, dan Roda Pertanyaan.",
-      "Satu klik ubah mapel & kelas — tidak perlu membuat game satu per satu secara manual.",
-      "Cocok dimainkan bersama di depan kelas menggunakan layar sentuh, laptop, atau proyektor.",
-      "Terhubung langsung dengan topik dari perangkat ajar dan bank soal.",
-    ],
-  },
   refleksi: {
     index: "05",
     title: "Refleksi per Mapel",

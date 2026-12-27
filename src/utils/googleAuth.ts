@@ -152,6 +152,8 @@ export async function getFirebaseIdToken(forceRefresh = false): Promise<string |
 export interface AccessCheckResult {
   allowed: boolean;
   role: UserRole;
+  schoolId?: string;
+  schoolName?: string;
   displayName: string;
   reason?: string;
 }
@@ -193,13 +195,15 @@ export async function checkUserAccess(user: User): Promise<AccessCheckResult> {
         role: "guru",
         displayName: user.displayName || "",
         reason:
-          "Email Google Anda belum terdaftar. Hubungi SuperAdmin sekolah untuk mendapatkan akses.",
+          "Email Google Anda belum terdaftar. Hubungi SuperAdmin atau Admin Sekolah Anda untuk mendapatkan akses.",
       };
     }
 
     const data = snap.data() as {
       active?: boolean;
       role?: string;
+      schoolId?: string;
+      schoolName?: string;
       nama?: string;
     };
 
@@ -208,13 +212,24 @@ export async function checkUserAccess(user: User): Promise<AccessCheckResult> {
         allowed: false,
         role: "guru",
         displayName: user.displayName || "",
-        reason: "Akses akun Anda sedang dinonaktifkan oleh SuperAdmin sekolah.",
+        reason: "Akses akun Anda sedang dinonaktifkan oleh SuperAdmin atau Admin Sekolah.",
       };
     }
 
+    const role: UserRole =
+      data.role === "superadmin"
+        ? "superadmin"
+        : data.role === "admin_sekolah"
+          ? "admin_sekolah"
+          : data.role === "kepsek"
+            ? "kepsek"
+            : "guru";
+
     return {
       allowed: true,
-      role: data.role === "superadmin" ? "superadmin" : "guru",
+      role,
+      schoolId: typeof data.schoolId === "string" ? data.schoolId.trim() : undefined,
+      schoolName: typeof data.schoolName === "string" ? data.schoolName.trim() : undefined,
       displayName: data.nama || user.displayName || email,
     };
   } catch (error) {

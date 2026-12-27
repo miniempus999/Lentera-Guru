@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Activity,
   Archive,
   ArrowLeft,
   BarChart3,
   Box,
+  Building2,
   ClipboardList,
   Edit3,
+  FileSpreadsheet,
   FileText,
   HardDrive,
   Layers,
@@ -17,6 +20,7 @@ import {
   School,
   Settings,
   ShieldCheck,
+  Timer,
   Users,
   Wand2,
   X,
@@ -56,8 +60,12 @@ import { SoalMonitorSection } from "./components/SoalMonitorSection";
 import { SoalDocTab, SoalResultsSection } from "./components/SoalResultsSection";
 import { SoalRekapSection } from "./components/SoalRekapSection";
 import { SoalStudentsSection } from "./components/SoalStudentsSection";
+import { KepsekSubView, KepsekWorkspaceSection } from "./components/KepsekWorkspaceSection";
+import { PjokWorkspaceSection } from "./components/PjokWorkspaceSection";
 import { StudentPortal } from "./components/StudentPortal";
 import { SuperAdminSection } from "./components/SuperAdminSection";
+import { KotaGame3DView } from "./game/KotaGame3DView";
+import { fetchMyStaffProfile, fetchSchoolSharedIdentity } from "./utils/staffSync";
 import {
   AppSection,
   CbtExamPacket,
@@ -131,6 +139,15 @@ import {
   parseMateriJsonResponse,
 } from "./utils/materi";
 import { sanitizeAnimatedSvg } from "./utils/svgSanitize";
+import {
+  computePjokScore,
+  getPjokPredikat,
+  PJOK_MAPEL_LABEL,
+  PjokRubricSheet,
+  PjokSubView,
+  PjokTopicItem,
+} from "./utils/pjok";
+import { KepsekExcelTemplate, KepsekSavedDoc } from "./utils/kepsek";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -163,6 +180,12 @@ export default function App() {
       params.get("mode") === "siswa" ||
       window.location.pathname.replace(/\/+$/, "") === "/siswa"
     );
+  });
+  const [gameJoinOpen, setGameJoinOpen] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    const params = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    return Boolean(params.get("room") || hashParams.get("room"));
   });
   const authProviderRef = useRef<"google" | "local" | null>(null);
 
@@ -264,6 +287,13 @@ export default function App() {
   const [cbtSettings, setCbtSettings] = useState<CbtSettings | null>(null);
   const [cbtPreviewPkg, setCbtPreviewPkg] = useState<SoalPackage | null>(null);
   const [cardPrintStudents, setCardPrintStudents] = useState<StudentRecord[]>([]);
+  const [pjokPrintSheet, setPjokPrintSheet] = useState<PjokRubricSheet | null>(null);
+  const [kepsekPrintDoc, setKepsekPrintDoc] = useState<KepsekSavedDoc | null>(null);
+  const [kepsekPrintExcel, setKepsekPrintExcel] = useState<{
+    template: KepsekExcelTemplate;
+    rows: string[][];
+  } | null>(null);
+  const presentReturnSectionRef = useRef<AppSection | null>(null);
 
   // Materi Interaktif state
   const [materiMapelSelect, setMateriMapelSelect] = useState<string>(SD_MAPEL_LIST[3]); // IPAS default
@@ -274,6 +304,7 @@ export default function App() {
     mapel: SD_MAPEL_LIST[3],
     topik: "",
     slideCount: 7,
+    detailMode: "lengkap",
     avatarStyle: "bu_guru",
     catatan: "",
     aiModel: "",
@@ -348,7 +379,9 @@ export default function App() {
       user: { uid: string; email: string | null; displayName: string | null; photoURL: string | null },
       tokenValue: string,
       role: GoogleUserProfile["role"],
-      resolvedName: string
+      resolvedName: string,
+      schoolId?: string,
+      schoolName?: string
     ) => {
       const profile: GoogleUserProfile = {
         uid: user.uid,
@@ -356,6 +389,8 @@ export default function App() {
         displayName: resolvedName || user.displayName || "",
         photoURL: user.photoURL || "",
         role,
+        schoolId: schoolId || "",
+        schoolName: schoolName || "",
         provider: "google",
       };
       setLocalToken("");
@@ -397,7 +432,14 @@ export default function App() {
           notify(msg, "error");
           return false;
         }
-        applyGoogleSession(user, freshToken, access.role, access.displayName);
+        applyGoogleSession(
+          user,
+          freshToken,
+          access.role,
+          access.displayName,
+          access.schoolId,
+          access.schoolName
+        );
         return true;
       } catch {
         await signOutGoogle().catch(() => {});
@@ -574,6 +616,51 @@ export default function App() {
       cancelled = true;
     };
   }, [googleUser, localToken, accessToken, section, cbtSettings, getAuthToken]);
+
+  // One-time silent sync of Layer 1 school identity & Layer 2 teacher profile on login (fills blank fields only)
+  const identitySyncedUidRef = useRef<string>("");
+  useEffect(() => {
+    if (!googleUser || identitySyncedUidRef.current === googleUser.uid) return;
+    identitySyncedUidRef.current = googleUser.uid;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const token = await getAuthToken();
+        if (!token || cancelled) return;
+        const [sharedRes, myRes] = await Promise.all([
+          fetchSchoolSharedIdentity(token).catch(() => null),
+          fetchMyStaffProfile(token).catch(() => null),
+        ]);
+        if (cancelled) return;
+        setIdentity((prev) => {
+          const patch: Partial<SchoolIdentity> = {};
+          const sp = sharedRes?.profile;
+          if (sp) {
+            if (!prev.pemda.trim() && sp.pemda) patch.pemda = sp.pemda;
+            if (!prev.dinas.trim() && sp.dinas) patch.dinas = sp.dinas;
+            if (!prev.sekolah.trim() && sp.sekolah) patch.sekolah = sp.sekolah;
+            if (!prev.npsn.trim() && sp.npsn) patch.npsn = sp.npsn;
+            if (!prev.alamat.trim() && sp.alamat) patch.alamat = sp.alamat;
+            if (!prev.kepsek.trim() && sp.kepsek) patch.kepsek = sp.kepsek;
+            if (!prev.nip_kepsek.trim() && sp.nip_kepsek) patch.nip_kepsek = sp.nip_kepsek;
+            if (!prev.tahun.trim() && sp.tahun) patch.tahun = sp.tahun;
+            if (!prev.kota.trim() && sp.kota) patch.kota = sp.kota;
+            if (!prev.tanggal.trim() && sp.tanggal) patch.tanggal = sp.tanggal;
+          }
+          if (myRes) {
+            if (!prev.guru.trim() && myRes.nama) patch.guru = myRes.nama;
+            if (!prev.nip_guru.trim() && myRes.nip) patch.nip_guru = myRes.nip;
+          }
+          return Object.keys(patch).length > 0 ? { ...prev, ...patch } : prev;
+        });
+      } catch {
+        // Silent; user can always sync manually inside Identitas Sekolah & GTK
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [googleUser, getAuthToken]);
 
   const handleGoogleSignIn = async () => {
     setSigningIn(true);
@@ -1352,8 +1439,12 @@ export default function App() {
     return clean;
   };
 
-  const handlePresentStandaloneLab = (labId: Exclude<MateriLabId, "none">) => {
+  const handlePresentStandaloneLab = (
+    labId: Exclude<MateriLabId, "none">,
+    returnTo: AppSection = "materi_lab"
+  ) => {
     const samplePkg = createSampleStandalonePackage(labId, materiParams.avatarStyle);
+    presentReturnSectionRef.current = returnTo;
     setPresentMateriPkg(samplePkg);
     setSection("materi_present");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1646,7 +1737,80 @@ export default function App() {
 
     setPrintDocIds([]);
     setSoalPrintTab(null);
+    setPjokPrintSheet(null);
     setCardPrintStudents(students);
+    window.setTimeout(() => {
+      window.print();
+      window.setTimeout(cleanup, 2000);
+    }, 200);
+  };
+
+  const handlePrintPjokSheet = (sheet: PjokRubricSheet) => {
+    if (sheet.rows.length === 0) {
+      notify("Tambahkan minimal satu nama siswa sebelum mencetak lembar penilaian.", "info");
+      return;
+    }
+    const existingStyle = document.getElementById("dynamic-print-page");
+    if (existingStyle) existingStyle.remove();
+
+    const cleanup = () => {
+      setPjokPrintSheet(null);
+      window.removeEventListener("afterprint", cleanup);
+    };
+    window.addEventListener("afterprint", cleanup);
+
+    setPrintDocIds([]);
+    setSoalPrintTab(null);
+    setCardPrintStudents([]);
+    setKepsekPrintDoc(null);
+    setKepsekPrintExcel(null);
+    setPjokPrintSheet(sheet);
+    window.setTimeout(() => {
+      window.print();
+      window.setTimeout(cleanup, 2000);
+    }, 200);
+  };
+
+  const handlePrintKepsekDoc = (doc: KepsekSavedDoc) => {
+    const existingStyle = document.getElementById("dynamic-print-page");
+    if (existingStyle) existingStyle.remove();
+    const cleanup = () => {
+      setKepsekPrintDoc(null);
+      window.removeEventListener("afterprint", cleanup);
+    };
+    window.addEventListener("afterprint", cleanup);
+    setPrintDocIds([]);
+    setSoalPrintTab(null);
+    setCardPrintStudents([]);
+    setPjokPrintSheet(null);
+    setKepsekPrintExcel(null);
+    setKepsekPrintDoc(doc);
+    window.setTimeout(() => {
+      window.print();
+      window.setTimeout(cleanup, 2000);
+    }, 200);
+  };
+
+  const handlePrintKepsekExcel = (template: KepsekExcelTemplate, rows: string[][]) => {
+    const existingStyle = document.getElementById("dynamic-print-page");
+    if (existingStyle) existingStyle.remove();
+    const styleEl = document.createElement("style");
+    styleEl.id = "dynamic-print-page";
+    styleEl.textContent = "@media print { @page { size: A4 landscape; margin: 1cm; } }";
+    document.head.appendChild(styleEl);
+    const cleanup = () => {
+      const el = document.getElementById("dynamic-print-page");
+      if (el) el.remove();
+      setKepsekPrintExcel(null);
+      window.removeEventListener("afterprint", cleanup);
+    };
+    window.addEventListener("afterprint", cleanup);
+    setPrintDocIds([]);
+    setSoalPrintTab(null);
+    setCardPrintStudents([]);
+    setPjokPrintSheet(null);
+    setKepsekPrintDoc(null);
+    setKepsekPrintExcel({ template, rows });
     window.setTimeout(() => {
       window.print();
       window.setTimeout(cleanup, 2000);
@@ -1672,6 +1836,22 @@ export default function App() {
     setMobileMenuOpen(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
+
+  if (gameJoinOpen) {
+    return (
+      <>
+        <KotaGame3DView
+          onBack={() => {
+            setGameJoinOpen(false);
+            if (typeof window !== "undefined") {
+              window.history.replaceState({}, "", window.location.origin + "/");
+            }
+          }}
+        />
+        <ToastStack toasts={toasts} />
+      </>
+    );
+  }
 
   if (studentPortalOpen) {
     return (
@@ -1840,10 +2020,16 @@ export default function App() {
         <>
           <MateriPresenter
             pkg={activeMateri}
+            getAuthToken={getAuthToken}
             onExit={() => {
+              const customReturn = presentReturnSectionRef.current;
+              presentReturnSectionRef.current = null;
               const wasStandalone = Boolean(presentMateriPkg && presentMateriPkg !== currentMateriPkg);
               setPresentMateriPkg(null);
-              goSection(wasStandalone ? "materi_lab" : currentMateriPkg ? "materi_edit" : "materi");
+              goSection(
+                customReturn ||
+                  (wasStandalone ? "materi_lab" : currentMateriPkg ? "materi_edit" : "materi")
+              );
             }}
           />
           <ToastStack toasts={toasts} />
@@ -1852,8 +2038,21 @@ export default function App() {
     }
   }
 
+  // Full-screen interactive 3D classroom game (Kota Belajar 3D)
+  if (section === "game") {
+    return (
+      <>
+        <KotaGame3DView
+          onBack={() => goSection("dashboard")}
+          getAuthToken={getAuthToken}
+        />
+        <ToastStack toasts={toasts} />
+      </>
+    );
+  }
+
   const isUpcomingSection = (id: AppSection): id is UpcomingModuleId =>
-    id === "game" || id === "refleksi";
+    id === "refleksi";
 
   const isPerangkatWorkspace =
     section === "generator" || section === "hasil" || section === "draft";
@@ -1872,31 +2071,53 @@ export default function App() {
     section === "materi_edit" ||
     section === "materi_lab";
 
+  const isPjokWorkspace =
+    section === "pjok" ||
+    section === "pjok_lab" ||
+    section === "pjok_timer" ||
+    section === "pjok_nilai";
+
+  const isKepsekWorkspace =
+    section === "kepsek" ||
+    section === "kepsek_excel" ||
+    section === "kepsek_arsip";
+
+  const canAccessKepsek =
+    googleUser.role === "superadmin" ||
+    googleUser.role === "admin_sekolah" ||
+    googleUser.role === "kepsek";
+
   // Clean full-width App Launcher on Dashboard (no sidebar clutter)
   if (section === "dashboard") {
     return (
       <div className="min-h-screen bg-obsidian app-bg-glow text-ink flex flex-col">
-        <header className="no-print sticky top-0 z-30 h-16 px-5 sm:px-8 bg-[#0e131a]/92 backdrop-blur border-b border-line">
+        <header className="no-print sticky top-0 z-30 h-16 px-5 sm:px-8 bg-[#0c1322]/85 backdrop-blur-xl border-b border-line/80">
           <div className="max-w-[1160px] mx-auto h-full flex items-center justify-between gap-4">
             <LenteraBrand size="sm" subtitle="Portal Guru SD" />
 
             <div className="flex items-center gap-2 shrink-0">
               <div className="hidden md:block text-right leading-tight mr-1">
-                <div className="text-xs font-bold text-white truncate max-w-[180px]">
+                <div className="text-xs font-bold text-ink truncate max-w-[180px]">
                   {googleUser.displayName || "Pengguna"}
                 </div>
-                <div className="text-[11px] text-muted truncate max-w-[180px]">
-                  {googleUser.role === "superadmin" ? "SuperAdmin" : "Guru"} ·{" "}
-                  {googleUser.provider === "local" ? `@${googleUser.username}` : googleUser.email}
+                <div className="text-[11px] text-muted truncate max-w-[200px]">
+                  {googleUser.role === "superadmin"
+                    ? "SuperAdmin"
+                    : googleUser.role === "admin_sekolah"
+                      ? `Admin Sekolah${googleUser.schoolName ? ` · ${googleUser.schoolName}` : ""}`
+                      : googleUser.role === "kepsek"
+                        ? `Kepala Sekolah${googleUser.schoolName ? ` · ${googleUser.schoolName}` : ""}`
+                        : `Guru${googleUser.schoolName ? ` · ${googleUser.schoolName}` : ""}`}{" "}
+                  · {googleUser.provider === "local" ? `@${googleUser.username}` : googleUser.email}
                 </div>
               </div>
-              {googleUser.role === "superadmin" && (
+              {(googleUser.role === "superadmin" || googleUser.role === "admin_sekolah") && (
                 <button
                   type="button"
                   onClick={() => goSection("admin")}
-                  title="SuperAdmin"
-                  aria-label="SuperAdmin"
-                  className="w-9 h-9 rounded-full bg-panel-alt border border-amber-400/40 hover:border-amber-300 text-amber-300 hover:bg-amber-400/10 grid place-items-center transition shrink-0"
+                  title={googleUser.role === "superadmin" ? "SuperAdmin" : "Admin Sekolah"}
+                  aria-label={googleUser.role === "superadmin" ? "SuperAdmin" : "Admin Sekolah"}
+                  className="w-9 h-9 rounded-xl bg-panel-alt border border-amber-500/35 hover:border-amber-500/60 text-amber-300 hover:bg-amber-500/10 grid place-items-center transition shrink-0"
                 >
                   <ShieldCheck className="w-4 h-4" />
                 </button>
@@ -1906,7 +2127,7 @@ export default function App() {
                 onClick={() => goSection("drive")}
                 title="Drive & Pengaturan"
                 aria-label="Drive & Pengaturan"
-                className={`w-9 h-9 rounded-full bg-panel-alt border border-line hover:border-sky-brand/60 grid place-items-center transition shrink-0 ${
+                className={`w-9 h-9 rounded-xl bg-panel-alt border border-line hover:border-sky-brand/60 grid place-items-center transition shrink-0 ${
                   accessToken ? "text-sky-brand" : "text-muted hover:text-ink"
                 }`}
               >
@@ -1915,7 +2136,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => void handleSignOut()}
-                className="h-9 px-3.5 rounded-full bg-panel-alt border border-line hover:border-danger/60 text-xs font-semibold text-ink hover:text-danger inline-flex items-center gap-1.5 transition whitespace-nowrap"
+                className="h-9 px-3.5 rounded-xl bg-panel-alt border border-line hover:border-danger/60 text-xs font-semibold text-ink hover:text-danger inline-flex items-center gap-1.5 transition whitespace-nowrap"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Keluar</span>
@@ -2022,6 +2243,47 @@ export default function App() {
                 icon: <MonitorPlay className="w-4 h-4 shrink-0" />,
               },
             ]
+        : isPjokWorkspace
+          ? [
+              {
+                id: "pjok",
+                label: "Materi & Kurikulum",
+                icon: <Activity className="w-4 h-4 shrink-0" />,
+              },
+              {
+                id: "pjok_lab",
+                label: "Lab 3D & Gerak",
+                icon: <Presentation className="w-4 h-4 shrink-0" />,
+              },
+              {
+                id: "pjok_timer",
+                label: "Timer & Pemanasan",
+                icon: <Timer className="w-4 h-4 shrink-0" />,
+              },
+              {
+                id: "pjok_nilai",
+                label: "Penilaian Praktik",
+                icon: <ClipboardList className="w-4 h-4 shrink-0" />,
+              },
+            ]
+        : isKepsekWorkspace && canAccessKepsek
+          ? [
+              {
+                id: "kepsek",
+                label: "Dokumen AI (21)",
+                icon: <Building2 className="w-4 h-4 shrink-0" />,
+              },
+              {
+                id: "kepsek_excel",
+                label: "18 Excel Siap Pakai",
+                icon: <FileSpreadsheet className="w-4 h-4 shrink-0" />,
+              },
+              {
+                id: "kepsek_arsip",
+                label: "Arsip Dokumen",
+                icon: <Archive className="w-4 h-4 shrink-0" />,
+              },
+            ]
         : [
             { id: "identitas", label: "Identitas & KOP", icon: <School className="w-4 h-4 shrink-0" /> },
             {
@@ -2029,11 +2291,11 @@ export default function App() {
               label: "Drive & Pengaturan",
               icon: <HardDrive className="w-4 h-4 shrink-0" />,
             },
-            ...(googleUser.role === "superadmin"
+            ...(googleUser.role === "superadmin" || googleUser.role === "admin_sekolah"
               ? [
                   {
                     id: "admin" as AppSection,
-                    label: "SuperAdmin",
+                    label: googleUser.role === "superadmin" ? "SuperAdmin" : "Admin Sekolah",
                     icon: <ShieldCheck className="w-4 h-4 shrink-0" />,
                   },
                 ]
@@ -2046,18 +2308,24 @@ export default function App() {
       ? "Bank Soal"
       : isMateriWorkspace
         ? "Materi Interaktif"
-        : section === "identitas"
-          ? "Identitas & KOP"
-          : section === "drive"
-            ? "Drive & Pengaturan"
-            : section === "admin"
-              ? "SuperAdmin"
-              : "Segera Hadir";
+        : isPjokWorkspace
+          ? "Khusus PJOK"
+          : isKepsekWorkspace
+            ? "Kepala Sekolah"
+            : section === "identitas"
+              ? "Identitas & KOP"
+              : section === "drive"
+                ? "Drive & Pengaturan"
+                : section === "admin"
+                  ? googleUser.role === "superadmin"
+                    ? "SuperAdmin"
+                    : "Admin Sekolah"
+                  : "Segera Hadir";
 
   return (
     <div className="min-h-screen bg-obsidian app-bg-glow text-ink">
       {/* Mobile Top Bar */}
-      <header className="no-print lg:hidden sticky top-0 z-30 h-14 px-4 bg-[#0e131a]/95 backdrop-blur border-b border-line flex items-center justify-between gap-3">
+      <header className="no-print lg:hidden sticky top-0 z-30 h-14 px-4 bg-[#0c1322]/90 backdrop-blur-xl border-b border-line/80 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -2067,14 +2335,14 @@ export default function App() {
           >
             <Menu className="w-4 h-4" />
           </button>
-          <span className="font-lentera font-bold text-sm text-white truncate">
+          <span className="font-lentera font-bold text-sm text-ink truncate">
             {workspaceTitle}
           </span>
         </div>
         <button
           type="button"
           onClick={() => goSection("dashboard")}
-          className="text-xs font-semibold text-amber-300 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+          className="text-xs font-semibold text-sky-300 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           <span>Dashboard</span>
@@ -2084,7 +2352,7 @@ export default function App() {
       {/* Mobile Sidebar Backdrop */}
       {mobileMenuOpen && (
         <div
-          className="no-print lg:hidden fixed inset-0 z-40 bg-black/60"
+          className="no-print lg:hidden fixed inset-0 z-40 bg-black/60 backdrop-blur-[2px]"
           onClick={() => setMobileMenuOpen(false)}
         />
       )}
@@ -2092,7 +2360,7 @@ export default function App() {
       <div className="grid grid-cols-1 lg:grid-cols-[264px_1fr] min-h-screen">
         {/* Sidebar */}
         <aside
-          className={`no-print fixed lg:sticky top-0 left-0 z-50 h-screen w-[264px] bg-[#0e131a] border-r border-line p-5 flex flex-col overflow-y-auto transition-transform duration-200 ${
+          className={`no-print fixed lg:sticky top-0 left-0 z-50 h-screen w-[264px] bg-[#0c1322]/94 backdrop-blur-xl border-r border-line/80 p-5 flex flex-col overflow-y-auto transition-transform duration-200 ${
             mobileMenuOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
           }`}
         >
@@ -2117,9 +2385,9 @@ export default function App() {
           <button
             type="button"
             onClick={() => goSection("dashboard")}
-            className="w-full h-10 px-3 mb-4 rounded-xl bg-panel-alt border border-line hover:border-amber-400/60 text-xs font-semibold text-amber-200 flex items-center gap-2 transition whitespace-nowrap"
+            className="w-full h-10 px-3 mb-5 rounded-xl bg-panel/80 border border-line hover:border-blue-400/50 text-xs font-semibold text-ink flex items-center gap-2 transition whitespace-nowrap"
           >
-            <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+            <ArrowLeft className="w-3.5 h-3.5 shrink-0 text-sky-300" />
             <span>Semua Aplikasi</span>
           </button>
 
@@ -2135,14 +2403,16 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => goSection(item.id)}
-                  className={`w-full h-10 px-3 rounded-xl text-sm font-semibold flex items-center gap-3 transition whitespace-nowrap ${
+                  className={`w-full h-10 px-3 rounded-xl text-sm font-semibold flex items-center gap-3 border transition whitespace-nowrap ${
                     active
                       ? isSoalWorkspace
-                        ? "bg-sky-brand text-obsidian"
-                        : isMateriWorkspace
-                          ? "bg-amber-brand text-obsidian"
-                          : "bg-lime-brand text-obsidian"
-                      : "text-muted hover:bg-panel-alt hover:text-ink"
+                        ? "bg-sky-500/15 border-sky-400/35 text-sky-200 shadow-[inset_0_1px_0_rgba(56,189,248,0.18)]"
+                        : isMateriWorkspace || isKepsekWorkspace
+                          ? "bg-blue-500/15 border-blue-400/35 text-blue-200 shadow-[inset_0_1px_0_rgba(96,165,250,0.2)]"
+                          : isPjokWorkspace
+                            ? "bg-emerald-500/15 border-emerald-400/35 text-emerald-200 shadow-[inset_0_1px_0_rgba(52,211,153,0.18)]"
+                            : "bg-lime-400/14 border-lime-400/35 text-lime-200 shadow-[inset_0_1px_0_rgba(163,230,53,0.18)]"
+                      : "border-transparent text-muted hover:bg-panel-alt/70 hover:text-ink"
                   }`}
                 >
                   {item.icon}
@@ -2161,13 +2431,19 @@ export default function App() {
             <span>Keluar</span>
           </button>
 
-          <div className="mt-auto pt-4 border-t border-line px-1.5 space-y-0.5">
-            <div className="text-xs font-bold text-white truncate">
+          <div className="mt-auto pt-4 border-t border-line/80 px-1.5 space-y-0.5">
+            <div className="text-xs font-bold text-ink truncate">
               {googleUser.displayName || "Pengguna"}
             </div>
             <div className="text-xs text-muted truncate">
-              {googleUser.role === "superadmin" ? "SuperAdmin" : "Guru"} ·{" "}
-              {googleUser.provider === "local" ? `@${googleUser.username}` : googleUser.email}
+              {googleUser.role === "superadmin"
+                ? "SuperAdmin"
+                : googleUser.role === "admin_sekolah"
+                  ? "Admin Sekolah"
+                  : googleUser.role === "kepsek"
+                    ? "Kepala Sekolah"
+                    : "Guru"}{" "}
+              · {googleUser.provider === "local" ? `@${googleUser.username}` : googleUser.email}
             </div>
           </div>
         </aside>
@@ -2179,6 +2455,121 @@ export default function App() {
               moduleId={section}
               onBackDashboard={() => goSection("dashboard")}
               onGoGenerator={() => goSection("generator")}
+            />
+          )}
+
+          {isKepsekWorkspace && canAccessKepsek && (
+            <KepsekWorkspaceSection
+              subView={
+                section === "kepsek_excel"
+                  ? "excel"
+                  : section === "kepsek_arsip"
+                    ? "arsip"
+                    : "dokumen"
+              }
+              identity={identity}
+              images={images}
+              stampPos={stampPos}
+              accessToken={accessToken}
+              getAuthToken={getAuthToken}
+              onChangeSubView={(view: KepsekSubView) => {
+                goSection(
+                  view === "excel"
+                    ? "kepsek_excel"
+                    : view === "arsip"
+                      ? "kepsek_arsip"
+                      : "kepsek"
+                );
+              }}
+              onPrintDoc={handlePrintKepsekDoc}
+              onPrintExcel={handlePrintKepsekExcel}
+              onGoDrive={() => goSection("drive")}
+              onGoIdentity={() => goSection("identitas")}
+              onNotify={notify}
+            />
+          )}
+
+          {isKepsekWorkspace && !canAccessKepsek && (
+            <div className="bg-panel border border-line rounded-2xl p-8 max-w-lg mx-auto text-center space-y-3">
+              <Building2 className="w-8 h-8 text-amber-300 mx-auto" />
+              <p className="text-sm font-bold text-white">Akses Khusus Kepala Sekolah</p>
+              <p className="text-xs text-muted">
+                Ruang ini hanya tersedia untuk peran Kepala Sekolah, Admin Sekolah, dan SuperAdmin.
+              </p>
+              <button
+                type="button"
+                onClick={() => goSection("dashboard")}
+                className="h-9 px-4 rounded-xl bg-amber-brand text-obsidian font-bold text-xs"
+              >
+                Kembali ke Dashboard
+              </button>
+            </div>
+          )}
+
+          {isPjokWorkspace && (
+            <PjokWorkspaceSection
+              subView={
+                section === "pjok_lab"
+                  ? "lab"
+                  : section === "pjok_timer"
+                    ? "timer"
+                    : section === "pjok_nilai"
+                      ? "nilai"
+                      : "materi"
+              }
+              schoolName={identity.sekolah}
+              teacherName={identity.guru || googleUser.displayName}
+              onChangeSubView={(view: PjokSubView) => {
+                goSection(
+                  view === "lab"
+                    ? "pjok_lab"
+                    : view === "timer"
+                      ? "pjok_timer"
+                      : view === "nilai"
+                        ? "pjok_nilai"
+                        : "pjok"
+                );
+              }}
+              onOpenGenerator={(topic: PjokTopicItem) => {
+                setJenjang("SD");
+                setKelas(topic.kelas);
+                setMapelSelect(PJOK_MAPEL_LABEL);
+                setMapelLain("");
+                setElemen(topic.elemen);
+                setMateri(topic.title);
+                setWaktu("3 x 35 menit");
+                goSection("generator");
+                notify(`Form Perangkat Ajar diisi otomatis: ${topic.title}`, "info");
+              }}
+              onOpenSoal={(topic: PjokTopicItem) => {
+                setSoalMapelSelect(PJOK_MAPEL_LABEL);
+                setSoalMapelLain("");
+                setSoalParams((prev) => ({
+                  ...prev,
+                  kelas: topic.kelas,
+                  fase: sdFaseOf(topic.kelas),
+                  mapel: PJOK_MAPEL_LABEL,
+                  materi: topic.title,
+                }));
+                goSection("soal");
+                notify(`Form Bank Soal diisi otomatis: ${topic.title}`, "info");
+              }}
+              onOpenMateri={(topic: PjokTopicItem) => {
+                setMateriMapelSelect(PJOK_MAPEL_LABEL);
+                setMateriMapelLain("");
+                setMateriParams((prev) => ({
+                  ...prev,
+                  kelas: topic.kelas,
+                  fase: sdFaseOf(topic.kelas),
+                  mapel: PJOK_MAPEL_LABEL,
+                  topik: topic.title,
+                }));
+                goSection("materi");
+                notify(`Form Materi Interaktif diisi otomatis: ${topic.title}`, "info");
+              }}
+              onPresentLab={(labId) => handlePresentStandaloneLab(labId, "pjok_lab")}
+              onPrintSheet={handlePrintPjokSheet}
+              onNotify={notify}
             />
           )}
 
@@ -2263,8 +2654,10 @@ export default function App() {
 
           {section === "identitas" && (
             <IdentitySection
+              user={googleUser}
               identity={identity}
               images={images}
+              getAuthToken={getAuthToken}
               onChangeIdentity={handleChangeIdentity}
               onSaveIdentity={() => persistIdentity(identity, images, stampPos, false)}
               onUpdateImage={handleUpdateImage}
@@ -2518,21 +2911,254 @@ export default function App() {
             />
           )}
 
-          {section === "admin" && googleUser.role === "superadmin" && (
-            <SuperAdminSection
-              currentEmail={googleUser.email}
-              currentUsername={googleUser.username}
-              authProvider={googleUser.provider}
-              getAuthToken={getAuthToken}
-              onNotify={notify}
-            />
-          )}
+          {section === "admin" &&
+            (googleUser.role === "superadmin" || googleUser.role === "admin_sekolah") && (
+              <SuperAdminSection
+                currentEmail={googleUser.email}
+                currentUsername={googleUser.username}
+                currentRole={googleUser.role}
+                currentSchoolId={googleUser.schoolId}
+                currentSchoolName={googleUser.schoolName}
+                authProvider={googleUser.provider}
+                getAuthToken={getAuthToken}
+                onNotify={notify}
+              />
+            )}
         </main>
       </div>
 
       {/* Dedicated Print Container (Hidden on screen, visible only when printing PDF) */}
       <div className="hidden print-only-container">
-        {cardPrintStudents.length > 0 ? (
+        {kepsekPrintDoc ? (
+          <div className="print-portrait">
+            <div className="paper-sheet mx-auto p-6">
+              <div className="paper-kop">
+                <div>
+                  {safeImageDataUrl(images.logo_kiri) && (
+                    <img src={safeImageDataUrl(images.logo_kiri)} alt="Logo Pemda" />
+                  )}
+                </div>
+                <div>
+                  <p className="l1">{identity.pemda || "PEMERINTAH KABUPATEN/KOTA"}</p>
+                  <p className="l1">{identity.dinas || "DINAS PENDIDIKAN"}</p>
+                  <p className="l2">{identity.sekolah || "NAMA SEKOLAH / MADRASAH"}</p>
+                  {(identity.npsn || identity.alamat) && (
+                    <p className="l3">
+                      {[identity.npsn && `NPSN: ${identity.npsn}`, identity.alamat]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  )}
+                </div>
+                <div>
+                  {safeImageDataUrl(images.logo_kanan) && (
+                    <img src={safeImageDataUrl(images.logo_kanan)} alt="Logo Sekolah" />
+                  )}
+                </div>
+              </div>
+              <div className="paper-doc-title">
+                <h2>{kepsekPrintDoc.title.toUpperCase()}</h2>
+                <p>
+                  Tahun Ajaran {kepsekPrintDoc.tahunAjaran}
+                  {kepsekPrintDoc.nomorSurat ? ` · Nomor: ${kepsekPrintDoc.nomorSurat}` : ""}
+                </p>
+              </div>
+              <div
+                className="doc-body mt-4"
+                dangerouslySetInnerHTML={{ __html: sanitizeDocHtml(kepsekPrintDoc.html) }}
+              />
+              <div className="paper-sign">
+                <div />
+                <div>
+                  <p>
+                    {[identity.kota, identity.tanggal].filter(Boolean).join(", ") || "Kota, tanggal"}
+                  </p>
+                  <p>
+                    {kepsekPrintDoc.unitMode === "madrasah" ? "Kepala Madrasah" : "Kepala Sekolah"}
+                  </p>
+                  <div className="sign-area">
+                    {safeImageDataUrl(images.stempel) && (
+                      <img
+                        src={safeImageDataUrl(images.stempel)}
+                        alt="Stempel Sekolah"
+                        className="stamp-img"
+                        style={{
+                          left: `calc(8% + ${stampPos.sx}px)`,
+                          top: `${stampPos.sy}px`,
+                          height: `${stampPos.ss}px`,
+                        }}
+                      />
+                    )}
+                    {safeImageDataUrl(images.ttd_kepsek) && (
+                      <img
+                        src={safeImageDataUrl(images.ttd_kepsek)}
+                        alt="TTD Kepala Sekolah"
+                        className="ttd-img"
+                        style={{ transform: `translate(${stampPos.tx}px, ${stampPos.ty}px)` }}
+                      />
+                    )}
+                  </div>
+                  <b>{identity.kepsek || identity.guru || "Nama Kepala Sekolah"}</b>
+                  <p>NIP. {identity.nip_kepsek || identity.nip_guru || "-"}</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : kepsekPrintExcel ? (
+          <div className="print-portrait">
+            <div className="paper-sheet wide-sheet mx-auto p-6">
+              <div className="paper-doc-title">
+                <h2>{kepsekPrintExcel.template.title.toUpperCase()}</h2>
+                <p>
+                  {identity.sekolah || "SATUAN PENDIDIKAN"} ·{" "}
+                  {new Date().toLocaleDateString("id-ID")}
+                </p>
+              </div>
+              <table className="w-full border-collapse text-[9.5pt] mt-4">
+                <thead>
+                  <tr>
+                    {kepsekPrintExcel.template.columns.map((col, idx) => (
+                      <th key={idx} className="border border-slate-800 p-1.5 text-left">
+                        {col}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {kepsekPrintExcel.rows.map((row, rIdx) => (
+                    <tr key={rIdx}>
+                      {kepsekPrintExcel.template.columns.map((_, cIdx) => (
+                        <td key={cIdx} className="border border-slate-800 p-1.5">
+                          {row[cIdx] || ""}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : pjokPrintSheet ? (
+          <div className="print-portrait">
+            <div className="paper-sheet mx-auto p-6">
+              <div className="paper-kop">
+                <div>
+                  {safeImageDataUrl(images.logo_kiri) && (
+                    <img src={safeImageDataUrl(images.logo_kiri)} alt="Logo Pemda" />
+                  )}
+                </div>
+                <div>
+                  <p className="l1">{identity.pemda || "PEMERINTAH KABUPATEN/KOTA"}</p>
+                  <p className="l1">{identity.dinas || "DINAS PENDIDIKAN"}</p>
+                  <p className="l2">{identity.sekolah || "NAMA SEKOLAH"}</p>
+                  {(identity.npsn || identity.alamat) && (
+                    <p className="l3">
+                      {[identity.npsn && `NPSN: ${identity.npsn}`, identity.alamat]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  )}
+                </div>
+                <div>
+                  {safeImageDataUrl(images.logo_kanan) && (
+                    <img src={safeImageDataUrl(images.logo_kanan)} alt="Logo Sekolah" />
+                  )}
+                </div>
+              </div>
+
+              <div className="paper-doc-title">
+                <h2>LEMBAR PENILAIAN PRAKTIK PJOK</h2>
+                <p>
+                  {pjokPrintSheet.aktivitas} · Kelas {pjokPrintSheet.kelas} · {pjokPrintSheet.tanggal}
+                </p>
+              </div>
+
+              <table className="w-full border-collapse text-[10.5pt] mt-4">
+                <thead>
+                  <tr>
+                    <th className="border border-slate-800 p-1.5 w-10">No</th>
+                    <th className="border border-slate-800 p-1.5 text-left">Nama Siswa</th>
+                    <th className="border border-slate-800 p-1.5 w-20">Sikap Awal</th>
+                    <th className="border border-slate-800 p-1.5 w-24">Pelaksanaan</th>
+                    <th className="border border-slate-800 p-1.5 w-20">Sikap Akhir</th>
+                    <th className="border border-slate-800 p-1.5 w-20">Sportivitas</th>
+                    <th className="border border-slate-800 p-1.5 w-16">Nilai</th>
+                    <th className="border border-slate-800 p-1.5 w-28">Predikat</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pjokPrintSheet.rows.map((row, i) => {
+                    const score = computePjokScore(row);
+                    const pred = getPjokPredikat(score).label;
+                    return (
+                      <tr key={row.id}>
+                        <td className="border border-slate-800 p-1.5 text-center">{i + 1}</td>
+                        <td className="border border-slate-800 p-1.5">{row.nama}</td>
+                        <td className="border border-slate-800 p-1.5 text-center">{row.sikapAwal}</td>
+                        <td className="border border-slate-800 p-1.5 text-center">{row.pelaksanaan}</td>
+                        <td className="border border-slate-800 p-1.5 text-center">{row.sikapAkhir}</td>
+                        <td className="border border-slate-800 p-1.5 text-center">{row.sportivitas}</td>
+                        <td className="border border-slate-800 p-1.5 text-center font-bold">{score}</td>
+                        <td className="border border-slate-800 p-1.5 text-center">{pred}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <p className="text-[9.5pt] mt-2">
+                Keterangan skala: 1 = Perlu Bimbingan, 2 = Cukup, 3 = Baik, 4 = Sangat Baik. Nilai = (Jumlah skor / 16) × 100.
+              </p>
+
+              <div className="paper-sign">
+                <div>
+                  <p>Mengetahui,</p>
+                  <p>Kepala Sekolah</p>
+                  <div className="sign-area">
+                    {safeImageDataUrl(images.stempel) && (
+                      <img
+                        src={safeImageDataUrl(images.stempel)}
+                        alt="Stempel Sekolah"
+                        className="stamp-img"
+                        style={{
+                          left: `calc(8% + ${stampPos.sx}px)`,
+                          top: `${stampPos.sy}px`,
+                          height: `${stampPos.ss}px`,
+                        }}
+                      />
+                    )}
+                    {safeImageDataUrl(images.ttd_kepsek) && (
+                      <img
+                        src={safeImageDataUrl(images.ttd_kepsek)}
+                        alt="TTD Kepala Sekolah"
+                        className="ttd-img"
+                        style={{ transform: `translate(${stampPos.tx}px, ${stampPos.ty}px)` }}
+                      />
+                    )}
+                  </div>
+                  <b>{identity.kepsek || "Nama Kepala Sekolah"}</b>
+                  <p>NIP. {identity.nip_kepsek || "-"}</p>
+                </div>
+                <div>
+                  <p>
+                    {[identity.kota, identity.tanggal].filter(Boolean).join(", ") || "Kota, tanggal"}
+                  </p>
+                  <p>Guru PJOK</p>
+                  <div className="sign-area">
+                    {safeImageDataUrl(images.ttd_guru) && (
+                      <img
+                        src={safeImageDataUrl(images.ttd_guru)}
+                        alt="TTD Guru"
+                        className="ttd-img"
+                      />
+                    )}
+                  </div>
+                  <b>{identity.guru || "Nama Guru"}</b>
+                  <p>NIP. {identity.nip_guru || "-"}</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : cardPrintStudents.length > 0 ? (
           <div className="print-portrait p-4 bg-white text-slate-900">
             <div className="grid grid-cols-2 gap-4">
               {cardPrintStudents.map((stu) => {

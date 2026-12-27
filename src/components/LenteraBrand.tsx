@@ -103,7 +103,7 @@ export const LenteraBrand: React.FC<LenteraBrandProps> = ({
 
       <div className="min-w-0">
         <div
-          className={`font-lentera font-extrabold ${titleCls} tracking-[0.02em] leading-none bg-gradient-to-r from-[#fef08a] via-[#fbbf24] to-[#f97316] bg-clip-text text-transparent whitespace-nowrap`}
+          className={`font-lentera font-extrabold ${titleCls} tracking-[0.02em] leading-none lentera-wordmark whitespace-nowrap`}
         >
           LENTERA GURU
         </div>

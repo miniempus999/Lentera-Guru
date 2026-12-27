@@ -11,6 +11,7 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
+  where,
 } from "firebase/firestore";
 import { AllowedUserRecord, EngineMode, UserRole } from "../types";
 import {
@@ -22,11 +23,23 @@ import {
 } from "./googleAuth";
 
 export const EMAIL_ID_PATTERN = /^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}$/;
+export const SCHOOL_ID_PATTERN = /^[a-z0-9][a-z0-9_\-]{0,49}$/;
 export const MAX_EMAIL_LENGTH = 120;
 export const MAX_NAMA_LENGTH = 120;
+export const MAX_SCHOOL_ID_LENGTH = 50;
+export const MAX_SCHOOL_NAME_LENGTH = 120;
 
 export function normalizeEmail(raw: string): string {
   return raw.trim().toLowerCase();
+}
+
+export function normalizeSchoolId(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_\-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, MAX_SCHOOL_ID_LENGTH);
 }
 
 export function validateTeacherInput(email: string, nama: string): {
@@ -53,10 +66,25 @@ function toDate(val: unknown): Date | null {
   return null;
 }
 
-export async function listAllowedUsers(): Promise<AllowedUserRecord[]> {
+function parseRole(raw: unknown): UserRole {
+  if (raw === "superadmin") return "superadmin";
+  if (raw === "admin_sekolah") return "admin_sekolah";
+  if (raw === "kepsek") return "kepsek";
+  return "guru";
+}
+
+export async function listAllowedUsers(scopedSchoolId?: string): Promise<AllowedUserRecord[]> {
   const path = "allowed_users";
   try {
-    const q = query(collection(db, path), orderBy("email", "asc"), limit(200));
+    const cleanSchoolId = scopedSchoolId ? scopedSchoolId.trim().toLowerCase() : "";
+    const q = cleanSchoolId
+      ? query(
+          collection(db, path),
+          where("schoolId", "==", cleanSchoolId),
+          limit(200)
+        )
+      : query(collection(db, path), orderBy("email", "asc"), limit(200));
+
     const snap = await getDocs(q);
     const items: AllowedUserRecord[] = [];
     snap.forEach((d) => {
@@ -64,6 +92,8 @@ export async function listAllowedUsers(): Promise<AllowedUserRecord[]> {
         email?: string;
         nama?: string;
         role?: string;
+        schoolId?: string;
+        schoolName?: string;
         active?: boolean;
         createdAt?: unknown;
         updatedAt?: unknown;
@@ -72,13 +102,16 @@ export async function listAllowedUsers(): Promise<AllowedUserRecord[]> {
       items.push({
         email: data.email || d.id,
         nama: data.nama || "",
-        role: data.role === "superadmin" ? "superadmin" : "guru",
+        role: parseRole(data.role),
+        schoolId: typeof data.schoolId === "string" ? data.schoolId : "",
+        schoolName: typeof data.schoolName === "string" ? data.schoolName : "",
         active: Boolean(data.active),
         createdAt: toDate(data.createdAt),
         updatedAt: toDate(data.updatedAt),
         createdBy: data.createdBy || "",
       });
     });
+    items.sort((a, b) => a.email.localeCompare(b.email));
     return items;
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
@@ -89,6 +122,8 @@ export async function createAllowedUser(params: {
   email: string;
   nama: string;
   role: UserRole;
+  schoolId?: string;
+  schoolName?: string;
   active: boolean;
 }): Promise<void> {
   const uid = auth.currentUser?.uid;
@@ -96,30 +131,54 @@ export async function createAllowedUser(params: {
     throw new Error("Sesi login tidak ditemukan. Silakan masuk ulang.");
   }
   const { email, nama } = validateTeacherInput(params.email, params.nama);
-  const path = `allowed_users/${email}`;
+  const schoolId = normalizeSchoolId(params.schoolId || "");
+  const schoolName = (params.schoolName || "").trim().slice(0, MAX_SCHOOL_NAME_LENGTH);
+  if (schoolId && !SCHOOL_ID_PATTERN.test(schoolId)) {
+    throw new Error("ID sekolah hanya boleh berisi huruf kecil, angka, strip (-), atau garis bawah (_).");
+  }
+  if (params.role === "admin_sekolah" && !schoolId) {
+    throw new Error("Admin Sekolah wajib memilih sekolah terlebih dahulu.");
+  }
 
+  const path = `allowed_users/${email}`;
   try {
     const ref = doc(db, "allowed_users", email);
     const existing = await getDoc(ref);
+    const finalRole: UserRole = isBootstrapSuperAdminEmail(email) ? "superadmin" : params.role;
+    const finalActive = isBootstrapSuperAdminEmail(email) ? true : params.active;
+
     if (existing.exists()) {
-      await updateDoc(ref, {
+      const updatePayload: Record<string, unknown> = {
         nama,
-        role: isBootstrapSuperAdminEmail(email) ? "superadmin" : params.role,
-        active: isBootstrapSuperAdminEmail(email) ? true : params.active,
+        role: finalRole,
+        active: finalActive,
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (schoolId) {
+        updatePayload.schoolId = schoolId;
+        updatePayload.schoolName = schoolName;
+      } else {
+        updatePayload.schoolId = "";
+        updatePayload.schoolName = "";
+      }
+      await updateDoc(ref, updatePayload);
       return;
     }
 
-    await setDoc(ref, {
+    const createPayload: Record<string, unknown> = {
       email,
       nama,
-      role: isBootstrapSuperAdminEmail(email) ? "superadmin" : params.role,
-      active: isBootstrapSuperAdminEmail(email) ? true : params.active,
+      role: finalRole,
+      active: finalActive,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
       createdBy: uid,
-    });
+    };
+    if (schoolId) {
+      createPayload.schoolId = schoolId;
+      if (schoolName) createPayload.schoolName = schoolName;
+    }
+    await setDoc(ref, createPayload);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -129,17 +188,28 @@ export async function updateAllowedUser(params: {
   email: string;
   nama: string;
   role: UserRole;
+  schoolId?: string;
+  schoolName?: string;
   active: boolean;
 }): Promise<void> {
   const { email, nama } = validateTeacherInput(params.email, params.nama);
+  const schoolId = normalizeSchoolId(params.schoolId || "");
+  const schoolName = (params.schoolName || "").trim().slice(0, MAX_SCHOOL_NAME_LENGTH);
+  if (params.role === "admin_sekolah" && !schoolId) {
+    throw new Error("Admin Sekolah wajib memiliki sekolah yang dipilih.");
+  }
+
   const path = `allowed_users/${email}`;
   try {
-    await updateDoc(doc(db, "allowed_users", email), {
+    const payload: Record<string, unknown> = {
       nama,
       role: isBootstrapSuperAdminEmail(email) ? "superadmin" : params.role,
+      schoolId,
+      schoolName: schoolId ? schoolName : "",
       active: isBootstrapSuperAdminEmail(email) ? true : params.active,
       updatedAt: serverTimestamp(),
-    });
+    };
+    await updateDoc(doc(db, "allowed_users", email), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

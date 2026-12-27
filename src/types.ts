@@ -19,9 +19,16 @@ export type AppSection =
   | "materi_lab"
   | "materi_present"
   | "game"
+  | "pjok"
+  | "pjok_lab"
+  | "pjok_timer"
+  | "pjok_nilai"
+  | "kepsek"
+  | "kepsek_excel"
+  | "kepsek_arsip"
   | "refleksi";
 
-export type UserRole = "superadmin" | "guru";
+export type UserRole = "superadmin" | "admin_sekolah" | "kepsek" | "guru";
 
 export type AuthProvider = "google" | "local";
 
@@ -39,6 +46,16 @@ export type EngineMode =
 
 export type Jenjang = "SD" | "SMP" | "SMA" | "SMK";
 
+export interface SchoolRecord {
+  schoolId: string;
+  schoolName: string;
+  hasCustomGeminiKey: boolean;
+  hasCustomGroqKey: boolean;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+}
+
 export interface GoogleUserProfile {
   uid: string;
   email: string;
@@ -46,6 +63,8 @@ export interface GoogleUserProfile {
   displayName: string;
   photoURL: string;
   role: UserRole;
+  schoolId?: string;
+  schoolName?: string;
   provider: AuthProvider;
 }
 
@@ -53,6 +72,8 @@ export interface AllowedUserRecord {
   email: string;
   nama: string;
   role: UserRole;
+  schoolId?: string;
+  schoolName?: string;
   active: boolean;
   createdAt?: Date | null;
   updatedAt?: Date | null;
@@ -63,6 +84,8 @@ export interface LocalUserRecord {
   username: string;
   nama: string;
   role: UserRole;
+  schoolId?: string;
+  schoolName?: string;
   active: boolean;
   createdAt: string;
   updatedAt: string;
@@ -83,6 +106,57 @@ export interface SchoolIdentity {
   semester: "Ganjil" | "Genap";
   kota: string;
   tanggal: string;
+}
+
+export interface SchoolSharedProfile {
+  schoolId: string;
+  pemda: string;
+  dinas: string;
+  sekolah: string;
+  npsn: string;
+  alamat: string;
+  kepsek: string;
+  nip_kepsek: string;
+  tahun: string;
+  semester: "Ganjil" | "Genap";
+  kota: string;
+  tanggal: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export type StaffGender = "L" | "P" | "";
+export type StaffEmploymentStatus =
+  | "PNS"
+  | "PPPK"
+  | "GTY"
+  | "GTT / Honorer"
+  | "Tendik"
+  | "";
+export type StaffEducation = "SMA/SMK" | "D3" | "S1" | "S2" | "S3" | "";
+export type StaffCertification = "Sudah" | "Proses" | "Belum" | "";
+
+export interface StaffProfileRecord {
+  accountKey: string;
+  provider: AuthProvider;
+  email: string;
+  username: string;
+  role: UserRole;
+  schoolId: string;
+  schoolName: string;
+  nama: string;
+  gender: StaffGender;
+  nip: string;
+  nuptk: string;
+  employmentStatus: StaffEmploymentStatus;
+  golongan: string;
+  mainRole: string;
+  teachingSubject: string;
+  education: StaffEducation;
+  certification: StaffCertification;
+  phone: string;
+  extraTask: string;
+  updatedAt: string;
 }
 
 export type ImageSlotKey = "logo_kiri" | "logo_kanan" | "ttd_kepsek" | "stempel" | "ttd_guru";
@@ -460,6 +534,7 @@ export interface MateriParams {
   mapel: string;
   topik: string;
   slideCount: number;
+  detailMode?: "sederhana" | "lengkap";
   avatarStyle: MateriAvatarStyle;
   catatan: string;
   aiModel: string;

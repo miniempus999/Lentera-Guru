@@ -157,6 +157,111 @@ function pickFallbackClayColor(
   return 0xcbd5e1;
 }
 
+const BRAIN_PART_BADGE_COLORS: Record<string, { bg: string; border: string; text: string }> = {
+  brain_frontal: { bg: "#0d9488", border: "#99f6e4", text: "#ffffff" },
+  brain_parietal: { bg: "#eab308", border: "#fef08a", text: "#111827" },
+  brain_temporal: { bg: "#16a34a", border: "#bbf7d0", text: "#ffffff" },
+  brain_occipital: { bg: "#dc2626", border: "#fecaca", text: "#ffffff" },
+  brain_part_02: { bg: "#7c3f24", border: "#fdba74", text: "#ffffff" },
+  brain_part_05: { bg: "#7c3f24", border: "#fdba74", text: "#ffffff" },
+};
+
+function computeBrainColorAnchors(
+  root: THREE.Object3D
+): Map<string, { mesh: THREE.Mesh; localCenter: THREE.Vector3 }> {
+  const result = new Map<string, { mesh: THREE.Mesh; localCenter: THREE.Vector3 }>();
+  let hemiMesh: THREE.Mesh | null = null;
+  root.traverse((obj) => {
+    if (obj instanceof THREE.Mesh && /brain_part_04/i.test(obj.name)) {
+      hemiMesh = obj;
+    }
+  });
+  if (!hemiMesh) return result;
+  const targetMesh = hemiMesh as THREE.Mesh;
+  const geo = targetMesh.geometry;
+  const posAttr = geo.getAttribute("position");
+  const uvAttr = geo.getAttribute("uv");
+  const mat = Array.isArray(targetMesh.material) ? targetMesh.material[0] : targetMesh.material;
+  const mapImg =
+    mat instanceof THREE.MeshStandardMaterial && mat.map?.image
+      ? (mat.map.image as HTMLImageElement | HTMLCanvasElement | ImageBitmap)
+      : null;
+  if (!posAttr || !uvAttr || !mapImg) return result;
+
+  try {
+    const size = 128;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return result;
+    ctx.drawImage(mapImg, 0, 0, size, size);
+    const pixels = ctx.getImageData(0, 0, size, size).data;
+
+    const buckets: Record<string, { sx: number; sy: number; sz: number; verts: Array<[number, number, number]> }> = {
+      brain_frontal: { sx: 0, sy: 0, sz: 0, verts: [] },
+      brain_parietal: { sx: 0, sy: 0, sz: 0, verts: [] },
+      brain_temporal: { sx: 0, sy: 0, sz: 0, verts: [] },
+      brain_occipital: { sx: 0, sy: 0, sz: 0, verts: [] },
+    };
+
+    const step = Math.max(1, Math.floor(posAttr.count / 4000));
+    for (let i = 0; i < posAttr.count; i += step) {
+      const x = posAttr.getX(i);
+      const y = posAttr.getY(i);
+      const z = posAttr.getZ(i);
+      // Sample only the outer convex face of the hemisphere so pins sit visibly on the outside
+      if (x < 0.08) continue;
+      const u = Math.max(0, Math.min(0.999, uvAttr.getX(i)));
+      const v = Math.max(0, Math.min(0.999, uvAttr.getY(i)));
+      const px = Math.floor(u * size);
+      const py = Math.floor(v * size);
+      const idx = (py * size + px) * 4;
+      const r = pixels[idx];
+      const g = pixels[idx + 1];
+      const b = pixels[idx + 2];
+
+      let key: string | null = null;
+      if (r < 95 && g > 110 && b > 110) key = "brain_frontal"; // Teal / Biru
+      else if (r > 175 && g > 175 && b < 120) key = "brain_parietal"; // Kuning
+      else if (r < 110 && g > 140 && b < 110) key = "brain_temporal"; // Hijau
+      else if (r > 155 && g < 95 && b < 95) key = "brain_occipital"; // Merah
+
+      if (key) {
+        const bk = buckets[key];
+        bk.sx += x;
+        bk.sy += y;
+        bk.sz += z;
+        bk.verts.push([x, y, z]);
+      }
+    }
+
+    for (const [key, bk] of Object.entries(buckets)) {
+      if (bk.verts.length === 0) continue;
+      const cx = bk.sx / bk.verts.length;
+      const cy = bk.sy / bk.verts.length;
+      const cz = bk.sz / bk.verts.length;
+      // Snap to actual painted outer surface vertex closest to that color region's centroid
+      let best = bk.verts[0];
+      let bestD = Infinity;
+      for (const pt of bk.verts) {
+        const d = (pt[0] - cx) ** 2 + (pt[1] - cy) ** 2 + (pt[2] - cz) ** 2;
+        if (d < bestD) {
+          bestD = d;
+          best = pt;
+        }
+      }
+      result.set(key, {
+        mesh: targetMesh,
+        localCenter: new THREE.Vector3(best[0], best[1], best[2]),
+      });
+    }
+  } catch {
+    return result;
+  }
+  return result;
+}
+
 export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
   model,
   compact = false,
@@ -408,9 +513,22 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
 
       const meshSize = new THREE.Vector3();
       const matchedKeys: string[] = [];
+      const brainColorAnchors = /brain_project/i.test(model.fileName)
+        ? computeBrainColorAnchors(loadedRoot)
+        : new Map<string, { mesh: THREE.Mesh; localCenter: THREE.Vector3 }>();
 
       parts.forEach((part) => {
         const lowerKey = part.key.toLowerCase();
+        const brainAnchor = brainColorAnchors.get(lowerKey);
+        if (brainAnchor) {
+          pinAnchors.push({
+            key: part.key,
+            mesh: brainAnchor.mesh,
+            localCenter: brainAnchor.localCenter,
+          });
+          matchedKeys.push(part.key);
+          return;
+        }
         const matches = clickableMeshes.filter(
           (m) => String(m.userData.partKey || "").toLowerCase() === lowerKey
         );
@@ -585,9 +703,13 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
         }
 
         let untexturedIdx = 0;
+        let hasBuiltInNumberLabels = false;
         const hasCuratedParts = Boolean(modelPartsRef.current && modelPartsRef.current.length > 0);
         const seenJointKeys = new Set<string>();
         root.traverse((obj) => {
+          if (obj.name && /^(nomor\s*\d+|papan\s*penjelasan)/i.test(obj.name.trim())) {
+            hasBuiltInNumberLabels = true;
+          }
           // Track exact named anatomy bones/joints (skip endjnt/storage helper joints)
           if (
             !(obj instanceof THREE.Mesh) &&
@@ -684,6 +806,13 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
           const nextParts = Array.from(partsMap.values()).slice(0, 20);
           detectedPartsRef.current = nextParts;
           setDetectedParts(nextParts);
+        }
+        if (hasBuiltInNumberLabels) {
+          setShowPins(false);
+          showPinsRef.current = false;
+        } else {
+          setShowPins(true);
+          showPinsRef.current = true;
         }
         buildPinAnchors();
 
@@ -1175,6 +1304,7 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
               {detectedParts.map((part, idx) => {
                 if (!matchedPinKeys.includes(part.key)) return null;
                 const isSelected = selectedPartKey === part.key;
+                const customColor = BRAIN_PART_BADGE_COLORS[part.key.toLowerCase()];
                 return (
                   <button
                     key={part.key}
@@ -1191,13 +1321,25 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
                       setSelectedPartKey((prev) => (prev === part.key ? null : part.key));
                     }}
                     title={`${idx + 1}. ${part.label}`}
-                    style={{ opacity: 0, willChange: "transform, opacity" }}
-                    className={`absolute top-0 left-0 inline-flex items-center gap-1.5 rounded-full border font-extrabold transition-[background-color,border-color,color,box-shadow] duration-150 tabular-nums ${
+                    style={{
+                      opacity: 0,
+                      willChange: "transform, opacity",
+                      ...(customColor && !isSelected
+                        ? {
+                            backgroundColor: customColor.bg,
+                            borderColor: customColor.border,
+                            color: customColor.text,
+                          }
+                        : {}),
+                    }}
+                    className={`absolute top-0 left-0 inline-flex items-center gap-1.5 rounded-full border-2 font-extrabold transition-[background-color,border-color,color,box-shadow] duration-150 tabular-nums ${
                       isSelected
                         ? "h-8 pl-1 pr-2.5 bg-[#38bdf8] border-white text-[#051020] shadow-[0_0_0_3px_rgba(56,189,248,0.35)]"
-                        : lightBg
-                          ? "w-7 h-7 sm:w-8 sm:h-8 justify-center bg-white/95 hover:bg-sky-100 border-slate-700 text-slate-900 shadow-md"
-                          : "w-7 h-7 sm:w-8 sm:h-8 justify-center bg-[rgba(7,16,31,0.9)] hover:bg-[#38bdf8] hover:text-[#051020] border-sky-300 text-white shadow-md"
+                        : customColor
+                          ? "w-7 h-7 sm:w-8 sm:h-8 justify-center shadow-lg"
+                          : lightBg
+                            ? "w-7 h-7 sm:w-8 sm:h-8 justify-center bg-white/95 hover:bg-sky-100 border-slate-700 text-slate-900 shadow-md"
+                            : "w-7 h-7 sm:w-8 sm:h-8 justify-center bg-[rgba(7,16,31,0.9)] hover:bg-[#38bdf8] hover:text-[#051020] border-sky-300 text-white shadow-md"
                     }`}
                   >
                     <span

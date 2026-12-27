@@ -3,14 +3,17 @@ import {
   BookOpen,
   CheckCircle2,
   CheckSquare,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Eye,
   EyeOff,
   HelpCircle,
   Layers,
   LayoutGrid,
   Lightbulb,
+  Loader2,
   Pause,
   Play,
   Sparkles,
@@ -51,141 +54,259 @@ import { UrutanWuduLab } from "./labs/UrutanWuduLab";
 interface MateriPresenterProps {
   pkg: MateriPackage;
   onExit: () => void;
+  getAuthToken?: () => Promise<string | null>;
 }
 
-const SPEEDS = [0.78, 0.86, 0.95, 1.05];
+const SPEEDS = [0.85, 0.95, 1.0, 1.15];
 
 interface SlideTheme {
-  bg: string;
-  bar: string;
-  labelClass: string;
-  badgeBg: string;
-  iconBg: string;
+  canvasBg: string;
+  orbA: string;
+  orbB: string;
+  topBar: string;
+  stageAccent: string;
+  chipBg: string;
+  badgeGrad: string;
+  bulletBg: string;
+  bulletBorder: string;
+  highlightBg: string;
+  highlightBorder: string;
+  highlightIconBg: string;
+  showcaseBar: string;
   accentText: string;
   Icon: React.ComponentType<{ className?: string }>;
 }
 
 const SLIDE_THEMES: Record<MateriSlideKind, SlideTheme> = {
   cover: {
-    bg: "from-[#eff6ff] via-[#f8fafc] to-[#ecfeff]",
-    bar: "bg-amber-400",
-    labelClass: "text-amber-200",
-    badgeBg: "bg-[#0b5ed7] text-white",
-    iconBg: "bg-white/15 text-amber-300",
+    canvasBg: "from-[#0b1936] via-[#132c5c] to-[#0c3b55]",
+    orbA: "bg-amber-400/25",
+    orbB: "bg-sky-400/25",
+    topBar: "from-amber-400 via-yellow-300 to-sky-400",
+    stageAccent: "from-amber-400 via-orange-400 to-sky-400",
+    chipBg: "bg-amber-400/20 text-amber-200 border border-amber-300/35",
+    badgeGrad: "from-amber-400 to-orange-500 text-slate-950",
+    bulletBg: "bg-white/10 backdrop-blur-sm text-white",
+    bulletBorder: "border-white/20 hover:border-amber-300/60",
+    highlightBg: "bg-white/10 text-sky-50",
+    highlightBorder: "border-white/20",
+    highlightIconBg: "bg-amber-400 text-slate-950",
+    showcaseBar: "from-[#0f2952] to-[#0e4f68]",
     accentText: "text-amber-300",
     Icon: Sparkles,
   },
   tujuan: {
-    bg: "from-[#ecfdf5] via-[#ffffff] to-[#f0fdf4]",
-    bar: "bg-emerald-500",
-    labelClass: "text-emerald-800",
-    badgeBg: "bg-emerald-600 text-white",
-    iconBg: "bg-emerald-100 text-emerald-700",
+    canvasBg: "from-[#d8f6ea] via-[#eefbf6] to-[#d9f1ff]",
+    orbA: "bg-emerald-300/45",
+    orbB: "bg-teal-300/40",
+    topBar: "from-emerald-400 via-teal-500 to-cyan-500",
+    stageAccent: "from-emerald-500 via-teal-500 to-cyan-500",
+    chipBg: "bg-emerald-100 text-emerald-800 border border-emerald-200/90",
+    badgeGrad: "from-emerald-500 to-teal-600 text-white",
+    bulletBg: "bg-gradient-to-r from-emerald-50/90 to-white",
+    bulletBorder: "border-emerald-200/80 hover:border-emerald-400",
+    highlightBg: "bg-gradient-to-r from-amber-50 to-emerald-50/70 text-emerald-950",
+    highlightBorder: "border-emerald-200",
+    highlightIconBg: "bg-emerald-500 text-white",
+    showcaseBar: "from-emerald-700 to-teal-700",
     accentText: "text-emerald-700",
     Icon: Target,
   },
   materi: {
-    bg: "from-[#eff6ff] via-[#ffffff] to-[#eef2ff]",
-    bar: "bg-[#0b5ed7]",
-    labelClass: "text-blue-900",
-    badgeBg: "bg-[#0b5ed7] text-white",
-    iconBg: "bg-blue-100 text-blue-700",
+    canvasBg: "from-[#dce9ff] via-[#f2f6ff] to-[#e4e7ff]",
+    orbA: "bg-blue-300/45",
+    orbB: "bg-indigo-300/40",
+    topBar: "from-blue-500 via-indigo-500 to-sky-400",
+    stageAccent: "from-blue-600 via-indigo-600 to-sky-500",
+    chipBg: "bg-blue-100 text-blue-800 border border-blue-200/90",
+    badgeGrad: "from-blue-600 to-indigo-600 text-white",
+    bulletBg: "bg-gradient-to-r from-blue-50/85 to-white",
+    bulletBorder: "border-blue-200/80 hover:border-blue-400",
+    highlightBg: "bg-gradient-to-r from-amber-50 via-yellow-50 to-blue-50/50 text-slate-900",
+    highlightBorder: "border-amber-200/90",
+    highlightIconBg: "bg-amber-500 text-white",
+    showcaseBar: "from-blue-700 to-indigo-700",
     accentText: "text-blue-700",
     Icon: BookOpen,
   },
   contoh: {
-    bg: "from-[#fffbeb] via-[#ffffff] to-[#fff7ed]",
-    bar: "bg-amber-500",
-    labelClass: "text-amber-900",
-    badgeBg: "bg-amber-600 text-white",
-    iconBg: "bg-amber-100 text-amber-700",
+    canvasBg: "from-[#ffefd1] via-[#fff9ee] to-[#ffe6d5]",
+    orbA: "bg-amber-300/50",
+    orbB: "bg-orange-300/40",
+    topBar: "from-amber-400 via-orange-500 to-rose-400",
+    stageAccent: "from-amber-500 via-orange-500 to-rose-400",
+    chipBg: "bg-amber-100 text-amber-900 border border-amber-200/90",
+    badgeGrad: "from-amber-500 to-orange-600 text-white",
+    bulletBg: "bg-gradient-to-r from-amber-50/90 to-white",
+    bulletBorder: "border-amber-200/85 hover:border-orange-400",
+    highlightBg: "bg-gradient-to-r from-orange-50 to-amber-50 text-amber-950",
+    highlightBorder: "border-orange-200/90",
+    highlightIconBg: "bg-orange-500 text-white",
+    showcaseBar: "from-amber-600 to-orange-600",
     accentText: "text-amber-700",
     Icon: Lightbulb,
   },
   visual: {
-    bg: "from-[#f0f9ff] via-[#ffffff] to-[#ecfeff]",
-    bar: "bg-sky-500",
-    labelClass: "text-sky-900",
-    badgeBg: "bg-sky-600 text-white",
-    iconBg: "bg-sky-100 text-sky-700",
+    canvasBg: "from-[#d4f0ff] via-[#eef9ff] to-[#dde8ff]",
+    orbA: "bg-sky-300/50",
+    orbB: "bg-indigo-300/40",
+    topBar: "from-sky-400 via-cyan-500 to-indigo-500",
+    stageAccent: "from-sky-500 via-blue-500 to-indigo-500",
+    chipBg: "bg-sky-100 text-sky-900 border border-sky-200/90",
+    badgeGrad: "from-sky-500 to-blue-600 text-white",
+    bulletBg: "bg-gradient-to-r from-sky-50/90 to-white",
+    bulletBorder: "border-sky-200/85 hover:border-sky-400",
+    highlightBg: "bg-gradient-to-r from-amber-50 to-sky-50/70 text-slate-900",
+    highlightBorder: "border-amber-200/90",
+    highlightIconBg: "bg-amber-500 text-white",
+    showcaseBar: "from-[#0c4a6e] via-[#0369a1] to-[#1d4ed8]",
     accentText: "text-sky-700",
     Icon: Layers,
   },
   rangkuman: {
-    bg: "from-[#f0fdfa] via-[#ffffff] to-[#ecfdf5]",
-    bar: "bg-teal-500",
-    labelClass: "text-teal-900",
-    badgeBg: "bg-teal-600 text-white",
-    iconBg: "bg-teal-100 text-teal-700",
+    canvasBg: "from-[#d2f5ef] via-[#eefcfa] to-[#d9f3ff]",
+    orbA: "bg-teal-300/45",
+    orbB: "bg-emerald-300/40",
+    topBar: "from-teal-400 via-emerald-500 to-sky-500",
+    stageAccent: "from-teal-500 via-emerald-500 to-sky-500",
+    chipBg: "bg-teal-100 text-teal-900 border border-teal-200/90",
+    badgeGrad: "from-teal-500 to-emerald-600 text-white",
+    bulletBg: "bg-gradient-to-r from-teal-50/90 to-white",
+    bulletBorder: "border-teal-200/85 hover:border-teal-400",
+    highlightBg: "bg-gradient-to-r from-emerald-50 to-teal-50 text-teal-950",
+    highlightBorder: "border-teal-200/90",
+    highlightIconBg: "bg-teal-600 text-white",
+    showcaseBar: "from-teal-700 to-emerald-700",
     accentText: "text-teal-700",
     Icon: CheckSquare,
   },
   kuis: {
-    bg: "from-[#eef2ff] via-[#ffffff] to-[#fff1f2]",
-    bar: "bg-indigo-500",
-    labelClass: "text-indigo-900",
-    badgeBg: "bg-indigo-600 text-white",
-    iconBg: "bg-indigo-100 text-indigo-700",
+    canvasBg: "from-[#e0e4ff] via-[#f4f3ff] to-[#ffe4ee]",
+    orbA: "bg-indigo-300/50",
+    orbB: "bg-pink-300/40",
+    topBar: "from-indigo-500 via-violet-500 to-pink-500",
+    stageAccent: "from-indigo-500 via-violet-500 to-rose-500",
+    chipBg: "bg-indigo-100 text-indigo-900 border border-indigo-200/90",
+    badgeGrad: "from-indigo-500 to-violet-600 text-white",
+    bulletBg: "bg-gradient-to-r from-indigo-50/90 to-white",
+    bulletBorder: "border-indigo-200/85 hover:border-indigo-400",
+    highlightBg: "bg-gradient-to-r from-violet-50 to-pink-50 text-indigo-950",
+    highlightBorder: "border-indigo-200/90",
+    highlightIconBg: "bg-violet-600 text-white",
+    showcaseBar: "from-indigo-700 to-violet-700",
     accentText: "text-indigo-700",
     Icon: HelpCircle,
   },
 };
 
-function pickIndonesianVoice(): SpeechSynthesisVoice | null {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
-  const voices = window.speechSynthesis.getVoices();
-  return (
-    voices.find((v) => v.lang.toLowerCase() === "id-id") ||
-    voices.find((v) => v.lang.toLowerCase().startsWith("id")) ||
-    null
-  );
+function hashText(input: string): string {
+  let h = 5381;
+  for (let i = 0; i < input.length; i++) {
+    h = ((h << 5) + h) ^ input.charCodeAt(i);
+  }
+  return (h >>> 0).toString(36);
 }
 
-export const MateriPresenter: React.FC<MateriPresenterProps> = ({ pkg, onExit }) => {
+function base64ToBlobUrl(base64: string, mimeType: string): string {
+  const binary = window.atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const blob = new Blob([bytes], { type: mimeType || "audio/wav" });
+  return URL.createObjectURL(blob);
+}
+
+function pickBestIndonesianVoice(avatarStyle: "bu_guru" | "pak_guru"): SpeechSynthesisVoice | null {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
+  const voices = window.speechSynthesis.getVoices();
+  const isPak = avatarStyle === "pak_guru";
+  const scored = voices
+    .filter((v) => v.lang.toLowerCase().startsWith("id"))
+    .map((v) => {
+      const name = v.name.toLowerCase();
+      let score = 0;
+      if (v.lang.toLowerCase() === "id-id") score += 20;
+      if (name.includes("online") || name.includes("natural")) score += 30;
+      if (name.includes("google bahasa indonesia")) score += 25;
+      if (isPak && (name.includes("ardi") || name.includes("male") || name.includes("pria"))) score += 18;
+      if (!isPak && (name.includes("gadis") || name.includes("damayanti") || name.includes("female"))) score += 18;
+      return { voice: v, score };
+    })
+    .sort((a, b) => b.score - a.score);
+  return scored[0]?.voice || null;
+}
+
+export const MateriPresenter: React.FC<MateriPresenterProps> = ({
+  pkg,
+  onExit,
+  getAuthToken,
+}) => {
   const [slideIdx, setSlideIdx] = useState(0);
   const [showGuru, setShowGuru] = useState(true);
   const [showSlideNav, setShowSlideNav] = useState(false);
+  const [expandNarration, setExpandNarration] = useState(false);
   const [autoSpeak, setAutoSpeak] = useState(false);
-  const [speechRate, setSpeechRate] = useState(0.86);
+  const [speechRate, setSpeechRate] = useState(1.0);
+  const [isLoadingAudio, setIsLoadingAudio] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
-  const [speechSupported] = useState(
-    () => typeof window !== "undefined" && "speechSynthesis" in window
-  );
+  const [voiceEngine, setVoiceEngine] = useState<"ai" | "fallback" | null>(null);
 
   // Per-slide interactive states
   const [revealedSlides, setRevealedSlides] = useState<Record<string, boolean>>({});
   const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
 
   const mountedRef = useRef(true);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioCacheRef = useRef<Map<string, string>>(new Map());
+  const abortFetchRef = useRef<AbortController | null>(null);
   const speechQueueRef = useRef<string[]>([]);
   const speechPauseTimerRef = useRef<number | null>(null);
   const speechSessionRef = useRef(0);
+  const mainScrollRef = useRef<HTMLElement | null>(null);
+
   const slide = pkg.slides[slideIdx];
   const total = pkg.slides.length;
+  const avatarStyle = pkg.params.avatarStyle === "pak_guru" ? "pak_guru" : "bu_guru";
 
   const stopSpeech = useCallback(() => {
     speechSessionRef.current += 1;
     speechQueueRef.current = [];
+    if (abortFetchRef.current) {
+      abortFetchRef.current.abort();
+      abortFetchRef.current = null;
+    }
     if (speechPauseTimerRef.current !== null) {
       window.clearTimeout(speechPauseTimerRef.current);
       speechPauseTimerRef.current = null;
+    }
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+      audioRef.current = null;
     }
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
     if (mountedRef.current) {
+      setIsLoadingAudio(false);
       setIsSpeaking(false);
       setIsPaused(false);
     }
   }, []);
 
-  const speakText = useCallback(
-    (text: string) => {
-      if (!speechSupported || !text.trim()) return;
-      stopSpeech();
-      const sessionId = speechSessionRef.current;
+  const speakWithBrowserFallback = useCallback(
+    (text: string, sessionId: number) => {
+      if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+        if (mountedRef.current && speechSessionRef.current === sessionId) {
+          setIsLoadingAudio(false);
+          setIsSpeaking(false);
+        }
+        return;
+      }
       const sentences = text
+        .replace(/[*#_`~]+/g, "")
         .replace(/\s+/g, " ")
         .trim()
         .split(/(?<=[.!?])\s+/)
@@ -194,7 +315,9 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({ pkg, onExit })
       if (sentences.length === 0) return;
 
       speechQueueRef.current = sentences;
-      const idVoice = pickIndonesianVoice();
+      const bestVoice = pickBestIndonesianVoice(avatarStyle);
+      setVoiceEngine("fallback");
+      setIsLoadingAudio(false);
 
       const speakNext = () => {
         if (!mountedRef.current || speechSessionRef.current !== sessionId) return;
@@ -206,9 +329,9 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({ pkg, onExit })
         }
         const utter = new SpeechSynthesisUtterance(nextSentence);
         utter.lang = "id-ID";
-        utter.rate = speechRate;
-        utter.pitch = 1.02;
-        if (idVoice) utter.voice = idVoice;
+        utter.rate = Math.max(0.75, Math.min(1.2, speechRate * 0.92));
+        utter.pitch = avatarStyle === "pak_guru" ? 0.92 : 1.04;
+        if (bestVoice) utter.voice = bestVoice;
         utter.onstart = () => {
           if (mountedRef.current && speechSessionRef.current === sessionId) {
             setIsSpeaking(true);
@@ -222,8 +345,7 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({ pkg, onExit })
             setIsPaused(false);
             return;
           }
-          // Natural calm teacher breath pause between sentences
-          speechPauseTimerRef.current = window.setTimeout(speakNext, 450);
+          speechPauseTimerRef.current = window.setTimeout(speakNext, 340);
         };
         utter.onerror = () => {
           if (mountedRef.current && speechSessionRef.current === sessionId) {
@@ -238,42 +360,180 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({ pkg, onExit })
       setIsPaused(false);
       speakNext();
     },
-    [speechRate, speechSupported, stopSpeech]
+    [avatarStyle, speechRate]
   );
 
-  const togglePauseSpeech = () => {
-    if (!speechSupported) return;
-    if (isSpeaking && !isPaused) {
-      window.speechSynthesis.pause();
-      setIsPaused(true);
-    } else if (isPaused) {
-      window.speechSynthesis.resume();
+  const playBlobUrl = useCallback(
+    (blobUrl: string, sessionId: number) => {
+      if (!mountedRef.current || speechSessionRef.current !== sessionId) return;
+      const audio = new Audio(blobUrl);
+      audio.playbackRate = speechRate;
+      audioRef.current = audio;
+
+      audio.onplay = () => {
+        if (mountedRef.current && speechSessionRef.current === sessionId) {
+          setVoiceEngine("ai");
+          setIsLoadingAudio(false);
+          setIsSpeaking(true);
+          setIsPaused(false);
+        }
+      };
+      audio.onended = () => {
+        if (mountedRef.current && speechSessionRef.current === sessionId) {
+          audioRef.current = null;
+          setIsSpeaking(false);
+          setIsPaused(false);
+        }
+      };
+      audio.onerror = () => {
+        if (mountedRef.current && speechSessionRef.current === sessionId) {
+          audioRef.current = null;
+          setIsLoadingAudio(false);
+          setIsSpeaking(false);
+          setIsPaused(false);
+        }
+      };
+
+      audio.play().catch(() => {
+        if (mountedRef.current && speechSessionRef.current === sessionId) {
+          audioRef.current = null;
+          setIsLoadingAudio(false);
+          setIsSpeaking(false);
+        }
+      });
+    },
+    [speechRate]
+  );
+
+  const speakText = useCallback(
+    async (text: string) => {
+      const clean = text.replace(/[*#_`~]+/g, "").replace(/\s+/g, " ").trim();
+      if (!clean || !slide) return;
+      stopSpeech();
+      const sessionId = speechSessionRef.current;
+      const cacheKey = `${slide.id}:${avatarStyle}:${hashText(clean)}`;
+      const cachedUrl = audioCacheRef.current.get(cacheKey);
+      if (cachedUrl) {
+        playBlobUrl(cachedUrl, sessionId);
+        return;
+      }
+
+      setIsLoadingAudio(true);
       setIsPaused(false);
-    } else if (slide) {
-      speakText(slide.narration);
+      setVoiceEngine(null);
+
+      try {
+        const token = getAuthToken ? await getAuthToken() : null;
+        if (!mountedRef.current || speechSessionRef.current !== sessionId) return;
+
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        if (token) headers.Authorization = `Bearer ${token}`;
+
+        const controller = new AbortController();
+        abortFetchRef.current = controller;
+
+        const res = await fetch("/api/tts", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ text: clean, avatarStyle }),
+          signal: controller.signal,
+        });
+        abortFetchRef.current = null;
+
+        if (!mountedRef.current || speechSessionRef.current !== sessionId) return;
+        if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
+
+        const data = (await res.json()) as {
+          ok?: boolean;
+          audioBase64?: string;
+          mimeType?: string;
+        };
+        if (!data.ok || !data.audioBase64) throw new Error("Audio kosong");
+
+        const blobUrl = base64ToBlobUrl(data.audioBase64, data.mimeType || "audio/wav");
+        audioCacheRef.current.set(cacheKey, blobUrl);
+        playBlobUrl(blobUrl, sessionId);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        if (!mountedRef.current || speechSessionRef.current !== sessionId) return;
+        speakWithBrowserFallback(clean, sessionId);
+      }
+    },
+    [avatarStyle, getAuthToken, playBlobUrl, slide, speakWithBrowserFallback, stopSpeech]
+  );
+
+  // Sync live playbackRate when user taps speed toggle during AI audio playback
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.playbackRate = speechRate;
+    }
+  }, [speechRate]);
+
+  const togglePauseSpeech = () => {
+    if (isLoadingAudio) {
+      stopSpeech();
+      return;
+    }
+    if (audioRef.current) {
+      if (isSpeaking && !isPaused) {
+        audioRef.current.pause();
+        setIsPaused(true);
+      } else if (isPaused) {
+        audioRef.current.play().catch(() => undefined);
+        setIsPaused(false);
+      }
+      return;
+    }
+    if (voiceEngine === "fallback" && typeof window !== "undefined" && "speechSynthesis" in window) {
+      if (isSpeaking && !isPaused) {
+        window.speechSynthesis.pause();
+        setIsPaused(true);
+        return;
+      }
+      if (isPaused) {
+        window.speechSynthesis.resume();
+        setIsPaused(false);
+        return;
+      }
+    }
+    if (slide) {
+      void speakText(slide.narration);
     }
   };
 
   useEffect(() => {
     mountedRef.current = true;
+    const cache = audioCacheRef.current;
     return () => {
       mountedRef.current = false;
       speechSessionRef.current += 1;
+      if (abortFetchRef.current) abortFetchRef.current.abort();
       if (speechPauseTimerRef.current !== null) {
         window.clearTimeout(speechPauseTimerRef.current);
+      }
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
       }
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         window.speechSynthesis.cancel();
       }
+      cache.forEach((url) => URL.revokeObjectURL(url));
+      cache.clear();
     };
   }, []);
 
   useEffect(() => {
     stopSpeech();
+    setExpandNarration(false);
+    setVoiceEngine(null);
+    if (mainScrollRef.current) {
+      mainScrollRef.current.scrollTo({ top: 0, behavior: "smooth" });
+    }
     if (autoSpeak && slide?.narration) {
       const timer = window.setTimeout(() => {
-        speakText(slide.narration);
-      }, 280);
+        void speakText(slide.narration);
+      }, 320);
       return () => window.clearTimeout(timer);
     }
   }, [slideIdx, autoSpeak, slide?.narration, speakText, stopSpeech]);
@@ -325,34 +585,57 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({ pkg, onExit })
   const hasRichVisual = Boolean(
     labMeta || animatedSvgUrl || simEmbedUrl || hasFlowSteps || videoEmbed || imageUrl
   );
-  const teacherName = pkg.params.avatarStyle === "pak_guru" ? "Pak Guru" : "Bu Guru";
+  const teacherName = avatarStyle === "pak_guru" ? "Pak Guru" : "Bu Guru";
 
-  const avatarPose: AvatarPose = isSpeaking && !isPaused
-    ? "talking"
-    : quizCorrect || isRevealed
-      ? "happy"
-      : labMeta || animatedSvgUrl || simEmbedUrl || hasFlowSteps
-        ? "pointing"
-        : "idle";
+  const avatarPose: AvatarPose =
+    isSpeaking && !isPaused
+      ? "talking"
+      : quizCorrect || isRevealed
+        ? "happy"
+        : labMeta || animatedSvgUrl || simEmbedUrl || hasFlowSteps
+          ? "pointing"
+          : "idle";
 
   const theme = SLIDE_THEMES[slide.kind] || SLIDE_THEMES.materi;
   const ThemeIcon = theme.Icon;
   const progressPct = total > 0 ? Math.round(((slideIdx + 1) / total) * 100) : 0;
+  const isCover = slide.kind === "cover";
+  const narrationIsLong = slide.narration.length > 170;
 
   return (
-    <div className={`min-h-screen w-full bg-gradient-to-br ${theme.bg} text-slate-900 flex flex-col transition-colors duration-300`}>
-      {/* Dark Navy Classroom Projector Header */}
-      <header className="h-14 sm:h-16 bg-[#0b1f3a] text-white px-4 sm:px-6 flex items-center justify-between gap-3 shrink-0 shadow-md">
+    <div
+      className={`relative min-h-screen lg:h-screen lg:overflow-hidden w-full bg-gradient-to-br ${theme.canvasBg} text-slate-900 flex flex-col transition-colors duration-500`}
+    >
+      {/* Decorative Ambient Orbs & Subtle Dot Texture */}
+      <div
+        className="pointer-events-none absolute inset-0 opacity-[0.22]"
+        style={{
+          backgroundImage: isCover
+            ? "radial-gradient(rgba(255,255,255,0.45) 1px, transparent 1px)"
+            : "radial-gradient(rgba(15,23,42,0.22) 1px, transparent 1px)",
+          backgroundSize: "24px 24px",
+        }}
+      />
+      <div
+        className={`pointer-events-none absolute -top-24 -left-24 w-80 h-80 rounded-full blur-3xl ${theme.orbA}`}
+      />
+      <div
+        className={`pointer-events-none absolute bottom-12 -right-20 w-96 h-96 rounded-full blur-3xl ${theme.orbB}`}
+      />
+
+      {/* Sleek Classroom Projector Header */}
+      <header className="relative z-20 h-14 bg-[#09152b]/92 backdrop-blur-md text-white px-4 sm:px-6 flex items-center justify-between gap-3 shrink-0 border-b border-white/10 shadow-lg">
         <div className="flex items-center gap-3 min-w-0">
-          <span className="px-2.5 py-1 rounded-full bg-amber-400 text-[#0b1f3a] font-mono font-bold text-xs tabular-nums shrink-0">
+          <span className="px-2.5 py-1 rounded-full bg-gradient-to-r from-amber-400 to-orange-400 text-[#09152b] font-mono font-extrabold text-xs tabular-nums shrink-0 shadow-sm">
             {slideIdx + 1} / {total}
           </span>
           <div className="min-w-0">
-            <h1 className="font-lentera font-bold text-sm sm:text-base truncate leading-tight">
+            <h1 className="font-lentera font-bold text-sm sm:text-[15px] truncate leading-tight">
               {pkg.title}
             </h1>
-            <p className="text-[11px] text-sky-200 truncate hidden sm:block">
-              Kelas {pkg.params.kelas} · {pkg.params.mapel} · {getSlideKindLabel(slide.kind)}
+            <p className="text-[11px] text-sky-200/90 truncate hidden sm:block">
+              Kelas {pkg.params.kelas} · {pkg.params.mapel}
+              {pkg.params.detailMode === "sederhana" ? " · Versi Sederhana" : " · Versi Lengkap"}
             </p>
           </div>
         </div>
@@ -363,49 +646,46 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({ pkg, onExit })
             onClick={() => setShowSlideNav((v) => !v)}
             className={`h-8 px-2.5 sm:px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 border transition ${
               showSlideNav
-                ? "bg-amber-400 border-amber-300 text-[#0b1f3a]"
-                : "bg-white/10 border-white/20 text-white hover:bg-white/20"
+                ? "bg-amber-400 border-amber-300 text-[#09152b]"
+                : "bg-white/10 border-white/15 text-white hover:bg-white/20"
             }`}
-            title="Buka daftar slide untuk pindah cepat"
           >
             <LayoutGrid className="w-3.5 h-3.5" />
             <span className="hidden md:inline">Daftar Slide</span>
           </button>
-          {speechSupported && (
-            <>
-              <button
-                type="button"
-                onClick={() => setAutoSpeak((v) => !v)}
-                className={`h-8 px-2.5 sm:px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 border transition ${
-                  autoSpeak
-                    ? "bg-emerald-500 border-emerald-400 text-white"
-                    : "bg-white/10 border-white/20 text-sky-100 hover:bg-white/20"
-                }`}
-                title="Otomatis bacakan narasi saat pindah slide"
-              >
-                {autoSpeak ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-                <span className="hidden md:inline">Auto-Baca</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const idx = SPEEDS.indexOf(speechRate);
-                  setSpeechRate(SPEEDS[(idx + 1) % SPEEDS.length]);
-                }}
-                className="h-8 px-2.5 rounded-full bg-white/10 border border-white/20 hover:bg-white/20 text-[11px] font-mono font-bold text-white transition"
-                title="Ubah kecepatan suara guru"
-              >
-                {speechRate}×
-              </button>
-            </>
-          )}
+          <button
+            type="button"
+            onClick={() => setAutoSpeak((v) => !v)}
+            className={`h-8 px-2.5 sm:px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 border transition ${
+              autoSpeak
+                ? "bg-emerald-500 border-emerald-400 text-white"
+                : "bg-white/10 border-white/15 text-sky-100 hover:bg-white/20"
+            }`}
+            title="Otomatis bacakan narasi saat pindah slide"
+          >
+            {autoSpeak ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+            <span className="hidden md:inline">Auto-Baca</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const idx = SPEEDS.indexOf(speechRate);
+              setSpeechRate(SPEEDS[(idx + 1) % SPEEDS.length]);
+            }}
+            className="h-8 px-2.5 rounded-full bg-white/10 border border-white/15 hover:bg-white/20 text-[11px] font-mono font-bold text-white transition tabular-nums"
+            title="Ubah kecepatan suara guru"
+          >
+            {speechRate}×
+          </button>
           <button
             type="button"
             onClick={() => setShowGuru((v) => !v)}
-            className="h-8 px-2.5 sm:px-3 rounded-full bg-white/10 border border-white/20 hover:bg-white/20 text-[11px] font-semibold text-white inline-flex items-center gap-1.5 transition"
+            className="h-8 px-2.5 sm:px-3 rounded-full bg-white/10 border border-white/15 hover:bg-white/20 text-[11px] font-semibold text-white inline-flex items-center gap-1.5 transition"
           >
             {showGuru ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-            <span className="hidden md:inline">{showGuru ? "Sembunyikan Guru" : "Tampilkan Guru"}</span>
+            <span className="hidden md:inline">
+              {showGuru ? "Sembunyikan Guru" : "Tampilkan Guru"}
+            </span>
           </button>
           <button
             type="button"
@@ -413,7 +693,7 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({ pkg, onExit })
               stopSpeech();
               onExit();
             }}
-            className="h-8 px-3 rounded-full bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold inline-flex items-center gap-1 transition"
+            className="h-8 px-3 rounded-full bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold inline-flex items-center gap-1 transition shadow-sm"
           >
             <X className="w-3.5 h-3.5" />
             <span>Keluar</span>
@@ -421,18 +701,18 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({ pkg, onExit })
         </div>
       </header>
 
-      {/* Classroom Progress Bar */}
-      <div className="h-1.5 w-full bg-slate-200/80 shrink-0 overflow-hidden">
+      {/* Gradient Progress Rail */}
+      <div className="relative z-20 h-1.5 w-full bg-slate-900/15 shrink-0 overflow-hidden">
         <div
-          className={`h-full ${theme.bar} transition-all duration-300`}
+          className={`h-full bg-gradient-to-r ${theme.topBar} transition-all duration-500`}
           style={{ width: `${progressPct}%` }}
         />
       </div>
 
       {/* Collapsible Slide Navigator Strip */}
       {showSlideNav && (
-        <div className="bg-white/95 border-b border-slate-200 px-4 sm:px-6 py-3 shrink-0 shadow-sm">
-          <div className="max-w-[1380px] mx-auto flex gap-2 overflow-x-auto pb-1">
+        <div className="relative z-20 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 sm:px-6 py-3 shrink-0 shadow-md">
+          <div className="max-w-[1400px] mx-auto flex gap-2 overflow-x-auto pb-1">
             {pkg.slides.map((s, idx) => {
               const t = SLIDE_THEMES[s.kind] || SLIDE_THEMES.materi;
               const NavIcon = t.Icon;
@@ -447,15 +727,21 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({ pkg, onExit })
                   }}
                   className={`shrink-0 w-44 rounded-2xl border p-2.5 text-left transition ${
                     active
-                      ? "bg-[#0b1f3a] border-[#0b1f3a] text-white shadow-sm"
+                      ? "bg-[#09152b] border-[#09152b] text-white shadow-md"
                       : "bg-slate-50 border-slate-200 text-slate-800 hover:border-blue-400 hover:bg-blue-50"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1.5 mb-1">
-                    <span className={`text-[10px] font-mono font-bold tabular-nums ${active ? "text-amber-300" : "text-slate-500"}`}>
+                    <span
+                      className={`text-[10px] font-mono font-bold tabular-nums ${
+                        active ? "text-amber-300" : "text-slate-500"
+                      }`}
+                    >
                       {idx + 1}. {getSlideKindLabel(s.kind)}
                     </span>
-                    <NavIcon className={`w-3.5 h-3.5 shrink-0 ${active ? "text-amber-300" : t.accentText}`} />
+                    <NavIcon
+                      className={`w-3.5 h-3.5 shrink-0 ${active ? "text-amber-300" : t.accentText}`}
+                    />
                   </div>
                   <p className="text-xs font-bold line-clamp-1 leading-snug">{s.title}</p>
                 </button>
@@ -465,58 +751,78 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({ pkg, onExit })
         </div>
       )}
 
-      {/* Main Projector Slide Stage */}
-      <main className="flex-1 w-full max-w-[1380px] mx-auto px-4 sm:px-8 py-5 sm:py-7 flex flex-col gap-5 justify-between">
+      {/* Main Scrollable Slide Stage (Never pushes Bottom Dock off viewport!) */}
+      <main
+        ref={mainScrollRef}
+        className="relative z-10 flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-5"
+      >
         <div
           key={slide.id}
-          className={`flex-1 grid gap-6 items-start animate-slide-enter ${
-            hasRichVisual && slide.kind !== "cover" ? "grid-cols-1 lg:grid-cols-12" : "grid-cols-1"
-          }`}
+          className="max-w-[1400px] mx-auto w-full animate-slide-enter"
         >
-          {/* Slide Text Column */}
-          {slide.kind === "cover" ? (
-            <div className="max-w-5xl mx-auto w-full space-y-6 py-2 sm:py-6">
-              <div className="relative overflow-hidden rounded-[32px] bg-gradient-to-br from-[#0b1f3a] via-[#12386b] to-[#0f4c5c] text-white p-7 sm:p-12 shadow-xl">
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
-                  <div className={`${showGuru ? "md:col-span-8" : "md:col-span-12 text-center"} space-y-4`}>
-                    <div className={`inline-flex items-center gap-2 text-xs sm:text-sm font-bold tracking-wide ${theme.labelClass}`}>
+          {isCover ? (
+            <div className="max-w-5xl mx-auto w-full space-y-5 py-1 sm:py-3">
+              <div className="relative overflow-hidden rounded-[32px] bg-gradient-to-br from-[#0e2654] via-[#173a78] to-[#0d546e] text-white p-7 sm:p-11 border border-white/15 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.55)]">
+                <div className="pointer-events-none absolute -top-20 -right-20 w-72 h-72 rounded-full bg-amber-400/20 blur-3xl" />
+                <div className="pointer-events-none absolute -bottom-24 -left-16 w-72 h-72 rounded-full bg-sky-400/20 blur-3xl" />
+                <div className="relative grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+                  <div
+                    className={`${
+                      showGuru ? "md:col-span-8" : "md:col-span-12 text-center"
+                    } space-y-4`}
+                  >
+                    <div
+                      className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold tracking-wide ${theme.chipBg}`}
+                    >
                       <Sparkles className="w-4 h-4" />
                       <span>
                         Kelas {pkg.params.kelas} SD · Fase {pkg.params.fase} · {pkg.params.mapel}
                       </span>
                     </div>
-                    <h2 className="font-lentera font-extrabold text-3xl sm:text-5xl tracking-tight leading-[1.12] text-white">
+                    <h2 className="font-lentera font-extrabold text-3xl sm:text-5xl tracking-tight leading-[1.12] text-white drop-shadow-sm">
                       {slide.title}
                     </h2>
                     {slide.highlight && (
-                      <p className="text-base sm:text-xl text-sky-100 leading-relaxed max-w-2xl">
+                      <p className="text-base sm:text-xl text-sky-100/95 leading-relaxed max-w-2xl">
                         {slide.highlight}
                       </p>
                     )}
-                    <div className={`text-xs sm:text-sm text-sky-200/90 font-medium pt-1 ${showGuru ? "" : "mx-auto"}`}>
-                      {total} slide interaktif · Bersama {teacherName}
+                    <div className="flex flex-wrap items-center gap-2 pt-1 text-xs sm:text-sm text-sky-200 font-semibold">
+                      <span className="px-3 py-1 rounded-full bg-white/10 border border-white/15">
+                        {total} Slide Interaktif
+                      </span>
+                      <span className="px-3 py-1 rounded-full bg-white/10 border border-white/15">
+                        Bersama {teacherName}
+                      </span>
+                      <span className="px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300/30 text-amber-200">
+                        Suara AI Alami
+                      </span>
                     </div>
                   </div>
                   {showGuru && (
-                    <div className="md:col-span-4 flex flex-col items-center justify-center gap-2">
-                      <div className="rounded-3xl bg-white/10 border border-white/15 p-4 backdrop-blur-sm">
-                        <TeacherAvatar style={pkg.params.avatarStyle} pose="happy" size="md" />
+                    <div className="md:col-span-4 flex flex-col items-center justify-center gap-2.5">
+                      <div className="rounded-[28px] bg-white/12 border border-white/20 p-4 backdrop-blur-md shadow-xl">
+                        <TeacherAvatar style={avatarStyle} pose="happy" size="md" />
                       </div>
-                      <span className="text-xs font-bold text-amber-200">Halo, bersama {teacherName}!</span>
+                      <span className="text-xs font-bold text-amber-200">
+                        Halo anak-anak, siap belajar!
+                      </span>
                     </div>
                   )}
                 </div>
               </div>
 
               {slide.bullets.length > 0 && (
-                <ul className="grid grid-cols-1 md:grid-cols-2 gap-3 text-base sm:text-lg text-slate-800 leading-relaxed">
+                <ul className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm sm:text-base leading-relaxed">
                   {slide.bullets.map((b, i) => (
                     <li
                       key={i}
-                      style={{ animationDelay: `${Math.min(i * 90, 450)}ms` }}
-                      className="flex items-start gap-3 bg-white border border-slate-200/90 rounded-2xl px-4 py-3.5 shadow-sm animate-bullet-pop"
+                      style={{ animationDelay: `${Math.min(i * 80, 400)}ms` }}
+                      className={`flex items-start gap-3.5 rounded-2xl border px-4 py-3.5 shadow-sm transition animate-bullet-pop ${theme.bulletBg} ${theme.bulletBorder}`}
                     >
-                      <span className={`w-7 h-7 rounded-full ${theme.badgeBg} text-xs font-extrabold grid place-items-center shrink-0 mt-0.5 tabular-nums`}>
+                      <span
+                        className={`w-7 h-7 rounded-xl bg-gradient-to-br ${theme.badgeGrad} text-xs font-extrabold grid place-items-center shrink-0 mt-0.5 tabular-nums shadow-sm`}
+                      >
                         {i + 1}
                       </span>
                       <span>{b}</span>
@@ -526,330 +832,421 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({ pkg, onExit })
               )}
             </div>
           ) : (
-            <div
-              className={`${
-                hasRichVisual ? "lg:col-span-5" : "max-w-4xl mx-auto w-full"
-              } space-y-5`}
-            >
-              <div className="flex items-center gap-2.5">
-                <div className={`w-9 h-9 rounded-2xl ${theme.iconBg} grid place-items-center shrink-0`}>
-                  <ThemeIcon className="w-5 h-5" />
-                </div>
-                <span className={`text-xs sm:text-sm font-extrabold tracking-wide uppercase ${theme.labelClass}`}>
-                  {getSlideKindLabel(slide.kind)}
-                </span>
-              </div>
+            /* Framed Modern Classroom Stage Card */
+            <div className="relative overflow-hidden rounded-[28px] bg-white/95 backdrop-blur-sm border border-white shadow-[0_20px_50px_-20px_rgba(15,23,42,0.2)]">
+              {/* Vibrant Top Accent Ribbon */}
+              <div className={`h-2 w-full bg-gradient-to-r ${theme.stageAccent}`} />
 
-              <h2 className="font-lentera font-extrabold text-[#0b1f3a] tracking-tight leading-tight text-2xl sm:text-4xl">
-                {slide.title}
-              </h2>
-
-              {slide.highlight && (
-                <div className="rounded-2xl bg-amber-50 border border-amber-200/90 px-5 py-3.5 text-sm sm:text-lg font-bold text-amber-950 shadow-sm text-left flex items-start gap-3">
-                  <Lightbulb className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                  <span>{slide.highlight}</span>
-                </div>
-              )}
-
-              {slide.bullets.length > 0 && slide.kind !== "kuis" && (
-                <ul className="space-y-3 text-base sm:text-xl text-slate-800 leading-relaxed">
-                  {slide.bullets.map((b, i) => (
-                    <li
-                      key={i}
-                      style={{ animationDelay: `${Math.min(i * 90, 450)}ms` }}
-                      className="flex items-start gap-3.5 bg-white/95 border border-slate-200/90 rounded-2xl px-4 py-3.5 shadow-sm animate-bullet-pop"
+              <div
+                className={`p-4 sm:p-6 lg:p-7 grid gap-5 lg:gap-6 items-start ${
+                  hasRichVisual ? "grid-cols-1 lg:grid-cols-12" : "grid-cols-1"
+                }`}
+              >
+                {/* Text Column */}
+                <div
+                  className={`${
+                    hasRichVisual ? "lg:col-span-5" : "max-w-4xl mx-auto w-full"
+                  } space-y-4`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div
+                      className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-extrabold tracking-wide uppercase ${theme.chipBg}`}
                     >
-                      <span className={`w-7 h-7 rounded-full ${theme.badgeBg} text-xs font-extrabold grid place-items-center shrink-0 mt-0.5 tabular-nums`}>
-                        {i + 1}
+                      <ThemeIcon className="w-3.5 h-3.5" />
+                      <span>{getSlideKindLabel(slide.kind)}</span>
+                    </div>
+                    <span className="text-[11px] font-mono font-bold text-slate-400 tabular-nums">
+                      SLIDE {String(slideIdx + 1).padStart(2, "0")}
+                    </span>
+                  </div>
+
+                  <h2 className="font-lentera font-extrabold text-[#0b1f3a] tracking-tight leading-[1.15] text-2xl sm:text-3xl lg:text-[34px]">
+                    {slide.title}
+                  </h2>
+
+                  {slide.highlight && (
+                    <div
+                      className={`rounded-2xl border px-4 py-3 text-sm sm:text-base font-bold shadow-sm flex items-start gap-3 ${theme.highlightBg} ${theme.highlightBorder}`}
+                    >
+                      <span
+                        className={`w-7 h-7 rounded-xl grid place-items-center shrink-0 mt-0.5 shadow-sm ${theme.highlightIconBg}`}
+                      >
+                        <Lightbulb className="w-4 h-4" />
                       </span>
-                      <span>{b}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
+                      <span className="leading-snug">{slide.highlight}</span>
+                    </div>
+                  )}
 
-            {/* Reveal Card (Tebak-tebakan) */}
-            {slide.revealCard && (
-              <div className="rounded-3xl bg-gradient-to-br from-indigo-50 to-sky-50 border-2 border-indigo-200 p-5 space-y-3 text-left shadow-sm">
-                <p className="text-xs font-extrabold uppercase tracking-wider text-indigo-700">
-                  Tebak-Tebakan Kelas
-                </p>
-                <p className="text-base sm:text-xl font-bold text-slate-900">
-                  {slide.revealCard.question}
-                </p>
-                {isRevealed ? (
-                  <div className="rounded-2xl bg-emerald-100 border border-emerald-300 px-4 py-3 text-base sm:text-lg font-bold text-emerald-900">
-                    {slide.revealCard.answer}
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setRevealedSlides((prev) => ({ ...prev, [slide.id]: true }))
-                    }
-                    className="h-10 px-5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm transition"
-                  >
-                    Lihat Jawaban
-                  </button>
-                )}
-              </div>
-            )}
+                  {slide.bullets.length > 0 && slide.kind !== "kuis" && (
+                    <ul className="space-y-2.5 text-sm sm:text-[15.5px] text-slate-800 leading-relaxed">
+                      {slide.bullets.map((b, i) => (
+                        <li
+                          key={i}
+                          style={{ animationDelay: `${Math.min(i * 75, 420)}ms` }}
+                          className={`flex items-start gap-3 border rounded-2xl px-3.5 py-3 shadow-[0_4px_14px_-8px_rgba(15,23,42,0.16)] transition animate-bullet-pop ${theme.bulletBg} ${theme.bulletBorder}`}
+                        >
+                          <span
+                            className={`w-7 h-7 rounded-xl bg-gradient-to-br ${theme.badgeGrad} text-xs font-extrabold grid place-items-center shrink-0 mt-0.5 tabular-nums shadow-sm`}
+                          >
+                            {i + 1}
+                          </span>
+                          <span>{b}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
 
-            {/* Interactive Mini Quiz */}
-            {slide.quiz && (
-              <div className="rounded-3xl bg-white border-2 border-blue-200 p-5 sm:p-6 space-y-4 shadow-sm text-left">
-                <p className="text-lg sm:text-2xl font-extrabold text-[#0b1f3a] leading-snug">
-                  {slide.quiz.question}
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {slide.quiz.options.map((opt, idx) => {
-                    const isSelected = pickedQuizIdx === idx;
-                    const isRight = idx === slide.quiz!.answerIndex;
-                    let cls =
-                      "bg-slate-50 border-slate-200 text-slate-900 hover:border-blue-400 hover:bg-blue-50";
-                    if (quizAnswered) {
-                      if (isRight) {
-                        cls = "bg-emerald-100 border-emerald-500 text-emerald-950 font-bold";
-                      } else if (isSelected && !isRight) {
-                        cls = "bg-rose-100 border-rose-500 text-rose-950";
-                      } else {
-                        cls = "bg-slate-50 border-slate-200 text-slate-500 opacity-75";
-                      }
-                    }
-                    return (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() =>
-                          setQuizAnswers((prev) => ({ ...prev, [slide.id]: idx }))
-                        }
-                        className={`rounded-2xl border-2 p-4 text-left text-base sm:text-lg flex items-center gap-3 transition ${cls}`}
-                      >
-                        <span className="w-8 h-8 rounded-full bg-white border border-slate-300 text-sm font-extrabold text-slate-800 grid place-items-center shrink-0">
-                          {String.fromCharCode(65 + idx)}
-                        </span>
-                        <span className="flex-1">{opt}</span>
-                        {quizAnswered && isRight && (
-                          <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
-                        )}
-                        {quizAnswered && isSelected && !isRight && (
-                          <XCircle className="w-6 h-6 text-rose-600 shrink-0" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-                {quizAnswered && (
-                  <div
-                    className={`rounded-2xl p-4 text-sm sm:text-base font-medium border ${
-                      quizCorrect
-                        ? "bg-emerald-50 border-emerald-300 text-emerald-900"
-                        : "bg-amber-50 border-amber-300 text-amber-950"
-                    }`}
-                  >
-                    <strong className="font-extrabold">
-                      {quizCorrect ? "Hebat! Jawaban tepat. " : "Hampir tepat! "}
-                    </strong>
-                    {slide.quiz.explanation}
-                  </div>
-                )}
-              </div>
-            )}
-            </div>
-          )}
-
-          {/* Rich Visual / Lab / Video / Image Stage */}
-          {hasRichVisual && (
-            <div className={`${slide.kind !== "cover" ? "lg:col-span-7" : "max-w-4xl mx-auto w-full"} space-y-4`}>
-              {labMeta && (
-                <div className="rounded-3xl border-2 border-slate-200 bg-white overflow-hidden shadow-md">
-                  {labMeta.id === "tata_surya" && <TataSurya3DLab compact />}
-                  {labMeta.id === "bangun_ruang" && <BangunRuang3DLab compact />}
-                  {labMeta.id === "siklus_air" && (
-                    <div className="p-4 sm:p-5">
-                      <SiklusAirLab />
-                    </div>
-                  )}
-                  {labMeta.id === "pecahan_visual" && (
-                    <div className="p-4 sm:p-5">
-                      <PecahanVisualLab />
-                    </div>
-                  )}
-                  {labMeta.id === "rantai_makanan" && (
-                    <div className="p-4 sm:p-5">
-                      <RantaiMakananLab />
-                    </div>
-                  )}
-                  {labMeta.id === "ekosistem_air" && (
-                    <div className="p-4 sm:p-5">
-                      <EkosistemAirLab />
-                    </div>
-                  )}
-                  {labMeta.id === "pancasila_interaktif" && (
-                    <div className="p-4 sm:p-5">
-                      <PancasilaLab />
-                    </div>
-                  )}
-                  {labMeta.id === "kalimat_spok" && (
-                    <div className="p-4 sm:p-5">
-                      <KalimatSpokLab />
-                    </div>
-                  )}
-                  {labMeta.id === "gerak_dasar" && <GerakDasarPjokLab />}
-                  {labMeta.id === "pjok_pencak_silat" && <PencakSilat3DLab />}
-                  {labMeta.id === "pjok_permainan" && (
-                    <div className="p-4 sm:p-5">
-                      <PermainanOlahragaPjokLab />
-                    </div>
-                  )}
-                  {labMeta.id === "pjok_kebugaran" && (
-                    <div className="p-4 sm:p-5">
-                      <KebugaranKesehatanPjokLab />
-                    </div>
-                  )}
-                  {labMeta.id === "urutan_wudu" && (
-                    <div className="p-4 sm:p-5">
-                      <UrutanWuduLab />
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {animatedSvgUrl && (
-                <figure className="rounded-3xl bg-white border-2 border-indigo-200 p-2 sm:p-3 shadow-md space-y-1.5">
-                  <img
-                    src={animatedSvgUrl}
-                    alt={`Ilustrasi animasi ${slide.title}`}
-                    className="w-full h-auto max-h-[420px] rounded-2xl mx-auto block"
-                  />
-                  <figcaption className="text-center text-[11px] font-bold text-indigo-700">
-                    Ilustrasi Animasi AI · {slide.title}
-                  </figcaption>
-                </figure>
-              )}
-
-              {simEmbedUrl && (
-                <div className="rounded-3xl overflow-hidden border-2 border-emerald-300 bg-white shadow-md">
-                  <div className="px-4 py-2 bg-emerald-50 border-b border-emerald-200 flex items-center justify-between gap-2 text-xs font-bold text-emerald-900">
-                    <span>Simulasi Interaktif: {slide.simTitle || slide.title}</span>
-                    <a
-                      href={simEmbedUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[11px] underline text-emerald-700 shrink-0"
-                    >
-                      Buka Penuh
-                    </a>
-                  </div>
-                  <div className="aspect-[16/10] w-full bg-slate-100">
-                    <iframe
-                      src={simEmbedUrl}
-                      title={slide.simTitle || `Simulasi ${slide.title}`}
-                      className="w-full h-full border-0"
-                      sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms"
-                      allowFullScreen
-                    />
-                  </div>
-                </div>
-              )}
-
-              {!labMeta && !animatedSvgUrl && !simEmbedUrl && hasFlowSteps && slide.flowSteps && (
-                <div className="rounded-3xl border-2 border-slate-200 bg-white p-4 sm:p-6 shadow-md">
-                  <AnimatedFlowDiagram
-                    title={`Visual Interaktif: ${slide.title}`}
-                    steps={slide.flowSteps}
-                    initialLayout={slide.sceneLayout || "process"}
-                  />
-                </div>
-              )}
-
-              {videoEmbed && (
-                <div className="rounded-3xl overflow-hidden border-2 border-slate-200 bg-black shadow-md">
-                  <div className="aspect-video w-full">
-                    <iframe
-                      src={videoEmbed}
-                      title={`Video pembelajaran ${slide.title}`}
-                      className="w-full h-full border-0"
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                      referrerPolicy="strict-origin-when-cross-origin"
-                      allowFullScreen
-                    />
-                  </div>
-                  {videoWatchUrl && (
-                    <div className="px-4 py-2 bg-slate-900 text-slate-200 text-[11px] flex flex-wrap items-center justify-between gap-2">
-                      <span>Jika suara video belum terdengar, cek ikon speaker di pemutar video.</span>
-                      <a
-                        href={videoWatchUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-bold text-amber-300 hover:text-amber-200 underline shrink-0"
-                      >
-                        Buka di YouTube
-                      </a>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {imageUrl && (
-                <figure className="rounded-3xl bg-white border-2 border-slate-200 p-3 shadow-md space-y-2">
-                  <img
-                    src={imageUrl}
-                    alt={slide.imageCaption || slide.title}
-                    className="w-full max-h-[420px] object-contain rounded-2xl mx-auto"
-                  />
-                  {slide.imageCaption && (
-                    <figcaption className="text-center text-xs sm:text-sm font-semibold text-slate-600">
-                      {slide.imageCaption}
-                    </figcaption>
-                  )}
-                </figure>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Bottom Dock: Teacher Avatar + Narration + Slide Controls */}
-        <div className="flex flex-col md:flex-row items-stretch md:items-end justify-between gap-4 pt-2 border-t border-slate-200">
-          {showGuru ? (
-            <div className="flex items-end gap-3 flex-1 min-w-0">
-              <TeacherAvatar style={pkg.params.avatarStyle} pose={avatarPose} size="md" />
-              <div className="flex-1 min-w-0 rounded-3xl bg-white border-2 border-sky-200 px-4 py-3 shadow-sm space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold text-[#0b5ed7]">{teacherName}</span>
-                  {speechSupported && (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={togglePauseSpeech}
-                        className="h-7 px-3 rounded-full bg-[#0b5ed7] hover:bg-blue-700 text-white text-[11px] font-bold inline-flex items-center gap-1 transition"
-                      >
-                        {isSpeaking && !isPaused ? (
-                          <>
-                            <Pause className="w-3 h-3" />
-                            <span>Jeda</span>
-                          </>
-                        ) : (
-                          <>
-                            <Play className="w-3 h-3" />
-                            <span>{isPaused ? "Lanjut" : "Bacakan"}</span>
-                          </>
-                        )}
-                      </button>
-                      {(isSpeaking || isPaused) && (
+                  {/* Reveal Card */}
+                  {slide.revealCard && (
+                    <div className="rounded-2xl bg-gradient-to-br from-indigo-50 via-sky-50 to-white border-2 border-indigo-200/90 p-4 space-y-2.5 shadow-sm">
+                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-700">
+                        Tebak-Tebakan Kelas
+                      </p>
+                      <p className="text-sm sm:text-base font-bold text-slate-900">
+                        {slide.revealCard.question}
+                      </p>
+                      {isRevealed ? (
+                        <div className="rounded-xl bg-emerald-100 border border-emerald-300 px-3.5 py-2.5 text-sm font-bold text-emerald-900">
+                          {slide.revealCard.answer}
+                        </div>
+                      ) : (
                         <button
                           type="button"
-                          onClick={stopSpeech}
-                          className="h-7 px-2.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1 transition"
+                          onClick={() =>
+                            setRevealedSlides((prev) => ({ ...prev, [slide.id]: true }))
+                          }
+                          className="h-9 px-4 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 hover:brightness-105 text-white font-bold text-xs transition shadow-sm"
                         >
-                          <Square className="w-3 h-3" />
-                          <span>Stop</span>
+                          Lihat Jawaban
                         </button>
                       )}
                     </div>
                   )}
+
+                  {/* Interactive Mini Quiz */}
+                  {slide.quiz && (
+                    <div className="rounded-2xl bg-gradient-to-br from-indigo-50/70 via-white to-pink-50/60 border-2 border-indigo-200 p-4 sm:p-5 space-y-4 shadow-sm">
+                      <p className="text-lg sm:text-xl font-extrabold text-[#0b1f3a] leading-snug">
+                        {slide.quiz.question}
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {slide.quiz.options.map((opt, idx) => {
+                          const isSelected = pickedQuizIdx === idx;
+                          const isRight = idx === slide.quiz!.answerIndex;
+                          let cls =
+                            "bg-white border-slate-200 text-slate-900 hover:border-indigo-400 hover:bg-indigo-50";
+                          if (quizAnswered) {
+                            if (isRight) {
+                              cls =
+                                "bg-emerald-100 border-emerald-500 text-emerald-950 font-bold shadow-sm";
+                            } else if (isSelected && !isRight) {
+                              cls = "bg-rose-100 border-rose-500 text-rose-950";
+                            } else {
+                              cls = "bg-slate-50 border-slate-200 text-slate-500 opacity-75";
+                            }
+                          }
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() =>
+                                setQuizAnswers((prev) => ({ ...prev, [slide.id]: idx }))
+                              }
+                              className={`rounded-2xl border-2 p-3.5 text-left text-sm sm:text-base flex items-center gap-3 transition ${cls}`}
+                            >
+                              <span className="w-7 h-7 rounded-xl bg-white border border-slate-300 text-xs font-extrabold text-slate-800 grid place-items-center shrink-0">
+                                {String.fromCharCode(65 + idx)}
+                              </span>
+                              <span className="flex-1">{opt}</span>
+                              {quizAnswered && isRight && (
+                                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                              )}
+                              {quizAnswered && isSelected && !isRight && (
+                                <XCircle className="w-5 h-5 text-rose-600 shrink-0" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {quizAnswered && (
+                        <div
+                          className={`rounded-xl p-3.5 text-sm font-medium border ${
+                            quizCorrect
+                              ? "bg-emerald-50 border-emerald-300 text-emerald-900"
+                              : "bg-amber-50 border-amber-300 text-amber-950"
+                          }`}
+                        >
+                          <strong className="font-extrabold">
+                            {quizCorrect ? "Hebat! Jawaban tepat. " : "Hampir tepat! "}
+                          </strong>
+                          {slide.quiz.explanation}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+
+                {/* Rich Visual Showcase Column */}
+                {hasRichVisual && (
+                  <div className="lg:col-span-7 space-y-4">
+                    {labMeta && (
+                      <div className="rounded-3xl border border-slate-200/90 bg-white overflow-hidden shadow-[0_14px_34px_-16px_rgba(15,23,42,0.28)]">
+                        <div
+                          className={`px-4 py-2.5 bg-gradient-to-r ${theme.showcaseBar} text-white flex items-center justify-between gap-2`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-2.5 h-2.5 rounded-full bg-amber-300 shrink-0" />
+                            <span className="text-[11px] font-extrabold uppercase tracking-wider truncate">
+                              {labMeta.badge} · {labMeta.label}
+                            </span>
+                          </div>
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white/15 shrink-0">
+                            Interaktif
+                          </span>
+                        </div>
+                        {labMeta.id === "tata_surya" && <TataSurya3DLab compact />}
+                        {labMeta.id === "bangun_ruang" && <BangunRuang3DLab compact />}
+                        {labMeta.id === "siklus_air" && (
+                          <div className="p-3 sm:p-4 bg-gradient-to-br from-sky-50/80 to-cyan-50/40">
+                            <SiklusAirLab />
+                          </div>
+                        )}
+                        {labMeta.id === "pecahan_visual" && (
+                          <div className="p-3 sm:p-4 bg-gradient-to-br from-indigo-50/60 to-sky-50/40">
+                            <PecahanVisualLab />
+                          </div>
+                        )}
+                        {labMeta.id === "rantai_makanan" && (
+                          <div className="p-3 sm:p-4 bg-gradient-to-br from-emerald-50/60 to-amber-50/40">
+                            <RantaiMakananLab />
+                          </div>
+                        )}
+                        {labMeta.id === "ekosistem_air" && (
+                          <div className="p-3 sm:p-4 bg-gradient-to-br from-cyan-50/70 to-blue-50/40">
+                            <EkosistemAirLab />
+                          </div>
+                        )}
+                        {labMeta.id === "pancasila_interaktif" && (
+                          <div className="p-3 sm:p-4 bg-gradient-to-br from-amber-50/60 to-rose-50/40">
+                            <PancasilaLab />
+                          </div>
+                        )}
+                        {labMeta.id === "kalimat_spok" && (
+                          <div className="p-3 sm:p-4 bg-gradient-to-br from-violet-50/60 to-sky-50/40">
+                            <KalimatSpokLab />
+                          </div>
+                        )}
+                        {labMeta.id === "gerak_dasar" && <GerakDasarPjokLab />}
+                        {labMeta.id === "pjok_pencak_silat" && <PencakSilat3DLab />}
+                        {labMeta.id === "pjok_permainan" && (
+                          <div className="p-3 sm:p-4">
+                            <PermainanOlahragaPjokLab />
+                          </div>
+                        )}
+                        {labMeta.id === "pjok_kebugaran" && (
+                          <div className="p-3 sm:p-4">
+                            <KebugaranKesehatanPjokLab />
+                          </div>
+                        )}
+                        {labMeta.id === "urutan_wudu" && (
+                          <div className="p-3 sm:p-4">
+                            <UrutanWuduLab />
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {animatedSvgUrl && (
+                      <figure className="rounded-3xl bg-white border border-indigo-200 overflow-hidden shadow-md">
+                        <div className="px-4 py-2 bg-gradient-to-r from-indigo-600 to-violet-600 text-white text-[11px] font-bold">
+                          Ilustrasi Animasi AI · {slide.title}
+                        </div>
+                        <div className="p-3">
+                          <img
+                            src={animatedSvgUrl}
+                            alt={`Ilustrasi animasi ${slide.title}`}
+                            className="w-full h-auto max-h-[380px] rounded-2xl mx-auto block"
+                          />
+                        </div>
+                      </figure>
+                    )}
+
+                    {simEmbedUrl && (
+                      <div className="rounded-3xl overflow-hidden border border-emerald-300 bg-white shadow-md">
+                        <div className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 flex items-center justify-between gap-2 text-xs font-bold text-white">
+                          <span>Simulasi Interaktif: {slide.simTitle || slide.title}</span>
+                          <a
+                            href={simEmbedUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[11px] underline text-emerald-100 shrink-0"
+                          >
+                            Buka Penuh
+                          </a>
+                        </div>
+                        <div className="aspect-[16/10] w-full bg-slate-100">
+                          <iframe
+                            src={simEmbedUrl}
+                            title={slide.simTitle || `Simulasi ${slide.title}`}
+                            className="w-full h-full border-0"
+                            sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms"
+                            allowFullScreen
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {!labMeta && !animatedSvgUrl && !simEmbedUrl && hasFlowSteps && slide.flowSteps && (
+                      <div className="rounded-3xl border border-slate-200/90 bg-white overflow-hidden shadow-[0_14px_34px_-16px_rgba(15,23,42,0.25)]">
+                        <div
+                          className={`px-4 py-2.5 bg-gradient-to-r ${theme.showcaseBar} text-white flex items-center justify-between gap-2`}
+                        >
+                          <span className="text-[11px] font-extrabold uppercase tracking-wider truncate">
+                            Diagram Interaktif · {slide.title}
+                          </span>
+                        </div>
+                        <div className="p-3 sm:p-4 bg-gradient-to-br from-slate-50 to-sky-50/40">
+                          <AnimatedFlowDiagram
+                            title={`Alur: ${slide.title}`}
+                            steps={slide.flowSteps}
+                            initialLayout={slide.sceneLayout || "process"}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {videoEmbed && (
+                      <div className="rounded-3xl overflow-hidden border border-slate-200 bg-black shadow-md">
+                        <div className="aspect-video w-full">
+                          <iframe
+                            src={videoEmbed}
+                            title={`Video pembelajaran ${slide.title}`}
+                            className="w-full h-full border-0"
+                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                            referrerPolicy="strict-origin-when-cross-origin"
+                            allowFullScreen
+                          />
+                        </div>
+                        {videoWatchUrl && (
+                          <div className="px-4 py-2 bg-slate-900 text-slate-200 text-[11px] flex flex-wrap items-center justify-between gap-2">
+                            <span>Cek ikon speaker jika suara video belum terdengar.</span>
+                            <a
+                              href={videoWatchUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-bold text-amber-300 hover:text-amber-200 underline shrink-0"
+                            >
+                              Buka di YouTube
+                            </a>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {imageUrl && (
+                      <figure className="rounded-3xl bg-white border border-slate-200 p-3 shadow-md space-y-2">
+                        <img
+                          src={imageUrl}
+                          alt={slide.imageCaption || slide.title}
+                          className="w-full max-h-[380px] object-contain rounded-2xl mx-auto"
+                        />
+                        {slide.imageCaption && (
+                          <figcaption className="text-center text-xs sm:text-sm font-semibold text-slate-600">
+                            {slide.imageCaption}
+                          </figcaption>
+                        )}
+                      </figure>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </main>
+
+      {/* Pinned Bottom Dock: Always 100% Visible (Zero Clipping!) */}
+      <footer className="relative z-20 shrink-0 bg-white/95 backdrop-blur-xl border-t border-slate-200/90 shadow-[0_-10px_30px_-14px_rgba(15,23,42,0.18)] px-3 sm:px-6 py-2.5">
+        <div className="max-w-[1400px] mx-auto flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+          {showGuru ? (
+            <div className="flex items-center gap-3 flex-1 min-w-0">
+              <div className="shrink-0 hidden sm:block -my-2">
+                <TeacherAvatar style={avatarStyle} pose={avatarPose} size="sm" />
+              </div>
+              <div className="flex-1 min-w-0 rounded-2xl bg-gradient-to-r from-sky-50/90 via-white to-indigo-50/60 border border-sky-200/90 px-3.5 py-2 space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-xs font-extrabold text-[#0b5ed7]">{teacherName}</span>
+                    {voiceEngine === "ai" && (
+                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
+                        Suara AI Alami
+                      </span>
+                    )}
+                    {voiceEngine === "fallback" && (
+                      <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full">
+                        Suara Browser Cadangan
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {narrationIsLong && (
+                      <button
+                        type="button"
+                        onClick={() => setExpandNarration((v) => !v)}
+                        className="h-7 px-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-0.5 transition"
+                      >
+                        {expandNarration ? (
+                          <>
+                            <ChevronDown className="w-3 h-3" />
+                            <span>Ringkas</span>
+                          </>
+                        ) : (
+                          <>
+                            <ChevronUp className="w-3 h-3" />
+                            <span>Teks</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={togglePauseSpeech}
+                      className="h-7 px-3 rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:brightness-105 text-white text-[11px] font-bold inline-flex items-center gap-1.5 transition shadow-sm"
+                    >
+                      {isLoadingAudio ? (
+                        <>
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                          <span>Menyiapkan...</span>
+                        </>
+                      ) : isSpeaking && !isPaused ? (
+                        <>
+                          <Pause className="w-3 h-3" />
+                          <span>Jeda</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-3 h-3" />
+                          <span>{isPaused ? "Lanjut" : "Bacakan"}</span>
+                        </>
+                      )}
+                    </button>
+                    {(isSpeaking || isPaused || isLoadingAudio) && (
+                      <button
+                        type="button"
+                        onClick={stopSpeech}
+                        className="h-7 px-2.5 rounded-full bg-slate-200 hover:bg-slate-300 text-slate-800 text-[11px] font-semibold inline-flex items-center gap-1 transition"
+                      >
+                        <Square className="w-3 h-3" />
+                        <span>Stop</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <p
+                  className={`text-xs sm:text-[13px] text-slate-700 leading-snug ${
+                    expandNarration ? "max-h-28 overflow-y-auto pr-1" : "line-clamp-2"
+                  }`}
+                >
                   {slide.narration}
                 </p>
               </div>
@@ -858,13 +1255,13 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({ pkg, onExit })
             <div />
           )}
 
-          {/* Slide Navigation */}
+          {/* Crisp Navigation Buttons */}
           <div className="flex items-center justify-end gap-2 shrink-0">
             <button
               type="button"
               disabled={slideIdx === 0}
               onClick={goPrev}
-              className="h-11 px-4 rounded-full bg-white border-2 border-slate-300 hover:border-[#0b1f3a] text-[#0b1f3a] font-bold text-sm inline-flex items-center gap-1.5 disabled:opacity-40 transition"
+              className="h-10 px-4 rounded-full bg-white border border-slate-300 hover:border-[#09152b] text-[#09152b] font-bold text-xs sm:text-sm inline-flex items-center gap-1 disabled:opacity-40 transition"
             >
               <ChevronLeft className="w-4 h-4" />
               <span>Sebelumnya</span>
@@ -873,14 +1270,14 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({ pkg, onExit })
               type="button"
               disabled={slideIdx >= total - 1}
               onClick={goNext}
-              className="h-11 px-5 rounded-full bg-[#0b1f3a] hover:bg-[#13325b] text-white font-bold text-sm inline-flex items-center gap-1.5 disabled:opacity-40 transition"
+              className="h-10 px-5 rounded-full bg-gradient-to-r from-[#09152b] to-[#1d4ed8] hover:brightness-110 text-white font-bold text-xs sm:text-sm inline-flex items-center gap-1 disabled:opacity-40 transition shadow-sm"
             >
               <span>Berikutnya</span>
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
         </div>
-      </main>
+      </footer>
     </div>
   );
 };

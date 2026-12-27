@@ -52,7 +52,7 @@ interface MateriStudioSectionProps {
   onDeletePackage: (id: number) => void;
 }
 
-const SLIDE_COUNTS = [6, 7, 8, 9, 10, 12];
+const SLIDE_COUNTS = [4, 5, 6, 8, 10, 12];
 
 export const MateriStudioSection: React.FC<MateriStudioSectionProps> = ({
   params,
@@ -303,6 +303,73 @@ export const MateriStudioSection: React.FC<MateriStudioSectionProps> = ({
             <p className="text-[11px] text-muted">
               Alur otomatis: Sampul → Tujuan → Inti → Contoh → Visual → Rangkuman → Kuis.
             </p>
+          </div>
+        </div>
+
+        {/* Mode Konten: Sederhana vs Lengkap */}
+        <div className="space-y-2">
+          <span className="text-xs font-semibold text-ink block">
+            Mode Isi Materi Presentasi
+          </span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {(
+              [
+                {
+                  id: "sederhana",
+                  title: "Sederhana",
+                  badge: "Ringkas & Cepat",
+                  desc: "2–3 poin padat per slide, kalimat pendek ramah anak SD, cocok untuk pengenalan cepat atau kelas awal.",
+                  suggestedSlides: 5,
+                },
+                {
+                  id: "lengkap",
+                  title: "Lengkap",
+                  badge: "Mendalam & Detail",
+                  desc: "4–5 poin substantif per slide, studi kasus nyata, tebak-tebakan kelas, diagram alur & tips penting.",
+                  suggestedSlides: 8,
+                },
+              ] as const
+            ).map((opt) => {
+              const active = (params.detailMode || "lengkap") === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    const patch: Partial<MateriParams> = { detailMode: opt.id };
+                    if (opt.id === "sederhana" && params.slideCount > 6) {
+                      patch.slideCount = opt.suggestedSlides;
+                    } else if (opt.id === "lengkap" && params.slideCount < 6) {
+                      patch.slideCount = opt.suggestedSlides;
+                    }
+                    onChangeParams(patch);
+                  }}
+                  className={`rounded-2xl p-3.5 border text-left transition flex flex-col gap-1 ${
+                    active
+                      ? opt.id === "sederhana"
+                        ? "bg-emerald-500/12 border-emerald-400/70 shadow-[0_0_0_1px_rgba(52,211,153,0.2)]"
+                        : "bg-sky-500/12 border-sky-400/70 shadow-[0_0_0_1px_rgba(56,189,248,0.2)]"
+                      : "bg-panel-alt border-line hover:border-line-bright"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-white">{opt.title}</span>
+                    <span
+                      className={`text-[10px] font-bold uppercase tracking-wide ${
+                        active
+                          ? opt.id === "sederhana"
+                            ? "text-emerald-300"
+                            : "text-sky-300"
+                          : "text-muted"
+                      }`}
+                    >
+                      {opt.badge}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-muted leading-relaxed">{opt.desc}</p>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -706,6 +773,7 @@ export const MateriStudioSection: React.FC<MateriStudioSectionProps> = ({
                                     <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
                                       <span className="font-mono tabular-nums text-ink font-semibold">
                                         {pkg.slides.length} slide
+                                        {pkg.params.detailMode === "sederhana" ? " · Sederhana" : " · Lengkap"}
                                       </span>
                                       <span className="truncate">
                                         {pkg.params.avatarStyle === "pak_guru" ? "Pak Guru" : "Bu Guru"} · {pkg.createdAt}

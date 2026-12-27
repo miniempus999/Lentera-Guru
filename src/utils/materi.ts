@@ -374,19 +374,75 @@ export function buildMateriPrompts(params: MateriParams): { system: string; prom
         ? "Fase B (Kelas 3–4 SD): bahasa sederhana, ramah anak, contoh nyata di rumah/sekolah."
         : "Fase C (Kelas 5–6 SD): runtut, sedikit analitis, tetap komunikatif dan mudah dipresentasikan.";
 
-  const totalSlides = Math.max(5, Math.min(12, params.slideCount || 8));
-  const quizTarget = totalSlides >= 10 ? 3 : totalSlides >= 7 ? 2 : 1;
+  const detailMode = params.detailMode === "sederhana" ? "sederhana" : "lengkap";
+  const isSimple = detailMode === "sederhana";
+  const totalSlides = Math.max(4, Math.min(12, params.slideCount || (isSimple ? 5 : 8)));
+  const quizTarget = isSimple ? 1 : totalSlides >= 10 ? 3 : totalSlides >= 7 ? 2 : 1;
 
-  const system = `Anda adalah desainer pembelajaran SD (Kurikulum Merdeka & Deep Learning) sekaligus penulis naskah guru presenter yang ramah, hangat, dan sangat teliti secara ilmiah.
+  const system = isSimple
+    ? `Anda adalah guru SD yang jago merangkum pelajaran menjadi slide presentasi RINGKAS, CERIA, dan SANGAT MUDAH DIPAHAMI anak SD.
+Keluarkan HANYA objek JSON valid tanpa teks pengantar/penutup di luar JSON.`
+    : `Anda adalah desainer pembelajaran SD (Kurikulum Merdeka & Deep Learning) sekaligus penulis naskah guru presenter yang ramah, hangat, dan sangat teliti secara ilmiah.
 Keluarkan HANYA objek JSON valid tanpa teks pengantar/penutup di luar JSON.`;
 
-  const prompt = `Susun materi ajar interaktif berbentuk slide presentasi kelas SD yang SANGAT LENGKAP, MENDALAM, kaya contoh nyata Indonesia, dan siap langsung diajarkan di depan kelas tanpa guru perlu menambah bahan dasar lagi.
+  const prompt = isSimple
+    ? `Susun materi ajar interaktif versi SEDERHANA berbentuk slide presentasi kelas SD yang RINGKAS, padat, ramah anak, dan cepat dipahami dalam 1 sesi singkat.
 
 Identitas Materi:
 - Mata Pelajaran: ${params.mapel}
 - Kelas / Fase: Kelas ${params.kelas} (${params.fase})
 - Topik / Materi: ${params.topik}
 - Target Jumlah Slide: ${totalSlides} slide
+- Mode Konten: SEDERHANA (ringkas, kalimat pendek, langsung ke inti, tidak bertele-tele)
+- Gaya Bahasa: ${faseGuide}
+${labInfo ? `- Lab Interaktif Tersedia yang COCOK dengan topik ini: "${labInfo.label}" (id: "${labInfo.id}"). Sertakan 1 slide kind "visual" yang mengajak siswa mencoba lab interaktif ini.` : "- Tidak ada lab 3D bawaan khusus untuk topik ini. JANGAN mengarang animasi 3D palsu; pada slide kind \"visual\", susun diagram alur ringkas berisi 3 langkah melalui properti \"flowSteps\"."}
+${params.catatan.trim() ? `- Catatan Guru: ${params.catatan.trim()}` : ""}
+
+Struktur Wajib JSON:
+{
+  "title": "Judul presentasi singkat, ceria, dan mudah diingat",
+  "slides": [
+    {
+      "kind": "cover | tujuan | materi | contoh | visual | rangkuman | kuis",
+      "title": "Judul slide singkat (maks 7 kata)",
+      "bullets": [
+        "Poin 1 singkat (8–14 kata, langsung ke inti)",
+        "Poin 2 singkat beserta contoh sederhana sehari-hari",
+        "Poin 3 opsional (ringkas & mudah diingat)"
+      ],
+      "highlight": "1 kalimat pendek yang paling penting diingat",
+      "narration": "Naskah lisan santai 2–3 kalimat hangat dan jelas untuk dibacakan Bu/Pak Guru kepada siswa SD.",
+      "sceneLayout": "process | cycle | timeline | compare",
+      "flowSteps": [
+        { "label": "Tahap singkat", "role": "Peran singkat (opsional)", "detail": "Penjelasan 1 kalimat sederhana" }
+      ],
+      "revealCard": { "question": "1 pertanyaan tebak-tebakan ringan (cukup 1 slide saja)", "answer": "Jawaban singkat & ceria" },
+      "quiz": {
+        "question": "Wajib diisi jika kind === 'kuis' (pertanyaan sederhana & jelas)",
+        "options": ["Pilihan A", "Pilihan B", "Pilihan C", "Pilihan D"],
+        "answerIndex": 0,
+        "explanation": "Penjelasan singkat 1–2 kalimat yang ramah anak"
+      }
+    }
+  ]
+}
+
+Aturan Penting Mode Sederhana:
+1. Buat tepat ${totalSlides} slide dengan alur ringkas: cover -> tujuan (opsional jika >=6 slide) -> materi inti -> contoh/visual -> rangkuman -> ${quizTarget} slide kuis mudah di akhir (answerIndex 0-3, tepat 1 benar).
+2. Setiap slide isi berisi HANYA 2–3 poin bullets pendek (bukan paragraf panjang), kalimat sederhana yang langsung bisa dibaca siswa dari bangku belakang.
+3. Cukup 1 slide memiliki "revealCard" ringan agar kelas tetap aktif.
+4. Untuk slide kind "visual", isi "flowSteps" berisi 3 langkah singkat (dan pilih "sceneLayout" yang pas). Untuk slide lain, hilangkan "flowSteps".
+5. Untuk slide selain "kuis", hilangkan properti "quiz".
+6. Pastikan fakta akurat sesuai Kurikulum Merdeka SD Indonesia.
+7. Narasi guru tidak boleh mengandung simbol markdown seperti **, *, atau #.`
+    : `Susun materi ajar interaktif berbentuk slide presentasi kelas SD yang SANGAT LENGKAP, MENDALAM, kaya contoh nyata Indonesia, dan siap langsung diajarkan di depan kelas tanpa guru perlu menambah bahan dasar lagi.
+
+Identitas Materi:
+- Mata Pelajaran: ${params.mapel}
+- Kelas / Fase: Kelas ${params.kelas} (${params.fase})
+- Topik / Materi: ${params.topik}
+- Target Jumlah Slide: ${totalSlides} slide
+- Mode Konten: LENGKAP (mendalam, kaya contoh nyata, tips & miskonsepsi)
 - Gaya Bahasa: ${faseGuide}
 ${labInfo ? `- Lab Interaktif Tersedia yang COCOK dengan topik ini: "${labInfo.label}" (id: "${labInfo.id}"). Sertakan 1 slide kind "visual" yang mengajak siswa mencoba lab interaktif ini.` : "- Tidak ada lab 3D bawaan khusus untuk topik ini. JANGAN mengarang animasi 3D palsu; pada slide kind \"visual\", susun diagram alur/tahapan atau perbandingan lengkap melalui properti \"flowSteps\"."}
 ${params.catatan.trim() ? `- Catatan Guru: ${params.catatan.trim()}` : ""}
@@ -606,6 +662,7 @@ export function createSampleStandalonePackage(
       mapel: meta.mapel,
       topik: meta.label,
       slideCount: 1,
+      detailMode: "sederhana",
       avatarStyle,
       catatan: "",
       aiModel: "",

@@ -2,7 +2,7 @@
   "entities": {
     "AllowedUser": {
       "title": "AllowedUser",
-      "description": "Daftar email guru dan super admin yang diizinkan mengakses aplikasi Perangkat Ajar AI.",
+      "description": "Daftar email guru, admin sekolah, dan super admin yang diizinkan mengakses aplikasi Perangkat Ajar AI.",
       "type": "object",
       "properties": {
         "email": {
@@ -17,12 +17,25 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 120,
-          "description": "Nama lengkap dan gelar guru atau super admin."
+          "description": "Nama lengkap dan gelar guru, admin sekolah, atau super admin."
         },
         "role": {
           "type": "string",
-          "enum": ["superadmin", "guru"],
-          "description": "Peran akses di dalam aplikasi."
+          "enum": ["superadmin", "admin_sekolah", "kepsek", "guru"],
+          "description": "Peran akses di dalam aplikasi (superadmin > admin_sekolah > kepsek / guru)."
+        },
+        "schoolId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 50,
+          "pattern": "^[a-z0-9][a-z0-9_\\-]{0,49}$",
+          "description": "ID unik sekolah untuk pemetaan kunci AI server-side dan batasan admin sekolah."
+        },
+        "schoolName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "Nama resmi sekolah."
         },
         "active": {
           "type": "boolean",
@@ -42,7 +55,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "description": "UID Firebase Super Admin yang menambahkan akun (immutable)."
+          "description": "UID Firebase pembuat akun (immutable)."
         }
       },
       "required": ["email", "nama", "role", "active", "createdAt", "updatedAt", "createdBy"]
@@ -82,11 +95,11 @@
   "firestore": {
     "/allowed_users/{emailId}": {
       "schema": { "$ref": "#/entities/AllowedUser" },
-      "description": "Registry email Google guru dan super admin yang diizinkan login dan menggunakan generator AI."
+      "description": "Registry email Google guru, admin sekolah, dan super admin yang diizinkan login dan menggunakan generator AI."
     },
     "/app_settings/{settingId}": {
       "schema": { "$ref": "#/entities/AppSetting" },
-      "description": "Pengaturan aplikasi sekolah (dokumen 'ai' menyimpan prioritas mesin AI)."
+      "description": "Pengaturan aplikasi global (dokumen 'ai' menyimpan prioritas mesin AI)."
     }
   }
 }

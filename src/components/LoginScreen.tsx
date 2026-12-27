@@ -42,9 +42,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   return (
     <div className="min-h-screen w-full bg-obsidian app-bg-glow flex items-center justify-center p-4 sm:p-6 lg:p-10">
-      <div className="w-full max-w-[1040px] grid grid-cols-1 lg:grid-cols-12 bg-panel border border-line rounded-3xl overflow-hidden shadow-[0_32px_80px_rgba(0,0,0,0.65)] animate-rise">
+      <div className="w-full max-w-[1040px] grid grid-cols-1 lg:grid-cols-12 bg-panel border border-line rounded-3xl overflow-hidden surface-elevated animate-rise">
         {/* Left Hero Panel with full uncropped Trio Guru Batik PGRI illustration */}
-        <div className="lg:col-span-7 flex flex-col bg-[#0d131c] border-b lg:border-b-0 lg:border-r border-line overflow-hidden">
+        <div className="preserve-dark lg:col-span-7 flex flex-col bg-[#0d131c] border-b lg:border-b-0 lg:border-r border-line overflow-hidden">
           <div className="relative w-full aspect-[16/9] shrink-0 overflow-hidden bg-[#0d131c]">
             {!heroImgFailed ? (
               <img
@@ -64,7 +64,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </div>
 
           <div className="relative z-10 flex-1 flex flex-col items-center justify-center text-center px-6 sm:px-10 pt-4 pb-8 sm:pt-5 sm:pb-10 -mt-3">
-            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-lime-brand/45 bg-lime-brand/10 text-lime-brand text-[11px] font-bold tracking-[0.14em] uppercase mb-4">
+            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-lime-300/45 bg-lime-400/15 text-lime-300 text-[11px] font-bold tracking-[0.14em] uppercase mb-4">
               <Award className="w-3.5 h-3.5 shrink-0" />
               <span>Portal Terpadu Guru SD</span>
             </div>
@@ -74,7 +74,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             >
               Hidup Guru! Solidaritas Yes!
             </h2>
-            <p className="text-sm text-[#9eb0c4] leading-relaxed max-w-md">
+            <p className="text-sm text-[#cbd5e1] leading-relaxed max-w-md">
               Satu ruang kerja untuk guru SD: perangkat ajar, bank soal, materi interaktif, game
               seru semua mapel, hingga refleksi kelas — praktis dan tersimpan aman di Google Drive
               pribadi.
@@ -90,7 +90,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               onClick={onOpenStudentPortal}
               title="Portal Ujian Siswa"
               aria-label="Portal Ujian Siswa"
-              className="absolute top-4 right-4 sm:top-5 sm:right-5 w-10 h-10 rounded-full bg-sky-brand/12 hover:bg-sky-brand/22 border border-sky-brand/40 text-sky-brand grid place-items-center transition cursor-pointer"
+              className="absolute top-4 right-4 sm:top-5 sm:right-5 w-10 h-10 rounded-full bg-sky-500/12 hover:bg-sky-500/20 border border-sky-500/35 text-sky-brand grid place-items-center transition cursor-pointer"
             >
               <GraduationCap className="w-5 h-5" />
             </button>
@@ -104,7 +104,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
           <h1 className="font-lentera font-bold text-xl text-white tracking-tight mb-1.5">
             Masuk ke{" "}
-            <span className="bg-gradient-to-r from-[#fde047] to-[#fb923c] bg-clip-text text-transparent">
+            <span className="lentera-wordmark">
               LENTERA GURU
             </span>
           </h1>
@@ -116,7 +116,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           {notice && (
             <div
               role="alert"
-              className="mb-4 px-3.5 py-2.5 rounded-xl bg-amber-brand/10 border border-amber-brand/35 text-[#ffc99e] text-xs font-medium leading-relaxed"
+              className="mb-4 px-3.5 py-2.5 rounded-xl bg-amber-500/12 border border-amber-400/35 text-amber-200 text-xs font-medium leading-relaxed"
             >
               {notice}
             </div>

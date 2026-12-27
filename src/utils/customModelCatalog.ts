@@ -18,6 +18,219 @@ export const CURATED_MODEL_CATALOG: Record<string, CuratedModelEntry> = {
   // =========================================================================
   // KOLEKSI TERBARU (BERWARNA & TERKURASI)
   // =========================================================================
+  "turbin_angin.glb": {
+    title: "Turbin Angin (PLTB)",
+    topic: "Energi, Listrik & Magnet",
+    mapel: "IPAS",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D beranimasi pembangkit listrik tenaga bayu (angin) lengkap dengan nomor dan papan penjelasan berbahasa Indonesia di dalam objek 3D. Memperlihatkan bagaimana angin memutar bilah untuk menghasilkan listrik bersih.",
+    funFact:
+      "Satu turbin angin besar modern mampu menghasilkan listrik yang cukup untuk menerangi ratusan hingga ribuan rumah setiap hari!",
+    parts: [
+      { key: "fondasi", label: "Fondasi", role: "Penyangga Dasar", summary: "Beton kuat yang ditanam di tanah agar menara turbin tetap kokoh meski diterpa angin kencang." },
+      { key: "menara", label: "Menara", role: "Tiang Utama", summary: "Menyangga turbin setinggi puluhan meter agar bilah bisa menangkap angin yang lebih kuat dan stabil." },
+      { key: "nasel", label: "Nasel (Rumah Generator)", role: "Pembangkit Listrik", summary: "Kotak di belakang bilah yang berisi poros, kotak roda gigi, dan generator pengubah gerak menjadi listrik." },
+      { key: "hub", label: "Hub (Poros Rotor)", role: "Pengikat Bilah", summary: "Bagian tengah tempat ketiga bilah menempel dan berputar bersama untuk menggerakkan generator." },
+      { key: "bilah_1", label: "Bilah Turbin (Kincir)", role: "Penangkap Angin", summary: "Tiga sayap ringan yang berputar saat tertiup angin sehingga menghasilkan energi gerak." },
+    ],
+  },
+  "wind_turbine.glb": {
+    title: "Kincir Turbin Angin (Detail)",
+    topic: "Energi, Listrik & Magnet",
+    mapel: "IPAS",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D berwarna turbin angin sederhana yang menyoroti bagian menara penyangga dan kepala turbin pemutar sebagai sumber energi terbarukan ramah lingkungan.",
+    funFact:
+      "Energi angin termasuk energi terbarukan karena tidak akan habis dan tidak menghasilkan asap polusi udara.",
+    parts: [
+      { key: "tower", label: "Menara Penyangga", role: "Struktur Utama", summary: "Tiang tinggi yang mengangkat baling-baling agar menangkap hembusan angin yang lebih kencang." },
+      { key: "turbine", label: "Kepala Turbin & Bilah", role: "Penghasil Listrik", summary: "Berputar ketika tertiup angin dan menggerakkan generator di dalamnya untuk menghasilkan energi listrik." },
+    ],
+  },
+  "fase_bulan.glb": {
+    title: "Fase Bulan (8 Tahap)",
+    topic: "Bumi & Antariksa",
+    mapel: "IPAS",
+    kelasList: [6],
+    description:
+      "Model 3D beranimasi 8 fase Bulan mengelilingi Bumi lengkap dengan nomor dan papan penjelasan di dalam model. Menjelaskan mengapa bentuk Bulan tampak berubah-ubah dari malam ke malam.",
+    funFact:
+      "Satu siklus lengkap fase Bulan dari Bulan Baru ke Bulan Baru berikutnya berlangsung sekitar 29,5 hari (satu bulan kalender Hijriah/Kamariah).",
+    parts: [
+      { key: "fase_1", label: "Fase 1 — Bulan Baru", role: "Gelap", summary: "Sisi Bulan yang menghadap Bumi tidak terkena sinar Matahari sehingga tampak gelap atau tidak terlihat." },
+      { key: "fase_2", label: "Fase 2 — Sabit Awal", role: "Awal Bulan", summary: "Bagian kecil permukaan Bulan mulai memantulkan cahaya Matahari membentuk lengkungan sabit tipis." },
+      { key: "fase_3", label: "Fase 3 — Kuartal Pertama", role: "Setengah Terang", summary: "Separuh kanan bagian Bulan yang menghadap Bumi tampak terang dari permukaan Bumi." },
+      { key: "fase_4", label: "Fase 4 — Cembung Awal", role: "Menuju Purnama", summary: "Lebih dari separuh permukaan Bulan tampak terang menyinari langit malam." },
+      { key: "fase_5", label: "Fase 5 — Bulan Purnama", role: "Bulat Penuh", summary: "Seluruh sisi Bulan yang menghadap Bumi terkena sinar Matahari sehingga tampak bulat sempurna dan terang." },
+      { key: "fase_6", label: "Fase 6 — Cembung Akhir", role: "Menurun", summary: "Cahaya pada permukaan Bulan perlahan mulai mengecil setelah malam purnama." },
+      { key: "fase_7", label: "Fase 7 — Kuartal Akhir", role: "Setengah Terang", summary: "Separuh kiri permukaan Bulan yang menghadap Bumi tampak terang." },
+      { key: "fase_8", label: "Fase 8 — Sabit Akhir", role: "Akhir Siklus", summary: "Hanya tersisa lengkungan sabit tipis sebelum kembali ke fase Bulan Baru." },
+    ],
+  },
+  "magnets_attracting_field.glb": {
+    title: "Magnet & Medan Magnet",
+    topic: "Energi, Listrik & Magnet",
+    mapel: "IPAS",
+    kelasList: [4, 5],
+    description:
+      "Model 3D berwarna yang memvisualisasikan gaya tarik-menarik antar kutub magnet yang berbeda serta bentuk garis-garis medan magnet di sekitarnya.",
+    funFact:
+      "Kutub magnet yang tidak senama (Utara dan Selatan) saling tarik-menarik, sedangkan kutub yang senama saling tolak-menolak.",
+    parts: [
+      { key: "kutub_utara", label: "Kutub Utara (U / N)", role: "Arah Keluar", summary: "Ujung magnet tempat garis gaya medan magnet keluar dan menunjuk ke arah utara geografis." },
+      { key: "kutub_selatan", label: "Kutub Selatan (S)", role: "Arah Masuk", summary: "Ujung magnet tempat garis gaya medan magnet masuk dan tertarik kuat oleh kutub utara." },
+      { key: "medan_magnet", label: "Garis Medan Magnet", role: "Area Gaya", summary: "Wilayah di sekitar magnet yang masih memiliki pengaruh gaya tarik atau tolak terhadap benda logam tertentu." },
+    ],
+  },
+  "ww1_vintage_compass.glb": {
+    title: "Kompas & Arah Mata Angin",
+    topic: "Energi, Listrik & Magnet",
+    mapel: "IPAS",
+    kelasList: [4, 5],
+    description:
+      "Model 3D berwarna kompas penunjuk arah untuk menjelaskan bagaimana jarum magnet di dalam kompas selalu menunjuk arah Utara dan Selatan mengikuti medan magnet Bumi.",
+    funFact:
+      "Bumi kita sebenarnya bertindak seperti magnet raksasa, itulah sebabnya jarum kompas selalu mengarah ke utara!",
+    parts: [
+      { key: "jarum", label: "Jarum Magnet", role: "Penunjuk Utara", summary: "Jarum ringan bermagnet yang bebas berputar dan selalu mengarah ke kutub utara magnet Bumi." },
+      { key: "piringan", label: "Piringan Mata Angin", role: "Penunjuk Arah", summary: "Menampilkan arah utama Utara, Timur, Selatan, dan Barat untuk membaca peta dan navigasi." },
+      { key: "kaca", label: "Kaca & Rumah Kompas", role: "Pelindung", summary: "Melindungi jarum magnet dari angin dan benturan agar penunjukan arah tetap stabil." },
+    ],
+  },
+  "anatomi_telinga_ear_anatomy.glb": {
+    title: "Anatomi Telinga Manusia",
+    topic: "Tubuh Manusia",
+    mapel: "IPAS",
+    kelasList: [4, 5],
+    description:
+      "Model 3D berwarna penampang telinga manusia dari daun telinga, liang telinga, gendang telinga, tulang pendengaran, hingga rumah siput (koklea) dan saraf pendengaran.",
+    funFact:
+      "Tiga tulang kecil di telinga tengah (martil, landasan, dan sanggurdi) adalah tulang terkecil di seluruh tubuh manusia.",
+    parts: [
+      { key: "daun_telinga", label: "Daun Telinga", role: "Telinga Luar", summary: "Menangkap dan mengumpulkan gelombang suara dari lingkungan sekitar agar masuk ke liang telinga." },
+      { key: "liang_telinga", label: "Liang Telinga", role: "Saluran Suara", summary: "Menyalurkan gelombang suara menuju gendang telinga sekaligus melindungi telinga dengan kotoran telinga." },
+      { key: "gendang_telinga", label: "Gendang Telinga", role: "Penerima Getaran", summary: "Selaput tipis yang bergetar saat terkena gelombang suara." },
+      { key: "osikula", label: "Tulang Pendengaran", role: "Telinga Tengah", summary: "Martil, landasan, dan sanggurdi meneruskan serta memperkuat getaran suara ke telinga dalam." },
+      { key: "koklea", label: "Koklea (Rumah Siput)", role: "Telinga Dalam", summary: "Mengubah getaran suara menjadi sinyal saraf untuk dikirim ke otak." },
+    ],
+  },
+  "anatomy_of_a_flower.glb": {
+    title: "Anatomi Bunga",
+    topic: "Hewan & Tumbuhan",
+    mapel: "IPAS",
+    kelasList: [3, 4],
+    description:
+      "Model 3D bunga berwarna untuk mengenal bagian-bagian utama bunga seperti kelopak, mahkota, benang sari, putik, dan bakal biji yang berperan dalam perkembangbiakan tumbuhan.",
+    funFact:
+      "Warna cerah dan aroma harum mahkota bunga berfungsi menarik perhatian lebah serta kupu-kupu untuk membantu penyerbukan.",
+    parts: [
+      { key: "kelopak", label: "Kelopak Bunga", role: "Pelindung", summary: "Melindungi bunga saat masih kuncup sebelum mekar." },
+      { key: "mahkota", label: "Mahkota Bunga", role: "Penarik Penyerbuk", summary: "Berwarna menarik untuk mengundang serangga membantu penyerbukan." },
+      { key: "benang_sari", label: "Benang Sari", role: "Alat Kelamin Jantan", summary: "Menghasilkan serbuk sari yang diperlukan dalam proses penyerbukan." },
+      { key: "putik", label: "Putik", role: "Alat Kelamin Betina", summary: "Menerima serbuk sari di kepala putik dan menyalurkannya ke bakal biji." },
+      { key: "bakal_biji", label: "Bakal Biji & Bakal Buah", role: "Calon Buah", summary: "Setelah pembuahan, bakal biji tumbuh menjadi biji dan bakal buah menjadi buah." },
+    ],
+  },
+  "brain_project.glb": {
+    title: "Anatomi Otak Manusia",
+    topic: "Tubuh Manusia",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Model 3D otak manusia berwarna yang tiap pin nomornya menempel tepat di bagian warna otak masing-masing: biru (depan), kuning (atas), hijau (samping), merah (belakang), serta cokelat untuk otak kecil dan batang otak.",
+    funFact:
+      "Meski beratnya hanya sekitar 2% dari berat tubuh, otak menggunakan sekitar 20% energi dan oksigen tubuh kita!",
+    parts: [
+      { key: "brain_frontal", label: "Lobus Frontal (Biru)", role: "Bagian Depan", summary: "Mengatur cara berpikir, mengambil keputusan, memecahkan masalah, emosi, dan gerakan sadar." },
+      { key: "brain_parietal", label: "Lobus Parietal (Kuning)", role: "Bagian Atas", summary: "Mengolah rasa sentuhan, suhu, tekanan, rasa nyeri, serta orientasi arah tubuh." },
+      { key: "brain_temporal", label: "Lobus Temporal (Hijau)", role: "Bagian Samping", summary: "Mengolah suara, pendengaran, bahasa, serta membantu menyimpan ingatan." },
+      { key: "brain_occipital", label: "Lobus Oksipital (Merah)", role: "Bagian Belakang", summary: "Pusat penglihatan yang mengolah gambar, bentuk, cahaya, dan warna dari mata." },
+      { key: "brain_part_02", label: "Otak Kecil (Cokelat)", role: "Belakang Bawah", summary: "Menjaga keseimbangan tubuh dan mengoordinasikan gerakan halus seperti menulis atau bersepeda." },
+      { key: "brain_part_05", label: "Batang Otak (Cokelat)", role: "Tengah Bawah", summary: "Mengatur fungsi vital otomatis seperti bernapas, detak jantung, dan pencernaan." },
+    ],
+  },
+  "gigi_manusia_zick.glb": {
+    title: "Struktur Gigi Manusia",
+    topic: "Tubuh Manusia",
+    mapel: "IPAS",
+    kelasList: [3, 5],
+    description:
+      "Model 3D gigi manusia berwarna untuk membantu siswa mengenal fungsi gigi seri, gigi taring, gigi geraham, serta bagian pelindung gigi seperti email dan gusi.",
+    funFact:
+      "Email (lapisan terluar gigi) adalah zat paling keras di seluruh tubuh manusia—bahkan lebih keras daripada tulang!",
+    parts: [
+      { key: "gigi_seri", label: "Gigi Seri", role: "Pemotong", summary: "Terletak di bagian depan dengan tepi tajam untuk memotong makanan." },
+      { key: "gigi_taring", label: "Gigi Taring", role: "Perobek", summary: "Berbentuk runcing untuk merobek makanan yang agak liat." },
+      { key: "gigi_geraham", label: "Gigi Geraham", role: "Pengunyah & Penggiling", summary: "Permukaannya lebar dan bergelombang untuk melumat makanan hingga halus." },
+      { key: "email", label: "Email Gigi", role: "Pelindung Terluar", summary: "Lapisan keras berwarna putih yang melindungi bagian dalam gigi dari kerusakan." },
+      { key: "gusi", label: "Gusi & Akar Gigi", role: "Penyangga", summary: "Menahan dan melindungi akar gigi agar tertanam kuat di dalam rahang." },
+    ],
+  },
+  "Gerhana_Matahari_Total.glb": {
+    title: "Gerhana Matahari Total",
+    topic: "Bumi & Antariksa",
+    mapel: "IPAS",
+    kelasList: [6],
+    description:
+      "Model 3D posisi sejajar Matahari, Bulan, dan Bumi saat terjadi gerhana matahari total. Bulan berada tepat di tengah sehingga bayangannya menutupi cahaya Matahari yang menuju Bumi.",
+    funFact:
+      "Jangan pernah melihat gerhana matahari secara langsung dengan mata telanjang karena sinar Matahari dapat merusak retina mata.",
+    parts: [
+      { key: "sun", label: "Matahari", role: "Sumber Cahaya", summary: "Bintang pusat tata surya yang cahayanya terhalang sementara oleh Bulan saat gerhana." },
+      { key: "bulan", label: "Bulan (Penghalang)", role: "Posisi Tengah", summary: "Berada tepat di antara Matahari dan Bumi sehingga bayangannya jatuh ke permukaan Bumi." },
+      { key: "bumi", label: "Bumi", role: "Penerima Bayangan", summary: "Wilayah Bumi yang terkena bayangan inti (umbra) Bulan mengalami gerhana matahari total." },
+    ],
+  },
+  "gerhana_bulan_total_by_agung_surya.glb": {
+    title: "Gerhana Bulan Total",
+    topic: "Bumi & Antariksa",
+    mapel: "IPAS",
+    kelasList: [6],
+    description:
+      "Model 3D berwarna fenomena gerhana bulan total ketika Bumi berada tepat di antara Matahari dan Bulan sehingga Bulan masuk ke dalam bayangan inti (umbra) Bumi.",
+    funFact:
+      "Saat gerhana bulan total, Bulan tampak merah tembaga (Blood Moon) karena cahaya Matahari dibiaskan oleh atmosfer Bumi.",
+    parts: [
+      { key: "matahari", label: "Matahari", role: "Sumber Cahaya", summary: "Memancarkan cahaya lurus ke arah Bumi dan Bulan." },
+      { key: "bumi", label: "Bumi (Penghalang)", role: "Posisi Tengah", summary: "Menghalangi cahaya Matahari menuju Bulan sehingga terbentuk kerucut bayangan." },
+      { key: "umbra", label: "Bayangan Umbra", role: "Bayangan Inti", summary: "Bagian bayangan paling gelap; saat Bulan masuk seluruhnya ke sini terjadi gerhana bulan total." },
+      { key: "bulan", label: "Bulan", role: "Objek Gerhana", summary: "Tampak gelap kemerahan ketika seluruh permukaannya tertutup bayangan Bumi." },
+    ],
+  },
+  "layers_of_the_earth.glb": {
+    title: "Lapisan Bumi (Penampang Dalam)",
+    topic: "Bumi & Antariksa",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Model 3D penampang bola Bumi berwarna yang memperlihatkan susunan lapisan dari kerak luar yang kita pijak hingga mantel, inti luar cair, dan inti dalam yang sangat panas.",
+    funFact:
+      "Suhu di inti dalam Bumi mencapai lebih dari 5.000 °C—hampir sepanas permukaan Matahari!",
+    parts: [
+      { key: "kerak", label: "Kerak Bumi", role: "Lapisan Terluar", summary: "Lapisan batuan padat paling tipis tempat manusia, hewan, tumbuhan, dan samudra berada." },
+      { key: "mantel", label: "Mantel Bumi", role: "Lapisan Tengah", summary: "Lapisan batuan sangat panas yang tebal dan terus bergerak lambat." },
+      { key: "inti_luar", label: "Inti Luar", role: "Logam Cair", summary: "Tersusun dari besi dan nikel cair panas yang menghasilkan medan magnet Bumi." },
+      { key: "inti_dalam", label: "Inti Dalam", role: "Logam Padat", summary: "Pusat Bumi berbentuk bola besi-nikel padat akibat tekanan yang sangat besar." },
+    ],
+  },
+  "struktur_lapisan_bumi.glb": {
+    title: "Struktur Lapisan Bumi (Detail)",
+    topic: "Bumi & Antariksa",
+    mapel: "IPAS",
+    kelasList: [5, 6],
+    description:
+      "Model 3D berwarna struktur lapisan Bumi untuk membandingkan ketebalan dan urutan kerak bumi, mantel, inti luar, serta inti dalam secara lebih detail.",
+    funFact:
+      "Medan magnet dari pergerakan logam cair di inti luar melindungi Bumi dari radiasi berbahaya Matahari.",
+    parts: [
+      { key: "kerak", label: "Kerak Bumi", role: "Lapisan Paling Luar", summary: "Tempat daratan, pegunungan, dan dasar samudra terbentuk." },
+      { key: "mantel", label: "Mantel Bumi", role: "Lapisan Tertebal", summary: "Batuan panas yang pergerakannya memicu pergeseran lempeng, gempa, dan gunung berapi." },
+      { key: "inti_luar", label: "Inti Luar", role: "Lapisan Cair", summary: "Berupa logam besi dan nikel cair bersuhu sangat tinggi." },
+      { key: "inti_dalam", label: "Inti Dalam", role: "Pusat Bumi", summary: "Lapisan paling tengah dan paling panas berupa logam padat." },
+    ],
+  },
   "beating-heart (1).glb": {
     title: "Jantung Manusia Berdetak",
     topic: "Tubuh Manusia",

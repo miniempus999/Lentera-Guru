@@ -34,6 +34,13 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidSchoolId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 50
+        && id.matches('^[a-z0-9][a-z0-9_\\-]{0,49}$');
+    }
+
     function isValidEmailId(id) {
       return id is string
         && id.size() >= 5
@@ -45,15 +52,33 @@ service cloud.firestore {
       return isVerifiedUser() && authEmail() in ['miniempus00@gmail.com', 'miniempus@gmail.com'];
     }
 
+    function myAllowedDoc() {
+      return get(/databases/$(database)/documents/allowed_users/$(authEmail()));
+    }
+
     function isSuperAdmin() {
       return isBootstrapSuperAdmin()
         || (
           isVerifiedUser()
           && isValidEmailId(authEmail())
           && exists(/databases/$(database)/documents/allowed_users/$(authEmail()))
-          && get(/databases/$(database)/documents/allowed_users/$(authEmail())).data.role == 'superadmin'
-          && get(/databases/$(database)/documents/allowed_users/$(authEmail())).data.active == true
+          && myAllowedDoc().data.role == 'superadmin'
+          && myAllowedDoc().data.active == true
         );
+    }
+
+    function isSchoolAdmin() {
+      return isVerifiedUser()
+        && isValidEmailId(authEmail())
+        && exists(/databases/$(database)/documents/allowed_users/$(authEmail()))
+        && myAllowedDoc().data.role == 'admin_sekolah'
+        && myAllowedDoc().data.active == true
+        && myAllowedDoc().data.keys().hasAll(['schoolId'])
+        && isValidSchoolId(myAllowedDoc().data.schoolId);
+    }
+
+    function mySchoolId() {
+      return myAllowedDoc().data.schoolId;
     }
 
     function isAuthorizedUser() {
@@ -62,19 +87,21 @@ service cloud.firestore {
           isVerifiedUser()
           && isValidEmailId(authEmail())
           && exists(/databases/$(database)/documents/allowed_users/$(authEmail()))
-          && get(/databases/$(database)/documents/allowed_users/$(authEmail())).data.active == true
+          && myAllowedDoc().data.active == true
         );
     }
 
     // --- Validation Blueprints (safe for both create and update) ---
     function isValidAllowedUser(data) {
       return data.keys().hasAll(['email', 'nama', 'role', 'active', 'createdAt', 'updatedAt', 'createdBy'])
-        && data.keys().hasOnly(['email', 'nama', 'role', 'active', 'createdAt', 'updatedAt', 'createdBy'])
+        && data.keys().hasOnly(['email', 'nama', 'role', 'schoolId', 'schoolName', 'active', 'createdAt', 'updatedAt', 'createdBy'])
         && isValidEmailId(data.email)
         && data.nama is string
         && data.nama.size() >= 1
         && data.nama.size() <= 120
-        && data.role in ['superadmin', 'guru']
+        && data.role in ['superadmin', 'admin_sekolah', 'kepsek', 'guru']
+        && (!('schoolId' in data) || data.schoolId == '' || isValidSchoolId(data.schoolId))
+        && (!('schoolName' in data) || (data.schoolName is string && data.schoolName.size() <= 120))
         && data.active is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
@@ -100,13 +127,24 @@ service cloud.firestore {
         && data.updatedBy.size() <= 128;
     }
 
-    // --- Allowed Users (Super Admin manages whitelist; teachers can only read their own doc) ---
+    // --- Allowed Users (SuperAdmin manages all; Admin Sekolah manages 'kepsek' & 'guru' in their own schoolId) ---
     match /allowed_users/{emailId} {
       allow get: if isVerifiedUser()
         && isValidEmailId(emailId)
-        && (authEmail() == emailId || isSuperAdmin());
+        && (
+          authEmail() == emailId
+          || isSuperAdmin()
+          || (
+            isSchoolAdmin()
+            && resource.data.schoolId == mySchoolId()
+          )
+        );
 
-      allow list: if isSuperAdmin();
+      allow list: if isSuperAdmin()
+        || (
+          isSchoolAdmin()
+          && resource.data.schoolId == mySchoolId()
+        );
 
       allow create: if isVerifiedUser()
         && isValidEmailId(emailId)
@@ -115,7 +153,15 @@ service cloud.firestore {
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && isSuperAdmin();
+        && (
+          isSuperAdmin()
+          || (
+            isSchoolAdmin()
+            && incoming().role in ['guru', 'kepsek']
+            && incoming().keys().hasAll(['schoolId'])
+            && incoming().schoolId == mySchoolId()
+          )
+        );
 
       allow update: if isVerifiedUser()
         && isValidEmailId(emailId)
@@ -124,14 +170,30 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().createdBy == existing().createdBy
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['nama', 'role', 'active', 'updatedAt'])
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nama', 'role', 'schoolId', 'schoolName', 'active', 'updatedAt'])
         && (!(emailId in ['miniempus00@gmail.com', 'miniempus@gmail.com']) || (incoming().role == 'superadmin' && incoming().active == true))
-        && isSuperAdmin();
+        && (
+          isSuperAdmin()
+          || (
+            isSchoolAdmin()
+            && existing().role in ['guru', 'kepsek']
+            && incoming().role in ['guru', 'kepsek']
+            && existing().schoolId == mySchoolId()
+            && incoming().schoolId == mySchoolId()
+          )
+        );
 
       allow delete: if isVerifiedUser()
         && isValidEmailId(emailId)
         && !(emailId in ['miniempus00@gmail.com', 'miniempus@gmail.com'])
-        && isSuperAdmin();
+        && (
+          isSuperAdmin()
+          || (
+            isSchoolAdmin()
+            && existing().role in ['guru', 'kepsek']
+            && existing().schoolId == mySchoolId()
+          )
+        );
     }
 
     // --- Global App Settings (AI Relay Priority) ---

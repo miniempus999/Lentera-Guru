@@ -26,12 +26,22 @@ type EngineMode =
   | "gemini_25"
   | "groq_priority";
 
-type UserRole = "superadmin" | "guru";
+type UserRole = "superadmin" | "admin_sekolah" | "kepsek" | "guru";
+
+interface SchoolStored {
+  schoolId: string;
+  schoolName: string;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+}
 
 interface LocalUserStored {
   username: string;
   nama: string;
   role: UserRole;
+  schoolId?: string;
+  schoolName?: string;
   active: boolean;
   passwordSalt: string;
   passwordHash: string;
@@ -52,6 +62,8 @@ interface VerifiedUser {
   username?: string;
   name: string;
   role: UserRole;
+  schoolId?: string;
+  schoolName?: string;
   provider: "google" | "local";
   idToken?: string;
 }
@@ -62,6 +74,7 @@ const MAX_SYSTEM_LENGTH = 6000;
 const SUPER_ADMIN_EMAILS = new Set(["miniempus00@gmail.com", "miniempus@gmail.com"]);
 
 const USERNAME_PATTERN = /^[a-z0-9._-]{3,40}$/;
+const SCHOOL_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,49}$/;
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const MAX_LOGIN_FAILS = 10;
@@ -82,6 +95,9 @@ interface StudentStored {
 }
 
 const DATA_DIR = path.resolve(__dirname, ".data");
+const SCHOOLS_FILE = path.join(DATA_DIR, "schools.json");
+const SCHOOL_PROFILES_FILE = path.join(DATA_DIR, "school_profiles.json");
+const STAFF_PROFILES_FILE = path.join(DATA_DIR, "staff_profiles.json");
 const LOCAL_USERS_FILE = path.join(DATA_DIR, "local_users.json");
 const STUDENTS_FILE = path.join(DATA_DIR, "students.json");
 const SOAL_RESULTS_FILE = path.join(DATA_DIR, "soal_results.json");
@@ -213,12 +229,102 @@ const FIRESTORE_DATABASE_ID = firebaseConfig.firestoreDatabaseId || "";
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || "").trim();
 const GROQ_API_KEY = (process.env.GROQ_API_KEY || "").trim();
 
+function parseSchoolKeyMap(rawEnv: string | undefined): Map<string, string> {
+  const map = new Map<string, string>();
+  const trimmed = (rawEnv || "").trim();
+  if (!trimmed) return map;
+  try {
+    const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return map;
+    for (const [k, v] of Object.entries(parsed)) {
+      const cleanId = k.trim().toLowerCase();
+      const cleanKey = typeof v === "string" ? v.trim() : "";
+      if (SCHOOL_ID_PATTERN.test(cleanId) && cleanKey.length > 0) {
+        map.set(cleanId, cleanKey);
+      }
+    }
+  } catch {
+    console.warn("Invalid JSON in school AI key environment map.");
+  }
+  return map;
+}
+
+const SCHOOL_GEMINI_KEYS = parseSchoolKeyMap(process.env.SCHOOL_GEMINI_KEYS_JSON);
+const SCHOOL_GROQ_KEYS = parseSchoolKeyMap(process.env.SCHOOL_GROQ_KEYS_JSON);
+
 const ai = GEMINI_API_KEY
   ? new GoogleGenAI({
       apiKey: GEMINI_API_KEY,
       httpOptions: { headers: { "User-Agent": "aistudio-build" } },
     })
   : null;
+
+const schoolAiClients = new Map<string, GoogleGenAI>();
+for (const [schoolId, key] of SCHOOL_GEMINI_KEYS.entries()) {
+  schoolAiClients.set(
+    schoolId,
+    new GoogleGenAI({
+      apiKey: key,
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+    })
+  );
+}
+
+const audioAiDefault = GEMINI_API_KEY
+  ? new GoogleGenAI({
+      apiKey: GEMINI_API_KEY,
+      apiVersion: "v1beta",
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+    })
+  : null;
+
+const schoolAudioAiClients = new Map<string, GoogleGenAI>();
+for (const [schoolId, key] of SCHOOL_GEMINI_KEYS.entries()) {
+  schoolAudioAiClients.set(
+    schoolId,
+    new GoogleGenAI({
+      apiKey: key,
+      apiVersion: "v1beta",
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+    })
+  );
+}
+
+function getGeminiClientForSchool(schoolId?: string): {
+  client: GoogleGenAI | null;
+  source: "school" | "default" | "none";
+} {
+  const cleanId = (schoolId || "").trim().toLowerCase();
+  if (cleanId && schoolAiClients.has(cleanId)) {
+    return { client: schoolAiClients.get(cleanId)!, source: "school" };
+  }
+  if (ai) {
+    return { client: ai, source: "default" };
+  }
+  return { client: null, source: "none" };
+}
+
+function getAudioGeminiClientForSchool(schoolId?: string): {
+  client: GoogleGenAI | null;
+  source: "school" | "default" | "none";
+} {
+  const cleanId = (schoolId || "").trim().toLowerCase();
+  if (cleanId && schoolAudioAiClients.has(cleanId)) {
+    return { client: schoolAudioAiClients.get(cleanId)!, source: "school" };
+  }
+  if (audioAiDefault) {
+    return { client: audioAiDefault, source: "default" };
+  }
+  return { client: null, source: "none" };
+}
+
+function getGroqKeyForSchool(schoolId?: string): string {
+  const cleanId = (schoolId || "").trim().toLowerCase();
+  if (cleanId && SCHOOL_GROQ_KEYS.has(cleanId)) {
+    return SCHOOL_GROQ_KEYS.get(cleanId)!;
+  }
+  return GROQ_API_KEY;
+}
 
 let engineMode: EngineMode = "auto";
 const localSessions = new Map<string, LocalSession>();
@@ -277,11 +383,159 @@ function verifyPassword(password: string, salt: string, storedHash: string): boo
   }
 }
 
+function normalizeSchoolId(raw: unknown): string {
+  return String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 50);
+}
+
+function loadSchools(): SchoolStored[] {
+  try {
+    if (!fs.existsSync(SCHOOLS_FILE)) return [];
+    const raw = fs.readFileSync(SCHOOLS_FILE, "utf-8");
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as SchoolStored[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveSchools(schools: SchoolStored[]): void {
+  ensureDataDir();
+  const tmpFile = `${SCHOOLS_FILE}.tmp`;
+  fs.writeFileSync(tmpFile, JSON.stringify(schools, null, 2), { encoding: "utf-8", mode: 0o600 });
+  fs.renameSync(tmpFile, SCHOOLS_FILE);
+}
+
+interface SchoolSharedProfileStored {
+  schoolId: string;
+  pemda: string;
+  dinas: string;
+  sekolah: string;
+  npsn: string;
+  alamat: string;
+  kepsek: string;
+  nip_kepsek: string;
+  tahun: string;
+  semester: "Ganjil" | "Genap";
+  kota: string;
+  tanggal: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+interface StaffProfileStored {
+  accountKey: string;
+  provider: "google" | "local";
+  email: string;
+  username: string;
+  role: UserRole;
+  schoolId: string;
+  schoolName: string;
+  nama: string;
+  gender: "L" | "P" | "";
+  nip: string;
+  nuptk: string;
+  employmentStatus: "PNS" | "PPPK" | "GTY" | "GTT / Honorer" | "Tendik" | "";
+  golongan: string;
+  mainRole: string;
+  teachingSubject: string;
+  education: "SMA/SMK" | "D3" | "S1" | "S2" | "S3" | "";
+  certification: "Sudah" | "Proses" | "Belum" | "";
+  phone: string;
+  extraTask: string;
+  updatedAt: string;
+}
+
+const ALLOWED_STAFF_GENDER = new Set(["L", "P", ""]);
+const ALLOWED_STAFF_STATUS = new Set(["PNS", "PPPK", "GTY", "GTT / Honorer", "Tendik", ""]);
+const ALLOWED_PNS_GOLONGAN = new Set([
+  "I/a", "I/b", "I/c", "I/d",
+  "II/a", "II/b", "II/c", "II/d",
+  "III/a", "III/b", "III/c", "III/d",
+  "IV/a", "IV/b", "IV/c", "IV/d", "IV/e",
+]);
+const ALLOWED_PPPK_GOLONGAN = new Set([
+  "Golongan I", "Golongan II", "Golongan III", "Golongan IV", "Golongan V",
+  "Golongan VI", "Golongan VII", "Golongan VIII", "Golongan IX", "Golongan X",
+  "Golongan XI", "Golongan XII", "Golongan XIII", "Golongan XIV", "Golongan XV",
+  "Golongan XVI", "Golongan XVII",
+]);
+const ALLOWED_STAFF_EDU = new Set(["SMA/SMK", "D3", "S1", "S2", "S3", ""]);
+const ALLOWED_STAFF_CERT = new Set(["Sudah", "Proses", "Belum", ""]);
+
+function makeAccountKey(authUser: VerifiedUser): string {
+  if (authUser.provider === "google") {
+    return `google:${(authUser.email || authUser.uid).trim().toLowerCase()}`;
+  }
+  return `local:${(authUser.username || authUser.uid).trim().toLowerCase()}`;
+}
+
+function loadSchoolProfiles(): SchoolSharedProfileStored[] {
+  try {
+    if (!fs.existsSync(SCHOOL_PROFILES_FILE)) return [];
+    const raw = fs.readFileSync(SCHOOL_PROFILES_FILE, "utf-8");
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as SchoolSharedProfileStored[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveSchoolProfiles(items: SchoolSharedProfileStored[]): void {
+  ensureDataDir();
+  const tmpFile = `${SCHOOL_PROFILES_FILE}.tmp`;
+  fs.writeFileSync(tmpFile, JSON.stringify(items, null, 2), { encoding: "utf-8", mode: 0o600 });
+  fs.renameSync(tmpFile, SCHOOL_PROFILES_FILE);
+}
+
+function loadStaffProfiles(): StaffProfileStored[] {
+  try {
+    if (!fs.existsSync(STAFF_PROFILES_FILE)) return [];
+    const raw = fs.readFileSync(STAFF_PROFILES_FILE, "utf-8");
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as StaffProfileStored[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveStaffProfiles(items: StaffProfileStored[]): void {
+  ensureDataDir();
+  const tmpFile = `${STAFF_PROFILES_FILE}.tmp`;
+  fs.writeFileSync(tmpFile, JSON.stringify(items, null, 2), { encoding: "utf-8", mode: 0o600 });
+  fs.renameSync(tmpFile, STAFF_PROFILES_FILE);
+}
+
+function staffRoleRank(role: UserRole): number {
+  if (role === "kepsek") return 0;
+  if (role === "admin_sekolah") return 1;
+  if (role === "superadmin") return 2;
+  return 3;
+}
+
+function sanitizeSchool(s: SchoolStored) {
+  return {
+    schoolId: s.schoolId,
+    schoolName: s.schoolName,
+    hasCustomGeminiKey: SCHOOL_GEMINI_KEYS.has(s.schoolId),
+    hasCustomGroqKey: SCHOOL_GROQ_KEYS.has(s.schoolId),
+    createdAt: s.createdAt,
+    updatedAt: s.updatedAt,
+    createdBy: s.createdBy,
+  };
+}
+
 function sanitizeLocalUser(u: LocalUserStored) {
   return {
     username: u.username,
     nama: u.nama,
     role: u.role,
+    schoolId: u.schoolId || "",
+    schoolName: u.schoolName || "",
     active: u.active,
     createdAt: u.createdAt,
     updatedAt: u.updatedAt,
@@ -828,6 +1082,8 @@ async function verifyAuthorizedUser(req: express.Request): Promise<AuthCheckResu
         username: record.username,
         name: record.nama,
         role: record.role,
+        schoolId: record.schoolId || "",
+        schoolName: record.schoolName || "",
         provider: "local",
       },
     };
@@ -906,6 +1162,8 @@ async function verifyAuthorizedUser(req: express.Request): Promise<AuthCheckResu
         active?: { booleanValue?: boolean };
         role?: { stringValue?: string };
         nama?: { stringValue?: string };
+        schoolId?: { stringValue?: string };
+        schoolName?: { stringValue?: string };
       };
     };
 
@@ -914,12 +1172,19 @@ async function verifyAuthorizedUser(req: express.Request): Promise<AuthCheckResu
       return {
         ok: false,
         status: 403,
-        error: "Akses akun Anda sedang dinonaktifkan. Hubungi SuperAdmin sekolah.",
+        error: "Akses akun Anda sedang dinonaktifkan. Hubungi SuperAdmin atau Admin Sekolah.",
       };
     }
 
+    const rawRole = docData.fields?.role?.stringValue;
     const role: UserRole =
-      docData.fields?.role?.stringValue === "superadmin" ? "superadmin" : "guru";
+      rawRole === "superadmin"
+        ? "superadmin"
+        : rawRole === "admin_sekolah"
+          ? "admin_sekolah"
+          : rawRole === "kepsek"
+            ? "kepsek"
+            : "guru";
 
     return {
       ok: true,
@@ -928,6 +1193,8 @@ async function verifyAuthorizedUser(req: express.Request): Promise<AuthCheckResu
         email: decoded.email,
         name: docData.fields?.nama?.stringValue || decoded.name,
         role,
+        schoolId: (docData.fields?.schoolId?.stringValue || "").trim(),
+        schoolName: (docData.fields?.schoolName?.stringValue || "").trim(),
         provider: "google",
         idToken: token,
       },
@@ -975,6 +1242,40 @@ async function requireSuperAdmin(
     res.status(403).json({
       ok: false,
       error: "Menu ini hanya dapat diakses oleh SuperAdmin.",
+    });
+    return;
+  }
+  (req as express.Request & { authUser?: VerifiedUser }).authUser = result.user;
+  next();
+}
+
+async function requireAdminOrSuperAdmin(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+): Promise<void> {
+  const result = await verifyAuthorizedUser(req);
+  if (!result.ok || !result.user) {
+    res.status(result.status || 401).json({
+      ok: false,
+      error: result.error || "Akses ditolak.",
+    });
+    return;
+  }
+  if (result.user.role !== "superadmin" && result.user.role !== "admin_sekolah") {
+    res.status(403).json({
+      ok: false,
+      error: "Menu ini hanya dapat diakses oleh SuperAdmin atau Admin Sekolah.",
+    });
+    return;
+  }
+  if (
+    result.user.role === "admin_sekolah" &&
+    (!result.user.schoolId || !SCHOOL_ID_PATTERN.test(result.user.schoolId))
+  ) {
+    res.status(403).json({
+      ok: false,
+      error: "Akun Admin Sekolah belum terhubung ke ID sekolah yang valid. Hubungi SuperAdmin.",
     });
     return;
   }
@@ -1132,11 +1433,17 @@ async function fetchStoredEngineMode(idToken?: string): Promise<EngineMode | und
   }
 }
 
-async function callGemini(model: string, prompt: string, systemInstruction: string): Promise<string> {
-  if (!ai) {
+async function callGemini(
+  model: string,
+  prompt: string,
+  systemInstruction: string,
+  schoolId?: string
+): Promise<string> {
+  const { client } = getGeminiClientForSchool(schoolId);
+  if (!client) {
     throw new Error("Layanan AI Gemini belum aktif di server.");
   }
-  const interaction = await ai.interactions.create({
+  const interaction = await client.interactions.create({
     model,
     input: prompt,
     system_instruction: systemInstruction,
@@ -1149,15 +1456,21 @@ async function callGemini(model: string, prompt: string, systemInstruction: stri
   return text;
 }
 
-async function callGroq(model: string, prompt: string, systemInstruction: string): Promise<string> {
-  if (!GROQ_API_KEY) {
+async function callGroq(
+  model: string,
+  prompt: string,
+  systemInstruction: string,
+  schoolId?: string
+): Promise<string> {
+  const groqKey = getGroqKeyForSchool(schoolId);
+  if (!groqKey) {
     throw new Error("Mesin Groq cadangan belum aktif di server.");
   }
   const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${GROQ_API_KEY}`,
+      Authorization: `Bearer ${groqKey}`,
     },
     body: JSON.stringify({
       model,
@@ -1343,8 +1656,10 @@ function loadSyncedCustomModels(): CustomModelRecord[] {
     ["Energi, Listrik & Magnet", 4],
   ]);
 
-  // Large (>10MB) IPAS models hosted in the user's public GitHub repo via CORS raw URL
-  const GITHUB_LARGE_MODELS: Array<{ fileName: string; sizeBytes: number }> = [];
+  // Large/remote IPAS models hosted in the user's public GitHub repo via CORS raw URL
+  const GITHUB_LARGE_MODELS: Array<{ fileName: string; sizeBytes: number }> = [
+    { fileName: "anatomi_ikan_serta_fungsinya.glb", sizeBytes: 16354696 },
+  ];
   const activeGhFileSet = new Set(GITHUB_LARGE_MODELS.map((g) => g.fileName));
 
   // Keep active link records + local records whose file still exists
@@ -1382,13 +1697,17 @@ function loadSyncedCustomModels(): CustomModelRecord[] {
         changed = true;
       }
       let nextParts = item.parts;
+      const needsBrainRefresh =
+        safeName === "brain_project.glb" &&
+        Boolean(nextParts?.some((p) => p.key === "brain_part_01"));
       if (
         curated?.parts &&
         curated.parts.length > 0 &&
         item.id.startsWith("mdl_dir_") &&
-        (!nextParts || nextParts.length === 0 || !item.topic)
+        (!nextParts || nextParts.length === 0 || !item.topic || needsBrainRefresh)
       ) {
         nextParts = curated.parts;
+        nextDescription = curated.description;
         changed = true;
       } else if (!nextParts || nextParts.length === 0) {
         const autoParts = extractGlbIndonesianParts(path.join(MODELS_DIR, safeName));
@@ -1774,6 +2093,8 @@ app.post("/api/auth/login", (req, res) => {
       displayName: user.nama,
       photoURL: "",
       role: user.role,
+      schoolId: user.schoolId || "",
+      schoolName: user.schoolName || "",
       provider: "local",
     },
   });
@@ -1790,21 +2111,143 @@ app.post("/api/auth/logout", (req, res) => {
   res.json({ ok: true });
 });
 
-// SuperAdmin: List local username/password accounts
-app.get("/api/admin/local-users", requireSuperAdmin, (_req, res) => {
-  const users = loadLocalUsers()
-    .sort((a, b) => a.username.localeCompare(b.username))
-    .map(sanitizeLocalUser);
-  res.json({ ok: true, users });
+// Admin / SuperAdmin: List schools (SuperAdmin sees all; Admin Sekolah sees only own school key status)
+app.get("/api/admin/schools", requireAdminOrSuperAdmin, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const all = loadSchools().sort((a, b) => a.schoolName.localeCompare(b.schoolName));
+  if (authUser.role === "admin_sekolah") {
+    const ownId = (authUser.schoolId || "").trim().toLowerCase();
+    const own = all.find((s) => s.schoolId === ownId);
+    const list = own
+      ? [sanitizeSchool(own)]
+      : ownId
+        ? [
+            {
+              schoolId: ownId,
+              schoolName: authUser.schoolName || ownId,
+              hasCustomGeminiKey: SCHOOL_GEMINI_KEYS.has(ownId),
+              hasCustomGroqKey: SCHOOL_GROQ_KEYS.has(ownId),
+              createdAt: "",
+              updatedAt: "",
+              createdBy: "",
+            },
+          ]
+        : [];
+    res.json({ ok: true, schools: list });
+    return;
+  }
+  res.json({ ok: true, schools: all.map(sanitizeSchool) });
 });
 
-// SuperAdmin: Create or update local username/password account
-app.post("/api/admin/local-users", requireSuperAdmin, (req, res) => {
+// SuperAdmin: Create or update school record (AI keys stay strictly in server Secrets / env)
+app.post("/api/admin/schools", requireSuperAdmin, (req, res) => {
   const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const schoolId = normalizeSchoolId(req.body?.schoolId);
+  const schoolName = String(req.body?.schoolName || "").trim().slice(0, 120);
+
+  if (!schoolId || !SCHOOL_ID_PATTERN.test(schoolId)) {
+    res.status(400).json({
+      ok: false,
+      error: "ID Sekolah wajib diisi (huruf kecil, angka, strip (-), atau garis bawah (_)).",
+    });
+    return;
+  }
+  if (!schoolName) {
+    res.status(400).json({ ok: false, error: "Nama resmi sekolah wajib diisi." });
+    return;
+  }
+
+  const schools = loadSchools();
+  const idx = schools.findIndex((s) => s.schoolId === schoolId);
+  const nowIso = new Date().toISOString();
+
+  if (idx === -1) {
+    const created: SchoolStored = {
+      schoolId,
+      schoolName,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      createdBy: authUser.email || authUser.username || authUser.uid,
+    };
+    schools.push(created);
+    saveSchools(schools);
+    res.json({
+      ok: true,
+      message: `Sekolah "${schoolName}" berhasil ditambahkan.`,
+      school: sanitizeSchool(created),
+    });
+    return;
+  }
+
+  const updated: SchoolStored = {
+    ...schools[idx],
+    schoolName,
+    updatedAt: nowIso,
+  };
+  schools[idx] = updated;
+  saveSchools(schools);
+  res.json({
+    ok: true,
+    message: `Data sekolah "${schoolName}" berhasil diperbarui.`,
+    school: sanitizeSchool(updated),
+  });
+});
+
+// SuperAdmin: Delete school record
+app.delete("/api/admin/schools/:schoolId", requireSuperAdmin, (req, res) => {
+  const schoolId = normalizeSchoolId(req.params.schoolId);
+  if (!schoolId || !SCHOOL_ID_PATTERN.test(schoolId)) {
+    res.status(400).json({ ok: false, error: "ID Sekolah tidak valid." });
+    return;
+  }
+  const schools = loadSchools();
+  const next = schools.filter((s) => s.schoolId !== schoolId);
+  if (next.length === schools.length) {
+    res.status(404).json({ ok: false, error: "Sekolah tidak ditemukan." });
+    return;
+  }
+  saveSchools(next);
+  res.json({ ok: true, message: `Sekolah "${schoolId}" berhasil dihapus.` });
+});
+
+// SuperAdmin / Admin Sekolah: List local username/password accounts
+app.get("/api/admin/local-users", requireAdminOrSuperAdmin, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  let users = loadLocalUsers().sort((a, b) => a.username.localeCompare(b.username));
+  if (authUser.role === "admin_sekolah") {
+    const ownId = (authUser.schoolId || "").trim().toLowerCase();
+    users = users.filter((u) => (u.schoolId || "").trim().toLowerCase() === ownId);
+  }
+  res.json({ ok: true, users: users.map(sanitizeLocalUser) });
+});
+
+// SuperAdmin / Admin Sekolah: Create or update local username/password account
+app.post("/api/admin/local-users", requireAdminOrSuperAdmin, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const isSuper = authUser.role === "superadmin";
   const username = String(req.body?.username || "").trim().toLowerCase();
   const nama = String(req.body?.nama || "").trim().slice(0, 120);
   const password = String(req.body?.password || "");
-  const role: UserRole = req.body?.role === "superadmin" ? "superadmin" : "guru";
+  const requestedRole = String(req.body?.role || "guru");
+  const role: UserRole = isSuper
+    ? requestedRole === "superadmin"
+      ? "superadmin"
+      : requestedRole === "admin_sekolah"
+        ? "admin_sekolah"
+        : requestedRole === "kepsek"
+          ? "kepsek"
+          : "guru"
+    : requestedRole === "kepsek"
+      ? "kepsek"
+      : "guru";
+  const schoolId = isSuper
+    ? normalizeSchoolId(req.body?.schoolId)
+    : (authUser.schoolId || "").trim().toLowerCase();
+  const schools = loadSchools();
+  const matchedSchool = schoolId ? schools.find((s) => s.schoolId === schoolId) : undefined;
+  const schoolName = isSuper
+    ? (String(req.body?.schoolName || matchedSchool?.schoolName || "").trim().slice(0, 120))
+    : (authUser.schoolName || matchedSchool?.schoolName || schoolId).trim().slice(0, 120);
   const active = req.body?.active !== false;
 
   if (!USERNAME_PATTERN.test(username)) {
@@ -1816,6 +2259,10 @@ app.post("/api/admin/local-users", requireSuperAdmin, (req, res) => {
   }
   if (!nama) {
     res.status(400).json({ ok: false, error: "Nama lengkap dan gelar wajib diisi." });
+    return;
+  }
+  if (role === "admin_sekolah" && !schoolId) {
+    res.status(400).json({ ok: false, error: "Akun Admin Sekolah wajib terhubung ke sebuah sekolah." });
     return;
   }
 
@@ -1833,6 +2280,8 @@ app.post("/api/admin/local-users", requireSuperAdmin, (req, res) => {
       username,
       nama,
       role,
+      schoolId,
+      schoolName: schoolId ? schoolName : "",
       active,
       passwordSalt: salt,
       passwordHash: hash,
@@ -1851,6 +2300,18 @@ app.post("/api/admin/local-users", requireSuperAdmin, (req, res) => {
   }
 
   const current = users[existingIdx];
+  if (!isSuper) {
+    const ownId = (authUser.schoolId || "").trim().toLowerCase();
+    const manageable = current.role === "guru" || current.role === "kepsek";
+    if (!manageable || (current.schoolId || "").trim().toLowerCase() !== ownId) {
+      res.status(403).json({
+        ok: false,
+        error: "Admin Sekolah hanya dapat mengelola akun Guru atau Kepala Sekolah di sekolahnya sendiri.",
+      });
+      return;
+    }
+  }
+
   // Prevent self-lockout for a local superadmin
   if (authUser.provider === "local" && authUser.username === username && (!active || role !== "superadmin")) {
     res.status(400).json({
@@ -1876,6 +2337,8 @@ app.post("/api/admin/local-users", requireSuperAdmin, (req, res) => {
     ...current,
     nama,
     role,
+    schoolId,
+    schoolName: schoolId ? schoolName : "",
     active,
     passwordSalt: nextSalt,
     passwordHash: nextHash,
@@ -1897,9 +2360,10 @@ app.post("/api/admin/local-users", requireSuperAdmin, (req, res) => {
   });
 });
 
-// SuperAdmin: Delete local username/password account
-app.delete("/api/admin/local-users/:username", requireSuperAdmin, (req, res) => {
+// SuperAdmin / Admin Sekolah: Delete local username/password account
+app.delete("/api/admin/local-users/:username", requireAdminOrSuperAdmin, (req, res) => {
   const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const isSuper = authUser.role === "superadmin";
   const username = String(req.params.username || "").trim().toLowerCase();
   if (!USERNAME_PATTERN.test(username)) {
     res.status(400).json({ ok: false, error: "Username tidak valid." });
@@ -1911,11 +2375,24 @@ app.delete("/api/admin/local-users/:username", requireSuperAdmin, (req, res) => 
   }
 
   const users = loadLocalUsers();
-  const next = users.filter((u) => u.username !== username);
-  if (next.length === users.length) {
+  const target = users.find((u) => u.username === username);
+  if (!target) {
     res.status(404).json({ ok: false, error: "Akun tidak ditemukan." });
     return;
   }
+  if (!isSuper) {
+    const ownId = (authUser.schoolId || "").trim().toLowerCase();
+    const manageable = target.role === "guru" || target.role === "kepsek";
+    if (!manageable || (target.schoolId || "").trim().toLowerCase() !== ownId) {
+      res.status(403).json({
+        ok: false,
+        error: "Admin Sekolah hanya dapat menghapus akun Guru atau Kepala Sekolah di sekolahnya sendiri.",
+      });
+      return;
+    }
+  }
+
+  const next = users.filter((u) => u.username !== username);
   saveLocalUsers(next);
 
   for (const [tok, sess] of localSessions.entries()) {
@@ -1923,6 +2400,238 @@ app.delete("/api/admin/local-users/:username", requireSuperAdmin, (req, res) => 
   }
 
   res.json({ ok: true, message: `Akun "${username}" berhasil dihapus.` });
+});
+
+// --- 2-Layer School Identity & Per-Account GTK Sync ---
+app.get("/api/school/identity", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const isSuper = authUser.role === "superadmin";
+  const requestedSchoolId = isSuper ? normalizeSchoolId(req.query.schoolId) : "";
+  const effectiveSchoolId = (requestedSchoolId || authUser.schoolId || "").trim().toLowerCase();
+  const allProfiles = loadSchoolProfiles();
+  const matched = effectiveSchoolId
+    ? allProfiles.find((p) => p.schoolId === effectiveSchoolId) || null
+    : null;
+  const schools = isSuper
+    ? loadSchools()
+        .map((s) => ({ schoolId: s.schoolId, schoolName: s.schoolName }))
+        .sort((a, b) => a.schoolName.localeCompare(b.schoolName))
+    : undefined;
+
+  res.json({
+    ok: true,
+    schoolId: effectiveSchoolId,
+    canEditSchoolIdentity: isSuper || authUser.role === "admin_sekolah",
+    profile: matched,
+    ...(schools ? { schools } : {}),
+  });
+});
+
+app.post("/api/school/identity", requireAdminOrSuperAdmin, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const isSuper = authUser.role === "superadmin";
+  const schoolId = isSuper
+    ? normalizeSchoolId(req.body?.schoolId)
+    : (authUser.schoolId || "").trim().toLowerCase();
+
+  if (!schoolId || !SCHOOL_ID_PATTERN.test(schoolId)) {
+    res.status(400).json({
+      ok: false,
+      error: isSuper
+        ? "Pilih sekolah tujuan terlebih dahulu sebelum menyimpan identitas sekolah bersama."
+        : "Akun Admin Sekolah belum terhubung ke ID sekolah yang valid.",
+    });
+    return;
+  }
+
+  const sekolah = String(req.body?.sekolah || "").trim().slice(0, 140);
+  if (!sekolah) {
+    res.status(400).json({ ok: false, error: "Nama sekolah wajib diisi." });
+    return;
+  }
+
+  const semesterRaw = String(req.body?.semester || "Ganjil");
+  const semester: "Ganjil" | "Genap" = semesterRaw === "Genap" ? "Genap" : "Ganjil";
+
+  const record: SchoolSharedProfileStored = {
+    schoolId,
+    pemda: String(req.body?.pemda || "").trim().slice(0, 140),
+    dinas: String(req.body?.dinas || "").trim().slice(0, 140),
+    sekolah,
+    npsn: String(req.body?.npsn || "").trim().slice(0, 32),
+    alamat: String(req.body?.alamat || "").trim().slice(0, 240),
+    kepsek: String(req.body?.kepsek || "").trim().slice(0, 120),
+    nip_kepsek: String(req.body?.nip_kepsek || "").trim().slice(0, 40),
+    tahun: String(req.body?.tahun || "").trim().slice(0, 24),
+    semester,
+    kota: String(req.body?.kota || "").trim().slice(0, 80),
+    tanggal: String(req.body?.tanggal || "").trim().slice(0, 60),
+    updatedAt: new Date().toISOString(),
+    updatedBy: authUser.email || authUser.username || authUser.uid,
+  };
+
+  const items = loadSchoolProfiles();
+  const idx = items.findIndex((p) => p.schoolId === schoolId);
+  if (idx === -1) items.push(record);
+  else items[idx] = record;
+  saveSchoolProfiles(items);
+
+  res.json({
+    ok: true,
+    message: `Identitas bersama "${record.sekolah}" berhasil disimpan untuk seluruh akun sekolah ini.`,
+    profile: record,
+  });
+});
+
+app.get("/api/me/staff-profile", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const accountKey = makeAccountKey(authUser);
+  const all = loadStaffProfiles();
+  const mine = all.find((p) => p.accountKey === accountKey) || null;
+  res.json({ ok: true, profile: mine });
+});
+
+app.post("/api/me/staff-profile", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const accountKey = makeAccountKey(authUser);
+  const nama = String(req.body?.nama || authUser.name || "").trim().slice(0, 120);
+  if (!nama) {
+    res.status(400).json({ ok: false, error: "Nama lengkap dan gelar wajib diisi." });
+    return;
+  }
+
+  const rawGender = String(req.body?.gender || "").trim();
+  const gender = (ALLOWED_STAFF_GENDER.has(rawGender) ? rawGender : "") as "L" | "P" | "";
+
+  const rawStatus = String(req.body?.employmentStatus || "").trim();
+  const employmentStatus = (
+    ALLOWED_STAFF_STATUS.has(rawStatus) ? rawStatus : ""
+  ) as StaffProfileStored["employmentStatus"];
+
+  const rawGolongan = String(req.body?.golongan || "").trim().slice(0, 40);
+  const golongan =
+    employmentStatus === "PNS"
+      ? ALLOWED_PNS_GOLONGAN.has(rawGolongan)
+        ? rawGolongan
+        : ""
+      : employmentStatus === "PPPK"
+        ? ALLOWED_PPPK_GOLONGAN.has(rawGolongan)
+          ? rawGolongan
+          : ""
+        : rawGolongan;
+
+  const rawEdu = String(req.body?.education || "").trim();
+  const education = (
+    ALLOWED_STAFF_EDU.has(rawEdu) ? rawEdu : ""
+  ) as StaffProfileStored["education"];
+
+  const rawCert = String(req.body?.certification || "").trim();
+  const certification = (
+    ALLOWED_STAFF_CERT.has(rawCert) ? rawCert : ""
+  ) as StaffProfileStored["certification"];
+
+  const record: StaffProfileStored = {
+    accountKey,
+    provider: authUser.provider,
+    email: authUser.email || "",
+    username: authUser.username || "",
+    role: authUser.role,
+    schoolId: (authUser.schoolId || "").trim().toLowerCase(),
+    schoolName: (authUser.schoolName || "").trim().slice(0, 120),
+    nama,
+    gender,
+    nip: String(req.body?.nip || "").trim().slice(0, 40),
+    nuptk: String(req.body?.nuptk || "").trim().slice(0, 40),
+    employmentStatus,
+    golongan,
+    mainRole: String(req.body?.mainRole || "").trim().slice(0, 80),
+    teachingSubject: String(req.body?.teachingSubject || "").trim().slice(0, 100),
+    education,
+    certification,
+    phone: String(req.body?.phone || "").trim().slice(0, 32),
+    extraTask: String(req.body?.extraTask || "").trim().slice(0, 120),
+    updatedAt: new Date().toISOString(),
+  };
+
+  const all = loadStaffProfiles();
+  const idx = all.findIndex((p) => p.accountKey === accountKey);
+  if (idx === -1) all.push(record);
+  else all[idx] = record;
+  saveStaffProfiles(all);
+
+  res.json({
+    ok: true,
+    message: record.schoolId
+      ? "Biodata GTK Anda tersimpan dan tersinkron ke sekolah."
+      : "Biodata GTK Anda tersimpan. Hubungi Admin Sekolah untuk menautkan akun ke sekolah.",
+    profile: record,
+  });
+});
+
+app.get("/api/school/staff-directory", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  if (authUser.role === "guru") {
+    res.status(403).json({
+      ok: false,
+      error: "Daftar biodata seluruh GTK sekolah hanya dapat diakses oleh Kepala Sekolah, Admin Sekolah, atau SuperAdmin.",
+    });
+    return;
+  }
+
+  const isSuper = authUser.role === "superadmin";
+  const requestedSchoolId = isSuper ? normalizeSchoolId(req.query.schoolId) : "";
+  const ownSchoolId = (authUser.schoolId || "").trim().toLowerCase();
+  const filterSchoolId = isSuper ? requestedSchoolId : ownSchoolId;
+
+  let list = loadStaffProfiles();
+  if (!isSuper) {
+    list = ownSchoolId ? list.filter((p) => p.schoolId === ownSchoolId) : [];
+  } else if (filterSchoolId) {
+    list = list.filter((p) => p.schoolId === filterSchoolId);
+  }
+
+  list.sort(
+    (a, b) =>
+      a.schoolId.localeCompare(b.schoolId) ||
+      staffRoleRank(a.role) - staffRoleRank(b.role) ||
+      a.nama.localeCompare(b.nama)
+  );
+
+  res.json({
+    ok: true,
+    schoolId: filterSchoolId,
+    profiles: list,
+  });
+});
+
+app.delete("/api/school/staff-directory/:accountKey", requireAdminOrSuperAdmin, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const isSuper = authUser.role === "superadmin";
+  const targetKey = String(req.params.accountKey || "").trim().toLowerCase();
+  if (!targetKey || (!targetKey.startsWith("google:") && !targetKey.startsWith("local:"))) {
+    res.status(400).json({ ok: false, error: "Kunci akun GTK tidak valid." });
+    return;
+  }
+
+  const all = loadStaffProfiles();
+  const target = all.find((p) => p.accountKey === targetKey);
+  if (!target) {
+    res.status(404).json({ ok: false, error: "Data GTK tidak ditemukan." });
+    return;
+  }
+  if (!isSuper) {
+    const ownId = (authUser.schoolId || "").trim().toLowerCase();
+    if (!ownId || target.schoolId !== ownId) {
+      res.status(403).json({
+        ok: false,
+        error: "Admin Sekolah hanya dapat menghapus data GTK di sekolahnya sendiri.",
+      });
+      return;
+    }
+  }
+
+  saveStaffProfiles(all.filter((p) => p.accountKey !== targetKey));
+  res.json({ ok: true, message: `Data GTK "${target.nama}" berhasil dihapus dari daftar sinkron.` });
 });
 
 // --- Student Accounts (Managed by Wali Kelas / SuperAdmin inside Bank Soal) ---
@@ -3086,19 +3795,22 @@ app.post("/api/generate", requireAuthorizedUser, async (req, res) => {
   }
 
   const errors: string[] = [];
+  const schoolId = authUser?.schoolId;
+  const geminiSource = getGeminiClientForSchool(schoolId).source;
   for (let i = 0; i < candidates.length; i++) {
     const candidate = candidates[i];
     try {
       const text =
         candidate.provider === "gemini"
-          ? await callGemini(candidate.model, prompt, system)
-          : await callGroq(candidate.model, prompt, system);
+          ? await callGemini(candidate.model, prompt, system, schoolId)
+          : await callGroq(candidate.model, prompt, system, schoolId);
 
       res.json({
         ok: true,
         text,
         model: candidate.label,
         provider: candidate.provider,
+        keySource: candidate.provider === "gemini" ? geminiSource : getGroqKeyForSchool(schoolId) !== GROQ_API_KEY ? "school" : "default",
       });
       return;
     } catch (err) {
@@ -3124,6 +3836,103 @@ app.post("/api/generate", requireAuthorizedUser, async (req, res) => {
     ok: false,
     error: "Semua mesin AI sedang sibuk atau belum merespons. Silakan coba beberapa saat lagi.",
   });
+});
+
+// Natural Indonesian teacher speech synthesis via Gemini TTS (v1beta)
+const MAX_TTS_TEXT_LENGTH = 2500;
+app.post("/api/tts", requireAuthorizedUser, async (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser;
+  const rawText = String(req.body?.text || "")
+    .replace(/[*#_`~]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const avatarStyle = req.body?.avatarStyle === "pak_guru" ? "pak_guru" : "bu_guru";
+
+  if (!rawText || rawText.length > MAX_TTS_TEXT_LENGTH) {
+    res.status(400).json({
+      ok: false,
+      error: "Teks narasi tidak valid atau melebihi batas panjang suara.",
+    });
+    return;
+  }
+
+  const { client: audioClient, source } = getAudioGeminiClientForSchool(authUser?.schoolId);
+  if (!audioClient) {
+    res.status(503).json({
+      ok: false,
+      error: "Layanan suara AI belum aktif di server.",
+    });
+    return;
+  }
+
+  const voice = avatarStyle === "pak_guru" ? "Charon" : "Kore";
+  const style =
+    avatarStyle === "pak_guru"
+      ? "Warm, friendly, cheerful, articulate Indonesian male elementary school teacher explaining clearly to young students at a calm pace"
+      : "Warm, gentle, cheerful, articulate Indonesian female elementary school teacher explaining clearly to young students at a calm pace";
+
+  const invokeTts = async (includeLanguage: boolean) => {
+    return audioClient.interactions.create({
+      model: "gemini-3.8-flash-lite-tts",
+      input: [
+        {
+          type: "text",
+          text: rawText,
+          annotations: [
+            {
+              type: "speech_metadata",
+              style,
+            },
+          ],
+        },
+      ],
+      response_format: { type: "audio" },
+      generation_config: {
+        speech_config: [
+          includeLanguage ? { language: "id-ID", voice } : { voice },
+        ],
+      },
+      store: false,
+    });
+  };
+
+  try {
+    let interaction;
+    try {
+      interaction = await invokeTts(true);
+    } catch (firstErr) {
+      const firstMsg = firstErr instanceof Error ? firstErr.message : "";
+      if (/language|locale|unsupported|invalid/i.test(firstMsg)) {
+        interaction = await invokeTts(false);
+      } else {
+        throw firstErr;
+      }
+    }
+
+    const outputAudio = interaction.output_audio;
+    if (!outputAudio?.data) {
+      res.status(502).json({
+        ok: false,
+        error: "Server suara AI tidak mengembalikan audio.",
+      });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      audioBase64: outputAudio.data,
+      mimeType: outputAudio.mime_type || "audio/wav",
+      voice,
+      keySource: source,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Gagal membuat suara AI.";
+    console.error("TTS synthesis failed:", msg.slice(0, 240));
+    res.status(502).json({
+      ok: false,
+      error: "Layanan suara AI sedang sibuk. Menggunakan suara browser cadangan.",
+    });
+  }
 });
 
 async function startServer() {
