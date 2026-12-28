@@ -7,6 +7,7 @@ import {
   CalendarDays,
   ClipboardList,
   Gamepad2,
+  MapPin,
   NotebookPen,
   Presentation,
   School,
@@ -198,6 +199,24 @@ export const DashboardSection: React.FC<DashboardSectionProps> = ({
           },
         ]
       : []),
+    {
+      id: "denah",
+      title: "Denah & Kecamatan",
+      subtitle: "Denah Sekolah 3D interaktif, editor tata letak & Diorama Kecamatan.",
+      meta: "3D & Editor Denah",
+      cta: "Buka",
+      status: "Aktif",
+      active: true,
+      icon: <MapPin className="w-6 h-6" />,
+      watermark: <MapPin className="w-24 h-24" />,
+      surfaceCls:
+        "bg-gradient-to-br from-cyan-500/[0.14] via-[#121c30] to-[#0e1626]",
+      iconBoxCls:
+        "bg-gradient-to-br from-cyan-300 via-sky-500 to-teal-600 text-slate-950 shadow-lg shadow-cyan-500/25",
+      borderHoverCls: "hover:border-cyan-400/60 hover:shadow-cyan-950/40",
+      accentTextCls: "text-cyan-300",
+      statusCls: "text-cyan-300 font-semibold",
+    },
     {
       id: "refleksi",
       title: "Refleksi Mapel",

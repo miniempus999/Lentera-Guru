@@ -65,6 +65,7 @@ import { PjokWorkspaceSection } from "./components/PjokWorkspaceSection";
 import { StudentPortal } from "./components/StudentPortal";
 import { SuperAdminSection } from "./components/SuperAdminSection";
 import { KotaGame3DView } from "./game/KotaGame3DView";
+import { DenahWorkspaceSection } from "./denah/DenahWorkspaceSection";
 import { fetchMyStaffProfile, fetchSchoolSharedIdentity } from "./utils/staffSync";
 import {
   AppSection,
@@ -2045,6 +2046,21 @@ export default function App() {
         <KotaGame3DView
           onBack={() => goSection("dashboard")}
           getAuthToken={getAuthToken}
+        />
+        <ToastStack toasts={toasts} />
+      </>
+    );
+  }
+
+  // Full-screen interactive Denah Sekolah 3D & Diorama Kecamatan 3D
+  if (section === "denah") {
+    return (
+      <>
+        <DenahWorkspaceSection
+          identity={identity}
+          images={images}
+          onBack={() => goSection("dashboard")}
+          onNotify={(msg) => notify(msg, "info")}
         />
         <ToastStack toasts={toasts} />
       </>

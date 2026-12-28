@@ -19,6 +19,7 @@ export type AppSection =
   | "materi_lab"
   | "materi_present"
   | "game"
+  | "denah"
   | "pjok"
   | "pjok_lab"
   | "pjok_timer"
