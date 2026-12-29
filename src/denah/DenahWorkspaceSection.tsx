@@ -1,36 +1,59 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
+  BarChart3,
+  BookOpen,
+  BookOpenCheck,
+  Building2,
+  CalendarDays,
+  ChevronDown,
+  ChevronUp,
+  ClipboardCheck,
   Compass,
+  Copy,
   Eye,
   EyeOff,
   Home,
-  LayoutGrid,
+  Layers,
   Map as MapIcon,
   Moon,
   Move,
-  Plus,
+  Pause,
+  Play,
   RotateCw,
+  Shirt,
+  SlidersHorizontal,
   Sun,
   Sunrise,
   Sunset,
+  Tag,
+  Trash2,
+  Trees,
+  UserCheck,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { IdentityImages, SchoolIdentity } from "../types";
+import { IdentityImages, SchoolIdentity as AppSchoolIdentity } from "../types";
 import { safeImageDataUrl } from "../utils/sanitize";
 import { CampusPaletteModal } from "./components/CampusPaletteModal";
+import { ComplianceDashboardModal } from "./components/ComplianceDashboardModal";
 import { FloorPlanEditorModal } from "./components/FloorPlanEditorModal";
 import { KecamatanDiorama3D } from "./components/KecamatanDiorama3D";
+import { RosterBellModal } from "./components/RosterBellModal";
+import { SchoolIdentityModal } from "./components/SchoolIdentityModal";
 import {
   SchoolOffice3D,
   SchoolOffice3DHandle,
   SimulationCommand,
   TourStateInfo,
 } from "./components/SchoolOffice3D";
+import { TaskArchiveModal } from "./components/TaskArchiveModal";
+import { TeacherReviewModal } from "./components/TeacherReviewModal";
+import { UniformSettingsModal } from "./components/UniformSettingsModal";
 import { DEFAULT_WEEKLY_ROSTER } from "./data/defaultRoster";
 import {
   DEFAULT_CAMPUS_ITEMS,
+  DEFAULT_SCHOOL_IDENTITY,
   DEFAULT_SCHOOL_INSTANCES,
   DEFAULT_TEACHERS,
   INITIAL_TASKS,
@@ -39,15 +62,23 @@ import {
   CameraMode,
   CampusCatalogEntry,
   CampusItem,
+  SchoolDay,
+  SchoolIdentity as DenahSchoolIdentity,
   SchoolInstance,
   TeacherProfile,
+  TeacherTask,
   TimeOfDayMode,
+  UniformPjokOverride,
+  UniformTeacherOverride,
+  WeeklyRosterEntry,
 } from "./types/school";
+import { unlockSchoolBellAudio } from "./utils/schoolBell";
 
 interface DenahWorkspaceSectionProps {
-  identity: SchoolIdentity;
+  identity: AppSchoolIdentity;
   images: IdentityImages;
   onBack: () => void;
+  onOpenSoal?: () => void;
   onNotify?: (msg: string) => void;
 }
 
@@ -57,6 +88,14 @@ interface PersistedDenahState {
   campusItems?: CampusItem[];
   teachers?: TeacherProfile[];
   schools?: SchoolInstance[];
+  tasks?: TeacherTask[];
+  weeklyRoster?: WeeklyRosterEntry[];
+  activeDay?: SchoolDay;
+  bellEnabled?: boolean;
+  uniformTeacher?: UniformTeacherOverride;
+  uniformPjok?: UniformPjokOverride;
+  showTeachersAfterHours?: boolean;
+  denahIdentity?: DenahSchoolIdentity;
 }
 
 function loadDenahState(): PersistedDenahState {
@@ -89,6 +128,7 @@ export const DenahWorkspaceSection: React.FC<DenahWorkspaceSectionProps> = ({
   identity,
   images,
   onBack,
+  onOpenSoal,
   onNotify,
 }) => {
   const initialState = useMemo(() => loadDenahState(), []);
@@ -104,13 +144,68 @@ export const DenahWorkspaceSection: React.FC<DenahWorkspaceSectionProps> = ({
       ? initialState.teachers
       : DEFAULT_TEACHERS
   );
-  const [schools, setSchools] = useState<SchoolInstance[]>(() => {
-    const base =
-      Array.isArray(initialState.schools) && initialState.schools.length > 0
-        ? initialState.schools
-        : DEFAULT_SCHOOL_INSTANCES;
-    return base;
-  });
+  const [schools, setSchools] = useState<SchoolInstance[]>(() =>
+    Array.isArray(initialState.schools) && initialState.schools.length > 0
+      ? initialState.schools
+      : DEFAULT_SCHOOL_INSTANCES
+  );
+  const [tasks, setTasks] = useState<TeacherTask[]>(() =>
+    Array.isArray(initialState.tasks) && initialState.tasks.length > 0
+      ? initialState.tasks
+      : INITIAL_TASKS
+  );
+  const [weeklyRoster, setWeeklyRoster] = useState<WeeklyRosterEntry[]>(() =>
+    Array.isArray(initialState.weeklyRoster) && initialState.weeklyRoster.length > 0
+      ? initialState.weeklyRoster
+      : DEFAULT_WEEKLY_ROSTER
+  );
+  const [activeDay, setActiveDay] = useState<SchoolDay>(
+    initialState.activeDay || "Senin"
+  );
+  const [bellEnabled, setBellEnabled] = useState<boolean>(
+    initialState.bellEnabled ?? true
+  );
+  const [uniformTeacher, setUniformTeacher] = useState<UniformTeacherOverride>(
+    initialState.uniformTeacher || "auto"
+  );
+  const [uniformPjok, setUniformPjok] = useState<UniformPjokOverride>(
+    initialState.uniformPjok || "pjok"
+  );
+  const [showTeachersAfterHours, setShowTeachersAfterHours] = useState<boolean>(
+    initialState.showTeachersAfterHours ?? true
+  );
+  const [denahIdentity, setDenahIdentity] = useState<DenahSchoolIdentity>(() => ({
+    ...DEFAULT_SCHOOL_IDENTITY,
+    ...(initialState.denahIdentity || {}),
+    namaSekolah:
+      initialState.denahIdentity?.namaSekolah ||
+      identity.sekolah.trim() ||
+      DEFAULT_SCHOOL_IDENTITY.namaSekolah,
+    npsn:
+      initialState.denahIdentity?.npsn ||
+      identity.npsn.trim() ||
+      DEFAULT_SCHOOL_IDENTITY.npsn,
+    alamat:
+      initialState.denahIdentity?.alamat ||
+      identity.alamat.trim() ||
+      DEFAULT_SCHOOL_IDENTITY.alamat,
+    kepalaSekolah:
+      initialState.denahIdentity?.kepalaSekolah ||
+      identity.kepsek.trim() ||
+      DEFAULT_SCHOOL_IDENTITY.kepalaSekolah,
+    nipKepalaSekolah:
+      initialState.denahIdentity?.nipKepalaSekolah ||
+      identity.nip_kepsek.trim() ||
+      DEFAULT_SCHOOL_IDENTITY.nipKepalaSekolah,
+    logoDinasUrl:
+      initialState.denahIdentity?.logoDinasUrl ||
+      safeImageDataUrl(images.logo_kiri) ||
+      undefined,
+    logoSekolahUrl:
+      initialState.denahIdentity?.logoSekolahUrl ||
+      safeImageDataUrl(images.logo_kanan) ||
+      undefined,
+  }));
 
   const [activeSchoolId, setActiveSchoolId] = useState<string>(
     () => schools[0]?.id || "school-1"
@@ -118,13 +213,28 @@ export const DenahWorkspaceSection: React.FC<DenahWorkspaceSectionProps> = ({
   const [selectedTeacherId, setSelectedTeacherId] = useState<string | null>(null);
   const [selectedCampusItemId, setSelectedCampusItemId] = useState<string | null>(null);
   const [layoutMode, setLayoutMode] = useState(false);
-  const [transparentRoofs, setTransparentRoofs] = useState(false);
+  const [manualRoofOverride, setManualRoofOverride] = useState<
+    "auto" | "solid" | "transparent"
+  >("auto");
+  const [autoCutaway, setAutoCutaway] = useState(false);
   const [hideLabels, setHideLabels] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [controlsOpen, setControlsOpen] = useState(true);
   const [timeMode, setTimeMode] = useState<TimeOfDayMode>("pagi");
   const [simCommand, setSimCommand] = useState<SimulationCommand>("routine");
   const [cameraMode, setCameraMode] = useState<CameraMode>("free");
+
+  // Modals
   const [editorOpen, setEditorOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [uniformOpen, setUniformOpen] = useState(false);
+  const [rosterOpen, setRosterOpen] = useState(false);
+  const [kopOpen, setKopOpen] = useState(false);
+  const [rekapOpen, setRekapOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewTeacherId, setReviewTeacherId] = useState<string | null>(null);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+
   const [tourState, setTourState] = useState<TourStateInfo>({
     active: false,
     label: "",
@@ -134,8 +244,24 @@ export const DenahWorkspaceSection: React.FC<DenahWorkspaceSectionProps> = ({
 
   const officeRef = useRef<SchoolOffice3DHandle | null>(null);
 
-  const realSchoolName = identity.sekolah.trim() || "SD NEGERI NUSANTARA 01";
+  const realSchoolName =
+    denahIdentity.namaSekolah.trim() ||
+    identity.sekolah.trim() ||
+    "SD NEGERI NUSANTARA 01";
   const clockHour = useMemo(() => timeModeToHour(timeMode), [timeMode]);
+  const isSchoolWorkHours = clockHour >= 6.5 && clockHour < 15.5;
+  const transparentRoofs =
+    manualRoofOverride === "auto"
+      ? autoCutaway
+      : manualRoofOverride === "transparent";
+
+  const selectedCampusItem = useMemo(
+    () =>
+      selectedCampusItemId
+        ? campusItems.find((item) => item.id === selectedCampusItemId) || null
+        : null,
+    [campusItems, selectedCampusItemId]
+  );
 
   // Sync primary school name & NPSN from LENTERA-GURU identity automatically
   const syncedSchools = useMemo(() => {
@@ -143,24 +269,55 @@ export const DenahWorkspaceSection: React.FC<DenahWorkspaceSectionProps> = ({
       idx === 0
         ? {
             ...s,
-            namaSekolah: identity.sekolah.trim() || s.namaSekolah,
-            npsn: identity.npsn.trim() || s.npsn,
-            alamat: identity.alamat.trim() || s.alamat,
+            namaSekolah: realSchoolName,
+            npsn: denahIdentity.npsn || identity.npsn.trim() || s.npsn,
+            alamat: denahIdentity.alamat || identity.alamat.trim() || s.alamat,
           }
         : s
     );
-  }, [schools, identity.sekolah, identity.npsn, identity.alamat]);
+  }, [
+    schools,
+    realSchoolName,
+    denahIdentity.npsn,
+    denahIdentity.alamat,
+    identity.npsn,
+    identity.alamat,
+  ]);
 
   useEffect(() => {
     try {
       localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ campusItems, teachers, schools })
+        JSON.stringify({
+          campusItems,
+          teachers,
+          schools,
+          tasks,
+          weeklyRoster,
+          activeDay,
+          bellEnabled,
+          uniformTeacher,
+          uniformPjok,
+          showTeachersAfterHours,
+          denahIdentity,
+        })
       );
     } catch {
       // Ignore quota errors on restricted devices
     }
-  }, [campusItems, teachers, schools]);
+  }, [
+    campusItems,
+    teachers,
+    schools,
+    tasks,
+    weeklyRoster,
+    activeDay,
+    bellEnabled,
+    uniformTeacher,
+    uniformPjok,
+    showTeachersAfterHours,
+    denahIdentity,
+  ]);
 
   const handleMoveCampusItem = (itemId: string, x: number, z: number) => {
     setCampusItems((prev) =>
@@ -184,13 +341,39 @@ export const DenahWorkspaceSection: React.FC<DenahWorkspaceSectionProps> = ({
     setSelectedCampusItemId(newItem.id);
     setPaletteOpen(false);
     setLayoutMode(true);
-    onNotify?.(`"${newItem.label}" ditambahkan ke denah. Aktifkan geser untuk mengatur posisi.`);
+    onNotify?.(
+      `"${newItem.label}" ditambahkan ke denah. Seret atau atur panjang & lebarnya di bilah Mode Tata Letak.`
+    );
+  };
+
+  const handleDuplicateSelectedItem = () => {
+    if (!selectedCampusItem) return;
+    const clone: CampusItem = {
+      ...selectedCampusItem,
+      id: `item-${Date.now()}`,
+      label: `${selectedCampusItem.label} (Salinan)`,
+      x: Math.min(26, selectedCampusItem.x + 3.5),
+      z: Math.min(18, selectedCampusItem.z + 3.5),
+    };
+    setCampusItems((prev) => [...prev, clone]);
+    setSelectedCampusItemId(clone.id);
+    onNotify?.(`"${selectedCampusItem.label}" diduplikasi.`);
+  };
+
+  const handleDeleteSelectedItem = () => {
+    if (!selectedCampusItem) return;
+    const deletedName = selectedCampusItem.label;
+    setCampusItems((prev) => prev.filter((c) => c.id !== selectedCampusItem.id));
+    setSelectedCampusItemId(null);
+    onNotify?.(`"${deletedName}" dihapus dari denah.`);
   };
 
   const handleResetDefaults = () => {
     setCampusItems(DEFAULT_CAMPUS_ITEMS);
     setTeachers(DEFAULT_TEACHERS);
     setSchools(DEFAULT_SCHOOL_INSTANCES);
+    setTasks(INITIAL_TASKS);
+    setWeeklyRoster(DEFAULT_WEEKLY_ROSTER);
     setSelectedCampusItemId(null);
     setSelectedTeacherId(null);
     onNotify?.("Denah sekolah dikembalikan ke tata letak awal.");
@@ -222,19 +405,132 @@ export const DenahWorkspaceSection: React.FC<DenahWorkspaceSectionProps> = ({
     onNotify?.(`Sekolah "${newSchool.namaSekolah}" ditambahkan ke blok kecamatan.`);
   };
 
-  const safeLogoKiri = safeImageDataUrl(images.logo_kiri);
-  const safeLogoKanan = safeImageDataUrl(images.logo_kanan);
+  const handleFocusTeacher3D = (teacherId: string) => {
+    const teacher = teachers.find((t) => t.id === teacherId);
+    setSelectedTeacherId(teacherId);
+    setRekapOpen(false);
+    setReviewOpen(false);
+    setAutoCutaway(true);
+    setManualRoofOverride("auto");
+    if (teacher?.buildingId) {
+      officeRef.current?.focusBuilding(teacher.buildingId);
+    } else {
+      officeRef.current?.focusTeachersRoom();
+    }
+  };
 
-  const timeButtons: Array<{ id: TimeOfDayMode; label: string; icon: React.ReactNode }> = [
-    { id: "pagi", label: "Pagi", icon: <Sunrise className="w-3.5 h-3.5" /> },
-    { id: "siang", label: "Siang", icon: <Sun className="w-3.5 h-3.5" /> },
-    { id: "sore", label: "Sore", icon: <Sunset className="w-3.5 h-3.5" /> },
-    { id: "malam", label: "Malam", icon: <Moon className="w-3.5 h-3.5" /> },
+  const handleApproveTask = (taskId: string, note?: string) => {
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === taskId
+          ? {
+              ...t,
+              status: "done",
+              reviewNote: note ?? t.reviewNote,
+              updatedAt: new Date().toISOString(),
+            }
+          : t
+      )
+    );
+    onNotify?.("Tugas guru ditandai selesai.");
+  };
+
+  const handleSaveReviewNote = (taskId: string, note: string) => {
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === taskId
+          ? { ...t, reviewNote: note, updatedAt: new Date().toISOString() }
+          : t
+      )
+    );
+    onNotify?.("Catatan review disimpan.");
+  };
+
+  const handleRequestRevision = (taskId: string, note: string) => {
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === taskId
+          ? {
+              ...t,
+              status: "error",
+              reviewNote: note,
+              updatedAt: new Date().toISOString(),
+            }
+          : t
+      )
+    );
+    onNotify?.("Permintaan revisi dikirim.");
+  };
+
+  const handleDeleteTask = (taskId: string) => {
+    setTasks((prev) => prev.filter((t) => t.id !== taskId));
+    onNotify?.("Tugas dihapus dari arsip denah.");
+  };
+
+  const handleOpenSoalWorkspace = () => {
+    if (onOpenSoal) {
+      onOpenSoal();
+    } else {
+      onNotify?.("Buka menu Bank Soal & CBT di dashboard utama LENTERA-GURU.");
+    }
+  };
+
+  const safeLogoKiri =
+    safeImageDataUrl(denahIdentity.logoDinasUrl) ||
+    safeImageDataUrl(images.logo_kiri);
+  const safeLogoKanan =
+    safeImageDataUrl(denahIdentity.logoSekolahUrl) ||
+    safeImageDataUrl(images.logo_kanan);
+
+  const timeButtons: Array<{
+    id: TimeOfDayMode;
+    label: string;
+    icon: React.ReactNode;
+    activeCls: string;
+  }> = [
+    {
+      id: "pagi",
+      label: "Pagi",
+      icon: <Sunrise className="w-3.5 h-3.5" />,
+      activeCls: "border-[#f59e0b]/45 bg-[#fef3c7] text-[#92400e]",
+    },
+    {
+      id: "siang",
+      label: "Siang",
+      icon: <Sun className="w-3.5 h-3.5" />,
+      activeCls: "border-[#385747] bg-[#385747] text-white",
+    },
+    {
+      id: "sore",
+      label: "Sore",
+      icon: <Sunset className="w-3.5 h-3.5" />,
+      activeCls: "border-[#f97316]/45 bg-[#ffedd5] text-[#9a3412]",
+    },
+    {
+      id: "malam",
+      label: "Malam",
+      icon: <Moon className="w-3.5 h-3.5" />,
+      activeCls: "border-[#1e293b] bg-[#1e293b] text-white",
+    },
   ];
+
+  const currentPeriod =
+    timeMode === "pagi" ||
+    timeMode === "siang" ||
+    timeMode === "sore" ||
+    timeMode === "malam"
+      ? timeMode
+      : clockHour >= 5 && clockHour < 11
+        ? "pagi"
+        : clockHour >= 11 && clockHour < 15.5
+          ? "siang"
+          : clockHour >= 15.5 && clockHour < 18.5
+            ? "sore"
+            : "malam";
 
   return (
     <div className="fixed inset-0 z-40 h-screen w-screen flex flex-col bg-[#081122] text-slate-100 overflow-hidden">
-      {/* Unified Modern Dark Top Bar */}
+      {/* Compact Top Bar */}
       <header className="shrink-0 h-14 px-3 sm:px-5 bg-[#0a1428]/92 backdrop-blur-xl border-b border-white/10 flex items-center justify-between gap-2 z-20">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
@@ -283,51 +579,13 @@ export const DenahWorkspaceSection: React.FC<DenahWorkspaceSectionProps> = ({
           </button>
         </div>
 
-        {/* Compact Time Switcher */}
-        <div className="hidden lg:flex items-center gap-1 p-1 rounded-full bg-[#111e38] border border-white/10 shrink-0">
-          {timeButtons.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTimeMode(t.id)}
-              title={`Suasana ${t.label}`}
-              className={`h-7 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 transition ${
-                timeMode === t.id
-                  ? "bg-amber-400 text-slate-950"
-                  : "text-slate-300 hover:text-white"
-              }`}
-            >
-              {t.icon}
-              <span>{t.label}</span>
-            </button>
-          ))}
+        <div className="hidden sm:flex items-center gap-2 shrink-0 text-[11px] text-sky-200/85 font-semibold px-2">
+          {viewMode === "sekolah"
+            ? layoutMode
+              ? "Klik gedung untuk ubah ukuran & rotasi"
+              : "Klik gedung atau guru untuk berinteraksi"
+            : "Klik gedung sekolah untuk masuk 3D"}
         </div>
-
-        {/* Right Quick Actions (School Mode) */}
-        {viewMode === "sekolah" ? (
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setPaletteOpen(true)}
-              className="h-8 px-2.5 sm:px-3 rounded-full bg-emerald-500/20 border border-emerald-400/40 hover:bg-emerald-500/30 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 transition"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Tambah Gedung</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setEditorOpen(true)}
-              className="h-8 px-2.5 sm:px-3 rounded-full bg-white/10 border border-white/15 hover:bg-white/20 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition"
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Editor 2D</span>
-            </button>
-          </div>
-        ) : (
-          <div className="hidden sm:flex items-center text-[11px] text-emerald-200 font-semibold shrink-0 px-2">
-            Klik gedung sekolah untuk masuk 3D
-          </div>
-        )}
       </header>
 
       {/* Main 3D Canvas Area */}
@@ -339,127 +597,489 @@ export const DenahWorkspaceSection: React.FC<DenahWorkspaceSectionProps> = ({
               schoolName={realSchoolName}
               campusItems={campusItems}
               teachers={teachers}
-              tasks={INITIAL_TASKS}
+              tasks={tasks}
               selectedTeacherId={selectedTeacherId}
               selectedCampusItemId={selectedCampusItemId}
               layoutMode={layoutMode}
               transparentRoofs={transparentRoofs}
               hideLabels={hideLabels}
               clockHour={clockHour}
-              activeDay="Senin"
-              weeklyRoster={DEFAULT_WEEKLY_ROSTER}
+              activeDay={activeDay}
+              weeklyRoster={weeklyRoster}
               cameraMode={cameraMode}
-              paused={false}
+              paused={paused}
               simCommand={simCommand}
               studentCount={24}
-              studentsVisible
-              teachersVisible
-              uniformTeacher="auto"
-              uniformPjok="pjok"
+              studentsVisible={isSchoolWorkHours}
+              teachersVisible={isSchoolWorkHours || showTeachersAfterHours}
+              uniformTeacher={uniformTeacher}
+              uniformPjok={uniformPjok}
               logoDinasUrl={safeLogoKiri}
               logoSekolahUrl={safeLogoKanan}
               onSelectTeacher={setSelectedTeacherId}
               onSelectCampusItem={setSelectedCampusItemId}
               onMoveCampusItem={handleMoveCampusItem}
-              onOpenTask={() => undefined}
-              onOpenTeacherTaskModal={() => undefined}
+              onOpenTask={() => setArchiveOpen(true)}
+              onOpenTeacherTaskModal={(teacherId) => {
+                setReviewTeacherId(teacherId);
+                setReviewOpen(true);
+              }}
               onExitFollow={() => setCameraMode("free")}
               onTourStateChange={setTourState}
             />
 
-            {/* Floating Bottom Toolbar for Denah Sekolah 3D */}
-            <div className="pointer-events-none fixed bottom-4 inset-x-0 z-20 flex justify-center px-3">
-              <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 px-3 py-2 rounded-2xl bg-[#0a1428]/88 backdrop-blur-xl border border-white/15 shadow-2xl">
+            {/* Mode Tata Letak Top Action Bar (Rename, Panjang, Lebar, Putar 90°, Duplikat, Hapus, Selesai) */}
+            {layoutMode && (
+              <div className="no-print fixed left-1/2 top-[68px] z-30 -translate-x-1/2 flex flex-wrap items-center justify-center gap-2 rounded-xl border border-[#e8634a] bg-[#fffcf5]/98 px-3 sm:px-4 py-2 shadow-xl max-w-[95vw] text-[#1e2230]">
+                <span className="text-xs font-bold text-[#e8634a] whitespace-nowrap">
+                  Mode Tata Letak:
+                </span>
+                {selectedCampusItem ? (
+                  <>
+                    <input
+                      type="text"
+                      value={selectedCampusItem.label}
+                      onChange={(e) =>
+                        setCampusItems((prev) =>
+                          prev.map((c) =>
+                            c.id === selectedCampusItem.id
+                              ? { ...c, label: e.target.value }
+                              : c
+                          )
+                        )
+                      }
+                      aria-label="Ubah nama objek kampus"
+                      className="w-36 rounded-md border border-[#cfc8b8] bg-white px-2 py-1 text-xs font-semibold text-[#1e2230] focus:outline-none focus:border-[#385747]"
+                    />
+                    <label className="inline-flex items-center gap-1.5 rounded-md border border-[#cfc8b8] bg-white px-2 py-1 text-[11px] font-medium text-[#1e2230]">
+                      <span>Panjang</span>
+                      <input
+                        type="range"
+                        min={0.6}
+                        max={22}
+                        step={0.2}
+                        value={selectedCampusItem.width}
+                        onChange={(e) => {
+                          const nextW = Number(e.target.value);
+                          setCampusItems((prev) =>
+                            prev.map((c) =>
+                              c.id === selectedCampusItem.id
+                                ? { ...c, width: nextW }
+                                : c
+                            )
+                          );
+                        }}
+                        className="w-20 accent-[#385747]"
+                      />
+                      <span className="font-mono text-[10px] w-8 text-right">
+                        {selectedCampusItem.width.toFixed(1)}m
+                      </span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 rounded-md border border-[#cfc8b8] bg-white px-2 py-1 text-[11px] font-medium text-[#1e2230]">
+                      <span>Lebar</span>
+                      <input
+                        type="range"
+                        min={0.4}
+                        max={18}
+                        step={0.2}
+                        value={selectedCampusItem.depth}
+                        onChange={(e) => {
+                          const nextD = Number(e.target.value);
+                          setCampusItems((prev) =>
+                            prev.map((c) =>
+                              c.id === selectedCampusItem.id
+                                ? { ...c, depth: nextD }
+                                : c
+                            )
+                          );
+                        }}
+                        className="w-20 accent-[#385747]"
+                      />
+                      <span className="font-mono text-[10px] w-8 text-right">
+                        {selectedCampusItem.depth.toFixed(1)}m
+                      </span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCampusItems((prev) =>
+                          prev.map((c) =>
+                            c.id === selectedCampusItem.id
+                              ? { ...c, rotation: (c.rotation + 90) % 360 }
+                              : c
+                          )
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-md border border-[#cfc8b8] bg-white px-2.5 py-1 text-xs font-medium text-[#1e2230] hover:bg-[#f3efe6] whitespace-nowrap"
+                    >
+                      <RotateCw className="h-3.5 w-3.5" />
+                      Putar 90°
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDuplicateSelectedItem}
+                      className="inline-flex items-center gap-1 rounded-md border border-[#cfc8b8] bg-white px-2.5 py-1 text-xs font-medium text-[#1e2230] hover:bg-[#f3efe6] whitespace-nowrap"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      Duplikat
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDeleteSelectedItem}
+                      className="inline-flex items-center gap-1 rounded-md border border-[#ebd0ca] bg-[#fdeee9] px-2.5 py-1 text-xs font-medium text-[#8b3a2b] hover:bg-[#f9dcd3] whitespace-nowrap"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Hapus
+                    </button>
+                  </>
+                ) : (
+                  <span className="text-xs text-[#5c554b]">
+                    Klik &amp; seret objek di layar 3D untuk memindahkan atau mengubah panjang &amp; lebarnya.
+                  </span>
+                )}
                 <button
                   type="button"
-                  onClick={() => setLayoutMode((v) => !v)}
-                  className={`h-8 px-3 rounded-xl text-[11px] font-bold inline-flex items-center gap-1.5 transition ${
-                    layoutMode
-                      ? "bg-amber-400 text-slate-950"
-                      : "bg-white/10 text-white hover:bg-white/20"
-                  }`}
+                  onClick={() => {
+                    setLayoutMode(false);
+                    setSelectedCampusItemId(null);
+                  }}
+                  className="ml-1 rounded-md bg-[#1f2433] px-3 py-1 text-xs font-semibold text-white hover:bg-[#2c3346] whitespace-nowrap"
                 >
-                  <Move className="w-3.5 h-3.5" />
-                  <span>{layoutMode ? "Selesai Geser" : "Geser Gedung"}</span>
+                  Selesai
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setTransparentRoofs((v) => !v)}
-                  className={`h-8 px-3 rounded-xl text-[11px] font-semibold inline-flex items-center gap-1.5 transition ${
-                    transparentRoofs
-                      ? "bg-sky-500 text-white"
-                      : "bg-white/10 text-slate-200 hover:bg-white/20"
-                  }`}
-                >
-                  <Eye className="w-3.5 h-3.5" />
-                  <span>Atap</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHideLabels((v) => !v)}
-                  className="h-8 px-3 rounded-xl bg-white/10 text-slate-200 hover:bg-white/20 text-[11px] font-semibold inline-flex items-center gap-1.5 transition"
-                >
-                  {hideLabels ? (
-                    <EyeOff className="w-3.5 h-3.5" />
-                  ) : (
-                    <Eye className="w-3.5 h-3.5" />
-                  )}
-                  <span>Label</span>
-                </button>
-                <select
-                  aria-label="Aktivitas simulasi sekolah"
-                  value={simCommand}
-                  onChange={(e) => setSimCommand(e.target.value as SimulationCommand)}
-                  className="h-8 px-2.5 rounded-xl bg-[#132140] border border-white/15 text-[11px] font-semibold text-white focus:outline-none"
-                >
-                  <option value="routine">Rutinitas</option>
-                  <option value="work">Belajar / Kerja</option>
-                  <option value="meeting">Rapat Guru</option>
-                  <option value="break">Istirahat</option>
-                </select>
-                <button
-                  type="button"
-                  onClick={() =>
-                    tourState.active
-                      ? officeRef.current?.stopCampusTour()
-                      : officeRef.current?.startCampusTour()
-                  }
-                  className={`h-8 px-3 rounded-xl text-[11px] font-bold inline-flex items-center gap-1.5 transition ${
-                    tourState.active
-                      ? "bg-rose-500 text-white"
-                      : "bg-indigo-500/30 border border-indigo-400/40 text-indigo-100 hover:bg-indigo-500/45"
-                  }`}
-                >
-                  <Compass className="w-3.5 h-3.5" />
-                  <span>{tourState.active ? "Stop Tur" : "Tur Kampus"}</span>
-                </button>
-                <div className="hidden sm:flex items-center gap-1 pl-1 border-l border-white/15">
-                  <button
-                    type="button"
-                    onClick={() => officeRef.current?.zoomIn()}
-                    className="h-8 w-8 rounded-xl bg-white/10 hover:bg-white/20 grid place-items-center text-white"
-                    title="Perbesar"
-                  >
-                    <ZoomIn className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => officeRef.current?.zoomOut()}
-                    className="h-8 w-8 rounded-xl bg-white/10 hover:bg-white/20 grid place-items-center text-white"
-                    title="Perkecil"
-                  >
-                    <ZoomOut className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => officeRef.current?.rotateStep()}
-                    className="h-8 w-8 rounded-xl bg-white/10 hover:bg-white/20 grid place-items-center text-white"
-                    title="Putar 45°"
-                  >
-                    <RotateCw className="w-3.5 h-3.5" />
-                  </button>
-                </div>
               </div>
+            )}
+
+            {/* Collapsible Bottom Control Dock (matching mpuskantor layout) */}
+            <div className="pointer-events-none fixed bottom-3 inset-x-0 z-20 flex flex-col items-center px-3">
+              <button
+                type="button"
+                onClick={() => setControlsOpen((v) => !v)}
+                className="pointer-events-auto mb-1 inline-flex items-center gap-1 rounded-lg border border-[#cfc8b8] bg-[#fffcf5]/95 px-3 py-1 text-[11px] font-semibold text-[#1e2230] shadow hover:bg-white transition"
+              >
+                {controlsOpen ? (
+                  <>
+                    <ChevronDown className="w-3.5 h-3.5" />
+                    Sembunyikan Kontrol
+                  </>
+                ) : (
+                  <>
+                    <ChevronUp className="w-3.5 h-3.5" />
+                    Tampilkan Kontrol
+                  </>
+                )}
+              </button>
+
+              {controlsOpen && (
+                <div className="pointer-events-auto max-w-[96vw] flex flex-col items-center gap-1.5 rounded-2xl border border-[#dfd8ca] bg-[#fffcf5]/96 backdrop-blur-md px-3 py-2.5 shadow-2xl text-[#1e2230]">
+                  {/* Row 1: Mode Geser + Bangunan / Taman */}
+                  <div className="flex flex-wrap items-center justify-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setLayoutMode((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition ${
+                        layoutMode
+                          ? "border-[#e8634a] bg-[#e8634a] text-white"
+                          : "border-[#cfc8b8] bg-white text-[#1e2230] hover:bg-[#f3efe6]"
+                      }`}
+                    >
+                      <Move className="h-3.5 w-3.5" />
+                      {layoutMode ? "Mode Geser Aktif" : "Geser / Ubah Denah"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPaletteOpen(true)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#385747] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#2c4438] whitespace-nowrap transition"
+                    >
+                      <Trees className="h-3.5 w-3.5" />
+                      + Bangunan / Taman
+                    </button>
+                  </div>
+
+                  {/* Row 2: Simulation Controls */}
+                  <div className="flex flex-wrap items-center justify-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setPaused((p) => !p)}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap ${
+                        paused
+                          ? "border-[#1f2433] bg-[#1f2433] text-white"
+                          : "border-[#cfc8b8] bg-white text-[#1e2230] hover:bg-[#f3efe6]"
+                      }`}
+                    >
+                      {paused ? (
+                        <Play className="h-3.5 w-3.5" />
+                      ) : (
+                        <Pause className="h-3.5 w-3.5" />
+                      )}
+                      {paused ? "Lanjut" : "Jeda"}
+                    </button>
+                    {(
+                      [
+                        { id: "routine", label: "Rutinitas", cutaway: true },
+                        { id: "meeting", label: "Upacara", cutaway: false },
+                        { id: "break", label: "Istirahat", cutaway: false },
+                        { id: "work", label: "Kerja", cutaway: true },
+                      ] as const
+                    ).map((cmd) => (
+                      <button
+                        key={cmd.id}
+                        type="button"
+                        onClick={() => {
+                          setSimCommand(cmd.id);
+                          setManualRoofOverride("auto");
+                          setAutoCutaway(cmd.cutaway);
+                          setLayoutMode(false);
+                        }}
+                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap ${
+                          simCommand === cmd.id
+                            ? "border-[#385747] bg-[#e8f3ec] text-[#224733]"
+                            : "border-[#cfc8b8] bg-white text-[#1e2230] hover:bg-[#f3efe6]"
+                        }`}
+                      >
+                        {cmd.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Row 3: Sky / Time Presets + Guru Lembur */}
+                  <div
+                    className="flex flex-wrap items-center justify-center gap-1"
+                    role="group"
+                    aria-label="Preset Suasana Langit"
+                  >
+                    {timeButtons.map((preset) => {
+                      const isSelected = currentPeriod === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => setTimeMode(preset.id)}
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                            isSelected
+                              ? preset.activeCls
+                              : "border-[#cfc8b8] bg-white text-[#1e2230] hover:bg-[#f3efe6]"
+                          }`}
+                        >
+                          {preset.icon}
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                    {!isSchoolWorkHours && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextVal = !showTeachersAfterHours;
+                          setShowTeachersAfterHours(nextVal);
+                          if (!nextVal && cameraMode !== "free") {
+                            setCameraMode("free");
+                          }
+                        }}
+                        title="Atur apakah guru tetap muncul saat melewati jam kerja"
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                          showTeachersAfterHours
+                            ? "border-[#385747] bg-[#e8f3ec] text-[#224733]"
+                            : "border-[#8b3a2b] bg-[#fdeee9] text-[#8b3a2b]"
+                        }`}
+                      >
+                        {showTeachersAfterHours ? (
+                          <>
+                            <UserCheck className="h-3.5 w-3.5" />
+                            Guru Lembur
+                          </>
+                        ) : (
+                          <>
+                            <EyeOff className="h-3.5 w-3.5" />
+                            Kampus Kosong
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Row 4: Roof, Labels, Ruang Guru, Tur 3D, Roster, Soal */}
+                  <div className="flex flex-wrap items-center justify-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setManualRoofOverride((prev) => {
+                          if (prev === "auto")
+                            return transparentRoofs ? "solid" : "transparent";
+                          return prev === "transparent" ? "solid" : "transparent";
+                        });
+                      }}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap ${
+                        transparentRoofs
+                          ? "border-[#2f4a6b] bg-[#eef4fa] text-[#1e354f]"
+                          : "border-[#cfc8b8] bg-white text-[#1e2230] hover:bg-[#f3efe6]"
+                      }`}
+                    >
+                      {transparentRoofs ? (
+                        <Eye className="h-3.5 w-3.5" />
+                      ) : (
+                        <EyeOff className="h-3.5 w-3.5" />
+                      )}
+                      {transparentRoofs ? "Atap Transparan" : "Atap Penuh"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHideLabels((v) => !v)}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap ${
+                        hideLabels
+                          ? "border-[#385747] bg-[#e8f3ec] text-[#224733]"
+                          : "border-[#cfc8b8] bg-white text-[#1e2230] hover:bg-[#f3efe6]"
+                      }`}
+                    >
+                      <Tag className="h-3.5 w-3.5" />
+                      {hideLabels ? "Tampilkan Label" : "Sembunyikan Label"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAutoCutaway(true);
+                        setManualRoofOverride("auto");
+                        officeRef.current?.focusTeachersRoom();
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#cfc8b8] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1e2230] hover:bg-[#f3efe6] whitespace-nowrap"
+                    >
+                      <Building2 className="h-3.5 w-3.5" />
+                      Ruang Guru
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLayoutMode(false);
+                        setAutoCutaway(false);
+                        setManualRoofOverride("auto");
+                        if (tourState.active) {
+                          officeRef.current?.stopCampusTour();
+                        } else {
+                          officeRef.current?.startCampusTour();
+                        }
+                      }}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap ${
+                        tourState.active
+                          ? "border-[#385747] bg-[#385747] text-white"
+                          : "border-[#cfc8b8] bg-white text-[#1e2230] hover:bg-[#f3efe6]"
+                      }`}
+                    >
+                      <Compass className="h-3.5 w-3.5" />
+                      {tourState.active ? "Stop Tur" : "Tur 3D"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void unlockSchoolBellAudio();
+                        setRosterOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#cfc8b8] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1e2230] hover:bg-[#f3efe6] whitespace-nowrap"
+                    >
+                      <CalendarDays className="h-3.5 w-3.5" />
+                      Roster
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleOpenSoalWorkspace}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#cfc8b8] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1e2230] hover:bg-[#f3efe6] whitespace-nowrap"
+                    >
+                      <BookOpenCheck className="h-3.5 w-3.5" />
+                      Soal
+                    </button>
+                  </div>
+
+                  {/* Row 5: Rekap, Camera Controls, Denah, Pakaian, Kop, Review, Tugas */}
+                  <div className="flex flex-wrap items-center justify-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setRekapOpen(true)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#cfc8b8] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1e2230] hover:bg-[#f3efe6] whitespace-nowrap"
+                    >
+                      <BarChart3 className="h-3.5 w-3.5" />
+                      Rekap
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => officeRef.current?.zoomIn()}
+                      aria-label="Perbesar kamera"
+                      className="rounded-lg border border-[#cfc8b8] bg-white p-1.5 text-[#1e2230] hover:bg-[#f3efe6]"
+                    >
+                      <ZoomIn className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => officeRef.current?.zoomOut()}
+                      aria-label="Perkecil kamera"
+                      className="rounded-lg border border-[#cfc8b8] bg-white p-1.5 text-[#1e2230] hover:bg-[#f3efe6]"
+                    >
+                      <ZoomOut className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => officeRef.current?.rotateStep()}
+                      aria-label="Putar kamera"
+                      className="rounded-lg border border-[#cfc8b8] bg-white p-1.5 text-[#1e2230] hover:bg-[#f3efe6]"
+                    >
+                      <RotateCw className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAutoCutaway(false);
+                        setManualRoofOverride("auto");
+                        setSelectedTeacherId(null);
+                        officeRef.current?.resetView();
+                      }}
+                      className="rounded-lg border border-[#cfc8b8] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1e2230] hover:bg-[#f3efe6] whitespace-nowrap"
+                    >
+                      Reset
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditorOpen(true)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#cfc8b8] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1e2230] hover:bg-[#f3efe6] whitespace-nowrap"
+                    >
+                      <SlidersHorizontal className="h-3.5 w-3.5" />
+                      Denah
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setUniformOpen(true)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#cfc8b8] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1e2230] hover:bg-[#f3efe6] whitespace-nowrap"
+                    >
+                      <Shirt className="h-3.5 w-3.5" />
+                      Pakaian
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setKopOpen(true)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#cfc8b8] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1e2230] hover:bg-[#f3efe6] whitespace-nowrap"
+                    >
+                      <BookOpen className="h-3.5 w-3.5" />
+                      Kop
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReviewTeacherId(selectedTeacherId);
+                        setReviewOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#385747] bg-[#e8f3ec] px-2.5 py-1.5 text-xs font-semibold text-[#224733] hover:bg-[#d8ebdf] whitespace-nowrap"
+                    >
+                      <ClipboardCheck className="h-3.5 w-3.5" />
+                      Review
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setArchiveOpen(true)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#cfc8b8] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1e2230] hover:bg-[#f3efe6] whitespace-nowrap"
+                    >
+                      <Layers className="h-3.5 w-3.5" />
+                      Tugas
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </>
         ) : (
@@ -489,7 +1109,7 @@ export const DenahWorkspaceSection: React.FC<DenahWorkspaceSectionProps> = ({
         )}
       </div>
 
-      {/* 2D Floor Plan Editor Modal */}
+      {/* Modals */}
       <FloorPlanEditorModal
         open={editorOpen}
         campusItems={campusItems}
@@ -500,11 +1120,114 @@ export const DenahWorkspaceSection: React.FC<DenahWorkspaceSectionProps> = ({
         onResetDefaults={handleResetDefaults}
       />
 
-      {/* Building & Facility Catalog Modal */}
       <CampusPaletteModal
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         onAddItem={handleAddCampusItem}
+      />
+
+      <UniformSettingsModal
+        open={uniformOpen}
+        uniformTeacher={uniformTeacher}
+        uniformPjok={uniformPjok}
+        onChange={(next) => {
+          if (next.uniformTeacher !== undefined)
+            setUniformTeacher(next.uniformTeacher);
+          if (next.uniformPjok !== undefined) setUniformPjok(next.uniformPjok);
+        }}
+        onClose={() => setUniformOpen(false)}
+      />
+
+      <RosterBellModal
+        open={rosterOpen}
+        school={denahIdentity}
+        teachers={teachers}
+        campusItems={campusItems}
+        roster={weeklyRoster}
+        activeDay={activeDay}
+        bellEnabled={bellEnabled}
+        canEdit
+        workStart={syncedSchools[0]?.workStart || "06:30"}
+        workEnd={syncedSchools[0]?.workEnd || "16:00"}
+        onChangeActiveDay={setActiveDay}
+        onToggleBell={setBellEnabled}
+        onUpdateRoster={setWeeklyRoster}
+        onClose={() => setRosterOpen(false)}
+      />
+
+      <SchoolIdentityModal
+        open={kopOpen}
+        school={denahIdentity}
+        onChange={setDenahIdentity}
+        onClose={() => setKopOpen(false)}
+      />
+
+      <ComplianceDashboardModal
+        open={rekapOpen}
+        school={denahIdentity}
+        teachers={teachers}
+        tasks={tasks}
+        onCreateTaskForTeacher={(teacherId) => {
+          setRekapOpen(false);
+          setReviewTeacherId(teacherId);
+          setReviewOpen(true);
+        }}
+        onOpenReviewTeacher={(teacherId) => {
+          setRekapOpen(false);
+          setReviewTeacherId(teacherId);
+          setReviewOpen(true);
+        }}
+        onOpenDocument={() => {
+          setRekapOpen(false);
+          setArchiveOpen(true);
+        }}
+        onFocusTeacher3D={handleFocusTeacher3D}
+        onClose={() => setRekapOpen(false)}
+      />
+
+      <TeacherReviewModal
+        open={reviewOpen}
+        school={denahIdentity}
+        teachers={teachers}
+        campusItems={campusItems}
+        tasks={tasks}
+        reviewerName={denahIdentity.kepalaSekolah || "Kepala Sekolah"}
+        canReview
+        initialTeacherId={reviewTeacherId}
+        onClose={() => setReviewOpen(false)}
+        onApproveDone={handleApproveTask}
+        onSaveReviewNote={handleSaveReviewNote}
+        onRequestRevision={handleRequestRevision}
+        onOpenDocument={() => {
+          setReviewOpen(false);
+          setArchiveOpen(true);
+        }}
+        onCreateTaskForTeacher={() => {
+          setReviewOpen(false);
+          setArchiveOpen(true);
+        }}
+        onFocusTeacher3D={handleFocusTeacher3D}
+      />
+
+      <TaskArchiveModal
+        open={archiveOpen}
+        tasks={tasks}
+        teachers={teachers}
+        school={denahIdentity}
+        canCreateTask={false}
+        canManageTask={() => true}
+        onClose={() => setArchiveOpen(false)}
+        onCreateNew={() => {
+          setArchiveOpen(false);
+          onBack();
+        }}
+        onStartTask={() => {
+          onNotify?.("Gunakan menu Generator Perangkat Ajar di dashboard utama untuk menyusun dokumen AI.");
+        }}
+        onViewDocument={() => {
+          onNotify?.("Gunakan tombol PDF A4 atau Word untuk membuka isi dokumen tugas.");
+        }}
+        onDeleteTask={handleDeleteTask}
       />
     </div>
   );

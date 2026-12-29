@@ -15,17 +15,28 @@ import {
   MoonStar,
   Palette,
   Play,
+  Plus,
   Search,
   ShieldCheck,
   Trash2,
+  X,
 } from "lucide-react";
-import { SD_MAPEL_LIST, sdFaseOf } from "../constants";
+import { sdFaseOf } from "../constants";
 import { MateriLabId } from "../types";
+import {
+  addCustomMapel,
+  getAllMapelNames,
+  loadCustomMapels,
+  removeCustomMapel,
+  subscribeCustomMapels,
+  SUGGESTED_CUSTOM_MAPELS,
+} from "../utils/customMapel";
 import { CustomModelRecord, formatBytes } from "../utils/customModels";
 import { CURATED_LABS } from "../utils/materi";
 import { PHET_SIM_CATALOG } from "../utils/phetCatalog";
 import { CustomGlbUploadPanel } from "./CustomGlbUploadPanel";
 import { LabResourcesPanel } from "./LabResourcesPanel";
+import { Pjok2Host } from "./Pjok2Host";
 import { GlbModelViewer } from "./labs/GlbModelViewer";
 import { BangunRuang3DLab } from "./labs/BangunRuang3DLab";
 import { EkosistemAirLab } from "./labs/EkosistemAirLab";
@@ -51,19 +62,19 @@ interface MateriLabGallerySectionProps {
 
 type SortMode = "kelas" | "3d" | "nama";
 
-const MAPEL_FILTERS = [
-  "Semua",
-  "IPAS",
-  "Matematika",
-  "Pendidikan Pancasila",
-  "Bahasa Indonesia",
-  "PJOK",
-  "PAI",
-  "Bahasa Inggris",
-  "Seni Budaya",
-] as const;
+type MapelFilter = string;
 
-type MapelFilter = (typeof MAPEL_FILTERS)[number];
+const TOPIC_ORDER = [
+  "Tubuh Manusia",
+  "Hewan & Tumbuhan",
+  "Bumi & Antariksa",
+  "Energi, Listrik & Magnet",
+  "Bangun Ruang",
+  "Bilangan & Pengukuran",
+  "Alat Musik Nusantara",
+  "Kebangsaan & Budaya",
+  "Ibadah & Sejarah Islam",
+];
 
 interface SdMapelMeta {
   id: Exclude<MapelFilter, "Semua">;
@@ -235,7 +246,92 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
   const [editSaving, setEditSaving] = useState(false);
   const [confirmDeleteModelId, setConfirmDeleteModelId] = useState<string | null>(null);
   const [listCollapsed, setListCollapsed] = useState(false);
+  const [customMapels, setCustomMapels] = useState<string[]>(() => loadCustomMapels());
+  const [addMapelOpen, setAddMapelOpen] = useState(false);
+  const [newMapelName, setNewMapelName] = useState("");
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    return subscribeCustomMapels(() => {
+      setCustomMapels(loadCustomMapels());
+    });
+  }, []);
+
+  const allMapelNames = useMemo(
+    () =>
+      getAllMapelNames([
+        ...customMapels,
+        ...customModels.map((m) => m.mapel),
+      ]),
+    [customMapels, customModels]
+  );
+
+  const mapelFilterOptions = useMemo(
+    () => ["Semua", ...allMapelNames],
+    [allMapelNames]
+  );
+
+  const allMapelCards = useMemo<Array<SdMapelMeta & { isCustom?: boolean }>>(() => {
+    const seenIds = new Set(
+      SD_MAPEL_CARDS.flatMap((m) => [m.id.toLowerCase(), m.label.toLowerCase()])
+    );
+    const extras: Array<SdMapelMeta & { isCustom?: boolean }> = [];
+    for (const rawName of [...customMapels, ...customModels.map((m) => m.mapel)]) {
+      const name = String(rawName || "").trim();
+      if (!name || name === "Muatan Lokal / Lainnya") continue;
+      const key = name.toLowerCase();
+      if (seenIds.has(key)) continue;
+      seenIds.add(key);
+      extras.push({
+        id: name as Exclude<MapelFilter, "Semua">,
+        label: name,
+        shortLabel: name.length > 10 ? name.slice(0, 9).trim() + "…" : name,
+        subtitle: "Mata pelajaran tambahan buatan guru — siap diisi model 3D, slide, & tautan",
+        minKelas: 1,
+        icon: <BookOpenText className="w-6 h-6" />,
+        iconBoxCls: "bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-400/35",
+        borderHoverCls: "hover:border-fuchsia-400/70",
+        accentTextCls: "text-fuchsia-300",
+        isCustom: true,
+      });
+    }
+    return [...SD_MAPEL_CARDS, ...extras];
+  }, [customMapels, customModels]);
+
+  const handleAddMapel = (rawInput?: string) => {
+    const res = addCustomMapel(rawInput ?? newMapelName);
+    if (!res.ok || !res.name) {
+      onNotify?.(res.error || "Nama mata pelajaran tidak valid.", "error");
+      return;
+    }
+    setCustomMapels(res.list);
+    setNewMapelName("");
+    setAddMapelOpen(false);
+    setMapelFilter(res.name);
+    onNotify?.(
+      `Mata pelajaran "${res.name}" ditambahkan dan langsung tersedia di Lab 3D & Materi Interaktif.`,
+      "success"
+    );
+  };
+
+  const handleRemoveCustomMapel = (name: string) => {
+    const hasModels = customModels.some(
+      (m) => m.mapel.toLowerCase() === name.toLowerCase()
+    );
+    if (hasModels) {
+      onNotify?.(
+        `Tidak bisa menghapus "${name}" karena masih ada model 3D di mapel tersebut. Pindahkan modelnya dulu.`,
+        "info"
+      );
+      return;
+    }
+    const next = removeCustomMapel(name);
+    setCustomMapels(next);
+    if (mapelFilter.toLowerCase() === name.toLowerCase()) {
+      setMapelFilter("Semua");
+    }
+    onNotify?.(`Mata pelajaran "${name}" dihapus dari daftar.`, "info");
+  };
 
   useEffect(() => {
     let active = true;
@@ -309,36 +405,38 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
     });
   }, [kelasFilter, mapelFilter, sortBy, qLower]);
 
-  const availableTopics = useMemo(() => {
-    const order = [
-      "Tubuh Manusia",
-      "Hewan & Tumbuhan",
-      "Bumi & Antariksa",
-      "Energi, Listrik & Magnet",
-    ];
-    const set = new Set<string>();
+  const topicCounts = useMemo(() => {
+    const map = new Map<string, number>();
     for (const m of customModels) {
       if (kelasFilter !== "all" && !m.kelasList.includes(kelasFilter)) continue;
       if (mapelFilter !== "Semua" && m.mapel !== mapelFilter) continue;
-      if (m.topic) set.add(m.topic);
+      if (m.topic) map.set(m.topic, (map.get(m.topic) || 0) + 1);
     }
-    return Array.from(set).sort((a, b) => {
-      const ia = order.indexOf(a);
-      const ib = order.indexOf(b);
+    return map;
+  }, [customModels, kelasFilter, mapelFilter]);
+
+  const availableTopics = useMemo(() => {
+    return Array.from(topicCounts.keys()).sort((a, b) => {
+      const ia = TOPIC_ORDER.indexOf(a);
+      const ib = TOPIC_ORDER.indexOf(b);
       if (ia !== -1 && ib !== -1) return ia - ib;
       if (ia !== -1) return -1;
       if (ib !== -1) return 1;
       return a.localeCompare(b, "id");
     });
-  }, [customModels, kelasFilter, mapelFilter]);
+  }, [topicCounts]);
+
+  useEffect(() => {
+    if (topicFilter !== "Semua" && !availableTopics.includes(topicFilter)) {
+      setTopicFilter("Semua");
+    }
+  }, [availableTopics, topicFilter]);
+
+  useEffect(() => {
+    setListCollapsed(false);
+  }, [kelasFilter, mapelFilter, qLower]);
 
   const filteredCustomModels = useMemo(() => {
-    const order = [
-      "Tubuh Manusia",
-      "Hewan & Tumbuhan",
-      "Bumi & Antariksa",
-      "Energi, Listrik & Magnet",
-    ];
     const list = customModels.filter((m) => {
       if (kelasFilter !== "all" && !m.kelasList.includes(kelasFilter)) return false;
       if (mapelFilter !== "Semua" && m.mapel !== mapelFilter) return false;
@@ -357,8 +455,8 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
     });
     return [...list].sort((a, b) => {
       if (sortBy === "nama") return a.title.localeCompare(b.title, "id");
-      const ta = order.indexOf(a.topic || "");
-      const tb = order.indexOf(b.topic || "");
+      const ta = TOPIC_ORDER.indexOf(a.topic || "");
+      const tb = TOPIC_ORDER.indexOf(b.topic || "");
       const ra = ta === -1 ? 99 : ta;
       const rb = tb === -1 ? 99 : tb;
       if (ra !== rb) return ra - rb;
@@ -437,6 +535,7 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
         body: JSON.stringify({
           title: editingModel.title,
           mapel: editingModel.mapel,
+          topic: editingModel.topic || "",
           kelasList: editingModel.kelasList,
           description: editingModel.description,
           funFact: editingModel.funFact,
@@ -450,9 +549,17 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
       if (!res.ok || !data.ok || !data.model) {
         throw new Error(data.error || "Gagal menyimpan perubahan model.");
       }
+      const movedOutOfFilter =
+        (mapelFilter !== "Semua" && data.model.mapel !== mapelFilter) ||
+        (kelasFilter !== "all" && !data.model.kelasList.includes(kelasFilter));
       setCustomModels((prev) => prev.map((m) => (m.id === data.model!.id ? data.model! : m)));
       setEditingModel(null);
-      onNotify?.("Info model 3D berhasil diperbarui.", "success");
+      onNotify?.(
+        movedOutOfFilter
+          ? `Model dipindah ke ${data.model.mapel} · Kelas ${data.model.kelasList.join(", ")} SD.`
+          : "Info & kelas model 3D berhasil diperbarui.",
+        "success"
+      );
     } catch (err) {
       onNotify?.(err instanceof Error ? err.message : "Gagal menyimpan perubahan.", "error");
     } finally {
@@ -601,17 +708,30 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
               <span>Mapel</span>
               <select
                 value={mapelFilter}
-                onChange={(e) => setMapelFilter(e.target.value as MapelFilter)}
+                onChange={(e) => setMapelFilter(e.target.value)}
                 aria-label="Filter mata pelajaran"
                 className="h-9 px-3 rounded-full bg-panel-alt border border-line text-xs font-semibold text-ink focus:outline-none focus:border-amber-brand cursor-pointer"
               >
-                {MAPEL_FILTERS.map((m) => (
+                {mapelFilterOptions.map((m) => (
                   <option key={m} value={m}>
                     {m === "Semua" ? "Semua Mapel" : m}
                   </option>
                 ))}
               </select>
             </label>
+
+            <button
+              type="button"
+              onClick={() => setAddMapelOpen((v) => !v)}
+              className={`h-9 px-3.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 border transition whitespace-nowrap shrink-0 ${
+                addMapelOpen
+                  ? "bg-amber-brand/20 border-amber-brand text-amber-200"
+                  : "bg-panel-alt border-line hover:border-amber-brand/60 text-amber-200"
+              }`}
+            >
+              {addMapelOpen ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+              <span>{addMapelOpen ? "Tutup" : "Tambah Mapel"}</span>
+            </button>
           </div>
 
           {/* Sort + Search */}
@@ -639,6 +759,53 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
             </div>
           </div>
         </div>
+
+        {addMapelOpen && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleAddMapel();
+            }}
+            className="rounded-2xl bg-panel-alt border border-amber-brand/40 p-4 space-y-3"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+              <input
+                type="text"
+                value={newMapelName}
+                onChange={(e) => setNewMapelName(e.target.value)}
+                placeholder="Ketik nama mapel baru (cth: Bahasa Jawa, TIK, BTQ, Prakarya...)"
+                maxLength={60}
+                autoFocus
+                className="flex-1 h-10 px-3.5 rounded-xl bg-panel border border-line text-xs sm:text-sm text-ink placeholder:text-muted focus:outline-none focus:border-amber-brand"
+              />
+              <button
+                type="submit"
+                disabled={newMapelName.trim().length < 2}
+                className="h-10 px-5 rounded-xl bg-amber-brand text-obsidian text-xs font-extrabold inline-flex items-center justify-center gap-1.5 hover:brightness-105 disabled:opacity-50 transition whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Simpan Mapel</span>
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span className="text-muted mr-1">Saran cepat:</span>
+              {SUGGESTED_CUSTOM_MAPELS.filter(
+                (s) => !allMapelNames.some((n) => n.toLowerCase() === s.toLowerCase())
+              )
+                .slice(0, 7)
+                .map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => handleAddMapel(s)}
+                    className="h-7 px-2.5 rounded-lg bg-panel border border-line hover:border-amber-brand/60 text-ink hover:text-amber-200 font-medium transition whitespace-nowrap"
+                  >
+                    + {s}
+                  </button>
+                ))}
+            </div>
+          </form>
+        )}
 
         {/* Clean breadcrumb + back navigation when inside a Kelas / Mapel */}
         {viewMode !== "kelas_grid" && (
@@ -777,7 +944,7 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
                       )}
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {SD_MAPEL_CARDS.map((m) => {
+                      {allMapelCards.map((m) => {
                         const cnt = countLabsFor(k, m.id);
                         const isFeaturedIpas = (k === 5 || k === 6) && m.id === "IPAS";
                         return (
@@ -801,6 +968,16 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
                           </button>
                         );
                       })}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAddMapelOpen(true);
+                          window.scrollTo({ top: 0, behavior: "smooth" });
+                        }}
+                        className="h-7 px-2.5 rounded-lg text-[11px] font-semibold border border-dashed border-amber-brand/45 text-amber-200 hover:bg-amber-brand/10 transition whitespace-nowrap"
+                      >
+                        + Mapel
+                      </button>
                     </div>
                   </div>
                 </article>
@@ -857,56 +1034,93 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {SD_MAPEL_CARDS.map((m) => {
+            {allMapelCards.map((m) => {
               const labCount = countLabsFor(kelasFilter, m.id);
               const phetCount = countPhetFor(kelasFilter, m.id);
               const totalCount = labCount + phetCount;
               const isHighlighted =
                 (kelasFilter === 5 || kelasFilter === 6) && m.id === "IPAS";
               return (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setMapelFilter(m.id)}
-                  className={`group text-left bg-panel border rounded-3xl p-5 flex flex-col justify-between min-h-[186px] transition duration-200 hover:-translate-y-0.5 ${
-                    isHighlighted
-                      ? "border-amber-brand/60"
-                      : labCount > 0
-                        ? "border-line"
-                        : "border-line/70"
-                  } ${m.borderHoverCls}`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div
-                      className={`w-12 h-12 rounded-2xl grid place-items-center shrink-0 transition-transform duration-200 group-hover:scale-105 ${m.iconBoxCls}`}
-                    >
-                      {m.icon}
+                <div key={m.id} className="relative group">
+                  <button
+                    type="button"
+                    onClick={() => setMapelFilter(m.id)}
+                    className={`w-full text-left bg-panel border rounded-3xl p-5 flex flex-col justify-between min-h-[186px] transition duration-200 hover:-translate-y-0.5 ${
+                      isHighlighted
+                        ? "border-amber-brand/60"
+                        : labCount > 0
+                          ? "border-line"
+                          : "border-line/70"
+                    } ${m.borderHoverCls}`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div
+                        className={`w-12 h-12 rounded-2xl grid place-items-center shrink-0 transition-transform duration-200 group-hover:scale-105 ${m.iconBoxCls}`}
+                      >
+                        {m.icon}
+                      </div>
+                      <span className={`text-[11px] font-semibold tabular-nums ${totalCount > 0 ? m.accentTextCls : "text-muted"}`}>
+                        {labCount > 0
+                          ? `${labCount} Lab`
+                          : phetCount > 0
+                            ? `${phetCount} PhET`
+                            : m.isCustom
+                              ? "Mapel Baru"
+                              : "Belum diisi"}
+                      </span>
                     </div>
-                    <span className={`text-[11px] font-semibold tabular-nums ${totalCount > 0 ? m.accentTextCls : "text-muted"}`}>
-                      {labCount > 0
-                        ? `${labCount} Lab`
-                        : phetCount > 0
-                          ? `${phetCount} PhET`
-                          : "Belum diisi"}
-                    </span>
-                  </div>
 
-                  <div className="mt-4 space-y-1">
-                    <h3 className="font-lentera font-bold text-base text-white leading-snug group-hover:text-amber-200 transition-colors">
-                      {m.label}
-                    </h3>
-                    <p className="text-[11px] text-muted leading-relaxed line-clamp-2">
-                      {m.subtitle}
-                    </p>
-                    <p className="text-[11px] text-muted/90 tabular-nums pt-1">
-                      {labCount > 0 || phetCount > 0
-                        ? `${labCount} lab interaktif · ${phetCount} simulasi PhET`
-                        : "Siap ditambahkan tautan / slide AI"}
-                    </p>
-                  </div>
-                </button>
+                    <div className="mt-4 space-y-1">
+                      <h3 className="font-lentera font-bold text-base text-white leading-snug group-hover:text-amber-200 transition-colors">
+                        {m.label}
+                      </h3>
+                      <p className="text-[11px] text-muted leading-relaxed line-clamp-2">
+                        {m.subtitle}
+                      </p>
+                      <p className="text-[11px] text-muted/90 tabular-nums pt-1">
+                        {labCount > 0 || phetCount > 0
+                          ? `${labCount} lab interaktif · ${phetCount} simulasi PhET`
+                          : "Siap ditambahkan model 3D / slide"}
+                      </p>
+                    </div>
+                  </button>
+                  {m.isCustom && customMapels.some((c) => c.toLowerCase() === m.id.toLowerCase()) && (
+                    <button
+                      type="button"
+                      title={`Hapus mapel tambahan "${m.label}"`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRemoveCustomMapel(m.label);
+                      }}
+                      className="absolute top-3 right-3 h-7 w-7 rounded-full bg-panel-alt border border-line hover:border-rose-400/70 text-muted hover:text-rose-300 grid place-items-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               );
             })}
+
+            <button
+              type="button"
+              onClick={() => {
+                setAddMapelOpen(true);
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+              className="text-left bg-panel/60 border border-dashed border-amber-brand/45 hover:border-amber-brand hover:bg-amber-brand/5 rounded-3xl p-5 flex flex-col items-center justify-center gap-2.5 min-h-[186px] transition text-center"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-amber-brand/15 border border-amber-brand/35 text-amber-300 grid place-items-center">
+                <Plus className="w-6 h-6" />
+              </div>
+              <div className="space-y-0.5">
+                <div className="font-lentera font-bold text-sm text-amber-200">
+                  Tambah Mapel Baru
+                </div>
+                <p className="text-[11px] text-muted max-w-[180px]">
+                  Input manual Bahasa Jawa, TIK, BTQ, Prakarya, dan lainnya
+                </p>
+              </div>
+            </button>
           </div>
         </section>
       )}
@@ -928,7 +1142,7 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
                 <button
                   type="button"
                   onClick={() => setListCollapsed((v) => !v)}
-                  className="h-9 px-3.5 rounded-full bg-panel border border-line hover:border-sky-brand/60 text-xs font-semibold text-ink transition"
+                  className="h-9 px-3.5 rounded-full bg-panel border border-line hover:border-sky-brand/60 text-xs font-semibold text-ink transition whitespace-nowrap shrink-0"
                 >
                   {listCollapsed ? "Tampilkan Daftar Model" : "Sembunyikan Daftar"}
                 </button>
@@ -940,33 +1154,33 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
                 <button
                   type="button"
                   onClick={() => setTopicFilter("Semua")}
-                  className={`h-9 px-4 rounded-full text-xs sm:text-sm font-semibold transition border ${
+                  className={`h-8 px-3.5 rounded-full text-xs font-semibold transition border whitespace-nowrap shrink-0 tabular-nums ${
                     topicFilter === "Semua"
                       ? "bg-sky-brand/20 border-sky-brand text-sky-200"
                       : "bg-panel border-line text-muted hover:text-white hover:border-sky-brand/40"
                   }`}
                 >
-                  Semua Topik
+                  Semua Topik ({Array.from(topicCounts.values()).reduce((a, b) => a + b, 0)})
                 </button>
                 {availableTopics.map((topic) => (
                   <button
                     key={topic}
                     type="button"
                     onClick={() => setTopicFilter(topic)}
-                    className={`h-9 px-4 rounded-full text-xs sm:text-sm font-semibold transition border ${
+                    className={`h-8 px-3.5 rounded-full text-xs font-semibold transition border whitespace-nowrap shrink-0 tabular-nums ${
                       topicFilter === topic
                         ? "bg-sky-brand/20 border-sky-brand text-sky-200"
                         : "bg-panel border-line text-muted hover:text-white hover:border-sky-brand/40"
                     }`}
                   >
-                    {topic}
+                    {topic} ({topicCounts.get(topic) || 0})
                   </button>
                 ))}
               </div>
             )}
 
             {listCollapsed ? null : filteredLabs.length === 0 && filteredCustomModels.length === 0 ? (
-              <div className="bg-panel border border-dashed border-line rounded-3xl p-6 text-center space-y-1.5">
+              <div className="bg-panel border border-dashed border-line rounded-3xl p-6 text-center space-y-2.5">
                 <p className="text-sm font-bold text-white">
                   Belum ada lab bawaan khusus untuk pilihan ini
                   {kelasFilter !== "all" ? ` (Kelas ${kelasFilter} SD` : ""}
@@ -976,9 +1190,21 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
                 <p className="text-xs text-muted max-w-lg mx-auto">
                   Klik <strong>Upload 3D (.glb)</strong> di kanan atas untuk menambahkan model 3D langsung ke kelas ini, atau gunakan <strong>Buat Materi Interaktif</strong> di menu samping.
                 </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setKelasFilter("all");
+                    setMapelFilter("Semua");
+                    setTopicFilter("Semua");
+                    setQuery("");
+                  }}
+                  className="h-8 px-4 rounded-full bg-panel-alt border border-line hover:border-amber-brand/60 text-xs font-semibold text-amber-200 transition whitespace-nowrap"
+                >
+                  Reset Filter
+                </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 items-stretch">
                 {filteredLabs.map((lab) => {
                   const active = !activeCustomModel && activeMeta?.id === lab.id;
                   return (
@@ -1028,25 +1254,33 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
                           stageContainerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
                         );
                       }}
-                      className={`rounded-3xl p-4 sm:p-5 border text-left transition duration-200 hover:-translate-y-0.5 flex flex-col gap-1.5 ${
+                      className={`h-full rounded-3xl p-4 sm:p-5 border text-left transition duration-200 hover:-translate-y-0.5 flex flex-col justify-between gap-2 ${
                         active
                           ? "bg-sky-brand/15 border-sky-brand"
                           : "bg-panel border-sky-brand/30 hover:border-sky-brand/70"
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className={active ? "font-bold text-sky-brand" : "font-semibold text-sky-300"}>
-                          3D GLB{cm.sizeBytes ? ` · ${formatBytes(cm.sizeBytes)}` : ""}
-                        </span>
-                        <span className="text-muted tabular-nums truncate max-w-[60%]">
-                          {cm.topic ? `${cm.topic} · ` : ""}Kls {cm.kelasList.join(",")}
-                        </span>
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className={`whitespace-nowrap shrink-0 tabular-nums ${active ? "font-bold text-sky-brand" : "font-semibold text-sky-300"}`}>
+                            3D GLB{cm.sizeBytes ? ` · ${formatBytes(cm.sizeBytes)}` : ""}
+                          </span>
+                          <span className="text-muted tabular-nums truncate max-w-[58%]">
+                            {cm.topic || cm.mapel}
+                          </span>
+                        </div>
+                        <div className="font-lentera font-bold text-sm sm:text-base text-white leading-snug">
+                          {cm.title}
+                        </div>
+                        <div className="text-xs text-muted line-clamp-2 leading-relaxed">
+                          {cm.description}
+                        </div>
                       </div>
-                      <div className="font-lentera font-bold text-sm sm:text-base text-white">
-                        {cm.title}
-                      </div>
-                      <div className="text-xs text-muted line-clamp-2 leading-relaxed">
-                        {cm.description}
+                      <div className="pt-2 border-t border-line/60 flex items-center justify-between text-[11px] text-muted tabular-nums">
+                        <span className="truncate">{cm.mapel}</span>
+                        <span className="shrink-0 font-semibold text-sky-200/90">
+                          Kelas {cm.kelasList.join(", ")}
+                        </span>
                       </div>
                     </button>
                   );
@@ -1075,16 +1309,16 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
                               : { ...activeCustomModel }
                           )
                         }
-                        className="h-8 px-3 rounded-full bg-panel-alt border border-line hover:border-sky-brand/60 text-ink font-semibold inline-flex items-center gap-1 transition"
+                        className="h-8 px-3 rounded-full bg-panel-alt border border-line hover:border-sky-brand/60 text-ink font-semibold inline-flex items-center gap-1 transition whitespace-nowrap shrink-0"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
-                        <span>Edit Info</span>
+                        <span>Pindah Kelas &amp; Edit Info</span>
                       </button>
                       {confirmDeleteModelId === activeCustomModel.id ? (
                         <button
                           type="button"
                           onClick={() => void handleDeleteCustomModel(activeCustomModel.id)}
-                          className="h-8 px-3 rounded-full bg-rose-500 text-white font-bold transition"
+                          className="h-8 px-3 rounded-full bg-rose-500 text-white font-bold transition whitespace-nowrap shrink-0"
                         >
                           Yakin Hapus?
                         </button>
@@ -1092,7 +1326,7 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteModelId(activeCustomModel.id)}
-                          className="h-8 px-3 rounded-full bg-panel-alt border border-line hover:border-rose-400/60 text-muted hover:text-rose-300 font-semibold inline-flex items-center gap-1 transition"
+                          className="h-8 px-3 rounded-full bg-panel-alt border border-line hover:border-rose-400/60 text-muted hover:text-rose-300 font-semibold inline-flex items-center gap-1 transition whitespace-nowrap shrink-0"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                           <span>Hapus</span>
@@ -1107,7 +1341,7 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
                     onSubmit={handleSaveModelEdit}
                     className="rounded-2xl bg-panel-alt border border-line p-4 space-y-3"
                   >
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                       <input
                         type="text"
                         value={editingModel.title}
@@ -1125,12 +1359,21 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
                         }
                         className="h-9 px-3 rounded-xl bg-panel border border-line text-xs text-ink focus:outline-none focus:border-amber-brand"
                       >
-                        {SD_MAPEL_LIST.filter((m) => m !== "Muatan Lokal / Lainnya").map((m) => (
+                        {allMapelNames.map((m) => (
                           <option key={m} value={m}>
                             {m}
                           </option>
                         ))}
                       </select>
+                      <input
+                        type="text"
+                        value={editingModel.topic || ""}
+                        onChange={(e) =>
+                          setEditingModel({ ...editingModel, topic: e.target.value })
+                        }
+                        placeholder="Topik (cth: Tubuh Manusia)"
+                        className="h-9 px-3 rounded-xl bg-panel border border-line text-xs text-ink focus:outline-none focus:border-amber-brand"
+                      />
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                       <span className="text-muted mr-1">Kelas:</span>
@@ -1177,21 +1420,26 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
                       placeholder="Fakta unik (Tahukah Kamu?)"
                       className="w-full h-9 px-3 rounded-xl bg-panel border border-line text-xs text-ink focus:outline-none focus:border-amber-brand"
                     />
-                    <div className="flex justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setEditingModel(null)}
-                        className="h-8 px-3 rounded-full bg-panel border border-line text-xs text-ink"
-                      >
-                        Batal
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={editSaving}
-                        className="h-8 px-4 rounded-full bg-emerald-500 text-obsidian font-bold text-xs disabled:opacity-50"
-                      >
-                        {editSaving ? "Menyimpan..." : "Simpan Info"}
-                      </button>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] text-muted">
+                        Untuk menambah nomor 1, 2, 3 &amp; penjelasan bagian, gunakan tombol <strong className="text-sky-300">Edit Penomoran &amp; Pindah Kelas</strong> di bawah model 3D.
+                      </span>
+                      <div className="flex items-center gap-2 ml-auto">
+                        <button
+                          type="button"
+                          onClick={() => setEditingModel(null)}
+                          className="h-8 px-3 rounded-full bg-panel border border-line text-xs text-ink"
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={editSaving}
+                          className="h-8 px-4 rounded-full bg-emerald-500 text-obsidian font-bold text-xs disabled:opacity-50"
+                        >
+                          {editSaving ? "Menyimpan..." : "Simpan Info"}
+                        </button>
+                      </div>
                     </div>
                   </form>
                 )}
@@ -1253,6 +1501,24 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
                 )}
                 {activeMeta.id === "gerak_dasar" && <GerakDasarPjokLab />}
                 {activeMeta.id === "pjok_pencak_silat" && <PencakSilat3DLab />}
+                {activeMeta.id === "pjok_voli_3d" && (
+                  <Pjok2Host mode="lapangan" initialSport="bola_voli" standaloneSportOnly getAuthToken={getAuthToken} onNotify={onNotify} />
+                )}
+                {activeMeta.id === "pjok_sepak_bola_3d" && (
+                  <Pjok2Host mode="lapangan" initialSport="sepak_bola" standaloneSportOnly getAuthToken={getAuthToken} onNotify={onNotify} />
+                )}
+                {activeMeta.id === "pjok_basket_3d" && (
+                  <Pjok2Host mode="lapangan" initialSport="bola_basket" standaloneSportOnly getAuthToken={getAuthToken} onNotify={onNotify} />
+                )}
+                {activeMeta.id === "pjok_badminton_3d" && (
+                  <Pjok2Host mode="lapangan" initialSport="bulu_tangkis" standaloneSportOnly getAuthToken={getAuthToken} onNotify={onNotify} />
+                )}
+                {activeMeta.id === "pjok_atletik_3d" && (
+                  <Pjok2Host mode="lapangan" initialSport="atletik" standaloneSportOnly getAuthToken={getAuthToken} onNotify={onNotify} />
+                )}
+                {activeMeta.id === "pjok_senam_3d" && (
+                  <Pjok2Host mode="lapangan" initialSport="senam_lantai" standaloneSportOnly getAuthToken={getAuthToken} onNotify={onNotify} />
+                )}
                 {activeMeta.id === "pjok_permainan" && (
                   <div className="bg-white rounded-2xl p-4 sm:p-6">
                     <PermainanOlahragaPjokLab />

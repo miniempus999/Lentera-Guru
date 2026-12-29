@@ -225,6 +225,27 @@ export const KEPSEK_DOC_TEMPLATES: KepsekDocTemplate[] = [
   },
 ];
 
+export interface KepsekPrintLayout {
+  paperSize: "a4" | "f4";
+  orientation: "portrait" | "landscape";
+}
+
+const LANDSCAPE_TEMPLATE_IDS = new Set([
+  "rkt",
+  "rkjm",
+  "rkjp",
+  "proker",
+  "eds",
+  "edm",
+  "pkks",
+  "pkkm",
+  "sop",
+]);
+
+export function getKepsekDefaultOrientation(templateId: string): "portrait" | "landscape" {
+  return LANDSCAPE_TEMPLATE_IDS.has(templateId) ? "landscape" : "portrait";
+}
+
 export interface KepsekSavedDoc {
   id: number;
   templateId: string;
@@ -236,6 +257,8 @@ export interface KepsekSavedDoc {
   html: string;
   createdAt: string;
   model?: string;
+  paperSize?: "a4" | "f4";
+  orientation?: "portrait" | "landscape";
 }
 
 export const KEPSEK_DOCS_STORAGE_KEY = "lentera_kepsek_docs_v1";
@@ -269,6 +292,8 @@ export function buildKepsekDocPrompt(params: {
   catatan: string;
   length: DocLength;
   staffRoster?: StaffProfileRecord[];
+  paperSize?: "a4" | "f4";
+  orientation?: "portrait" | "landscape";
 }): { system: string; prompt: string } {
   const {
     template,
@@ -280,15 +305,19 @@ export function buildKepsekDocPrompt(params: {
     catatan,
     length,
     staffRoster = [],
+    paperSize = "a4",
+    orientation = getKepsekDefaultOrientation(template.id),
   } = params;
   const unitLabel = unitMode === "madrasah" ? "Madrasah (MI/MTs/MA)" : "Sekolah (SD/SMP/SMA)";
   const leaderLabel = unitMode === "madrasah" ? "Kepala Madrasah" : "Kepala Sekolah";
+  const paperLabel = paperSize === "f4" ? "F4 (215×330 mm)" : "A4 (210×297 mm)";
+  const orientLabel = orientation === "landscape" ? "Landscape (mendatar)" : "Portrait (tegak)";
   const lengthHint =
     length === "singkat"
-      ? "Ringkas, padat, langsung ke poin utama (sekitar 1–2 halaman A4)."
+      ? `Ringkas, padat, langsung ke poin utama (sekitar 1–2 halaman ${paperSize.toUpperCase()}).`
       : length === "lengkap"
-        ? "Sangat lengkap, mendalam, rinci dengan tabel terstruktur (sekitar 4–6 halaman A4)."
-        : "Lengkap proporsional dan siap pakai (sekitar 2–4 halaman A4).";
+        ? `Sangat lengkap, mendalam, menyeluruh tanpa memotong bagian/tabel (sekitar 4–6 halaman ${paperSize.toUpperCase()}).`
+        : `Lengkap proporsional dan siap pakai (sekitar 2–4 halaman ${paperSize.toUpperCase()}).`;
 
   const rosterBlock =
     staffRoster.length > 0 &&
@@ -302,10 +331,11 @@ export function buildKepsekDocPrompt(params: {
       ? `\nData GTK Resmi dari Akun Sekolah (WAJIB gunakan nama, NIP/NIY, status, dan tugas asli berikut di dalam dokumen/lampiran tabel):\n${formatStaffRosterForPrompt(staffRoster)}\n`
       : "";
 
-  const system = `Anda adalah staf ahli tata usaha dan manajemen pendidikan Indonesia yang membantu ${leaderLabel} menyusun dokumen resmi ${unitLabel}.
+  const system = `Anda adalah staf ahli tata usaha dan manajemen pendidikan Indonesia yang membantu ${leaderLabel} menyusun dokumen resmi ${unitLabel} yang rapi, lengkap, dan siap cetak.
 ATURAN FORMAT WAJIB:
 - Keluarkan HANYA fragmen HTML bersih (tanpa <!DOCTYPE>, <html>, <head>, <body>, tanpa blok markdown \`\`\`html).
 - Gunakan tag semantik sederhana: <h3>, <h4>, <p>, <ol>, <ul>, <li>, <strong>, <table>, <thead>, <tbody>, <tr>, <th>, <td>.
+- Setiap tabel WAJIB memiliki <thead><tr><th>...</th></tr></thead> dan <tbody> dengan isi lengkap dan seimbang (jangan terpotong, jangan menyisakan baris kosong atau ellipsis "...").
 - Jangan membuat KOP surat atau blok tanda tangan di akhir karena aplikasi menambahkannya secara otomatis dari data sekolah.
 - Gunakan Bahasa Indonesia formal sesuai tata naskah dinas pendidikan Indonesia (EYD V).
 - Jangan gunakan placeholder kosong yang malas; isi contoh realistis yang mudah disesuaikan oleh sekolah.`;
@@ -320,11 +350,18 @@ ATURAN FORMAT WAJIB:
 - Tahun Ajaran / Periode: ${tahunAjaran || identity.tahun || "2026/2027"}
 - Nomor Surat/Dokumen (bila ada): ${nomorSurat || "421.2/   /" + new Date().getFullYear()}
 - Judul / Perihal Spesifik: ${fokusJudul || template.title}
+- Format Cetak Sasaran: Kertas ${paperLabel}, orientasi ${orientLabel}. ${
+    orientation === "landscape"
+      ? "Manfaatkan lebar halaman mendatar untuk menyajikan tabel program/matriks lengkap berkolom jelas."
+      : "Susun paragraf dan tabel dengan kolom proporsional agar nyaman dibaca pada halaman tegak."
+  }
 - Tingkat Kedalaman: ${lengthHint}
 ${catatan ? `- Catatan & Fokus Khusus dari ${leaderLabel}: ${catatan}` : ""}${rosterBlock}
 
 Panduan isi:
-${template.guide}`;
+${template.guide}
+
+Pastikan seluruh bab/bagian dari awal hingga Penutup tertulis tuntas dan tertata rapi siap dicetak.`;
 
   return { system, prompt };
 }

@@ -6,7 +6,14 @@ import {
   signInWithPopup,
   User,
 } from "firebase/auth";
-import { doc, getDoc, getDocFromServer, getFirestore } from "firebase/firestore";
+import {
+  doc,
+  type Firestore,
+  getDoc,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+} from "firebase/firestore";
 import firebaseConfig from "../../firebase-applet-config.json";
 import { UserRole } from "../types";
 
@@ -28,7 +35,22 @@ export function isBootstrapSuperAdminEmail(email: string): boolean {
 
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 export const auth = getAuth(app);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+function createFirestoreInstance(): Firestore {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalForceLongPolling: true,
+        ignoreUndefinedProperties: true,
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+}
+
+export const db = createFirestoreInstance();
 
 const provider = new GoogleAuthProvider();
 for (const scope of SCOPES) {
@@ -96,8 +118,25 @@ async function testConnection(): Promise<void> {
   try {
     await getDocFromServer(doc(db, "test", "connection"));
   } catch (error) {
-    if (error instanceof Error && error.message.includes("the client is offline")) {
-      console.error("Please check your Firebase configuration.");
+    const code =
+      error && typeof error === "object" && "code" in error
+        ? String((error as { code?: unknown }).code)
+        : "";
+    if (code === "permission-denied") {
+      // Expected when unauthenticated; confirms Firestore backend is reachable.
+      return;
+    }
+    if (code === "not-found" || code === "invalid-argument") {
+      console.error("Konfigurasi database Firebase tidak valid:", error);
+      return;
+    }
+    if (
+      error instanceof Error &&
+      (error.message.includes("the client is offline") || code === "unavailable")
+    ) {
+      console.warn(
+        "Koneksi ke Cloud Firestore sementara tidak tersedia. Aplikasi akan mencoba ulang otomatis saat jaringan kembali stabil."
+      );
     }
   }
 }

@@ -33,6 +33,7 @@ import {
   syncCbtPacketSnapshot,
 } from "../utils/cbt";
 import { copyTextSafe } from "../utils/sanitize";
+import { SplitFlapText } from "./SplitFlapText";
 
 interface SoalExamConfigSectionProps {
   identity: SchoolIdentity;
@@ -522,9 +523,7 @@ export const SoalExamConfigSection: React.FC<SoalExamConfigSectionProps> = ({
               Token Rilis Ujian Aktif
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              <span className="font-mono font-extrabold text-3xl sm:text-4xl tracking-[0.16em] text-lime-brand tabular-nums">
-                {settings.token}
-              </span>
+              <SplitFlapText text={settings.token} />
               <button
                 type="button"
                 onClick={() => void handleCopyToken()}

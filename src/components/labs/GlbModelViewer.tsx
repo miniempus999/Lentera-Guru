@@ -31,6 +31,7 @@ import {
   Wand2,
   X,
 } from "lucide-react";
+import { getAllMapelNames, subscribeCustomMapels } from "../../utils/customMapel";
 import { CustomModelRecord, formatBytes } from "../../utils/customModels";
 import {
   ModelPartInfo,
@@ -287,7 +288,17 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
   const [showNumberedList, setShowNumberedList] = useState(false);
   const [editingParts, setEditingParts] = useState(false);
   const [draftParts, setDraftParts] = useState<ModelPartInfo[]>([]);
+  const [draftMapel, setDraftMapel] = useState(model.mapel);
+  const [draftTopic, setDraftTopic] = useState(model.topic || "");
+  const [draftKelasList, setDraftKelasList] = useState<number[]>(model.kelasList);
+  const [mapelOptions, setMapelOptions] = useState<string[]>(() =>
+    getAllMapelNames([model.mapel])
+  );
   const [savingParts, setSavingParts] = useState(false);
+  const [placingPinMode, setPlacingPinMode] = useState(false);
+  const [repositionKey, setRepositionKey] = useState<string | null>(null);
+  const [draggingPinKey, setDraggingPinKey] = useState<string | null>(null);
+  const [focusPartKey, setFocusPartKey] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showPins, setShowPins] = useState(true);
   const [matchedPinKeys, setMatchedPinKeys] = useState<string[]>([]);
@@ -295,6 +306,22 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
   const pinElementsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
   const detectedPartsRef = useRef<ModelPartInfo[]>(detectedParts);
   const rebuildPinsRef = useRef(0);
+  const editingPartsRef = useRef(editingParts);
+  const placingPinModeRef = useRef(placingPinMode);
+  const repositionKeyRef = useRef<string | null>(repositionKey);
+  const draggingPinKeyRef = useRef<string | null>(draggingPinKey);
+  const placeClickHandlerRef = useRef<(anchor: [number, number, number]) => void>(() => {});
+  const sceneApiRef = useRef<{
+    raycastSurface: (
+      clientX: number,
+      clientY: number,
+      fallbackKey?: string
+    ) => [number, number, number] | null;
+    updatePinAnchorLive: (key: string, anchor: [number, number, number]) => void;
+  } | null>(null);
+  const dragMovedRef = useRef(false);
+  const dragStartRef = useRef<{ x: number; y: number } | null>(null);
+  const dragLatestAnchorRef = useRef<[number, number, number] | null>(null);
 
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [speechSupported] = useState(
@@ -310,6 +337,29 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
   const showPinsRef = useRef(showPins);
   const resetReqRef = useRef(0);
   const modelPartsRef = useRef<ModelPartInfo[] | undefined>(model.parts);
+
+  useEffect(() => {
+    setMapelOptions(getAllMapelNames([model.mapel]));
+    return subscribeCustomMapels(() => {
+      setMapelOptions(getAllMapelNames([model.mapel]));
+    });
+  }, [model.mapel]);
+
+  useEffect(() => {
+    editingPartsRef.current = editingParts;
+  }, [editingParts]);
+
+  useEffect(() => {
+    placingPinModeRef.current = placingPinMode;
+  }, [placingPinMode]);
+
+  useEffect(() => {
+    repositionKeyRef.current = repositionKey;
+  }, [repositionKey]);
+
+  useEffect(() => {
+    draggingPinKeyRef.current = draggingPinKey;
+  }, [draggingPinKey]);
 
   useEffect(() => {
     autoRotateRef.current = autoRotate;
@@ -353,8 +403,15 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
 
   useEffect(() => {
     setEditingParts(false);
+    setPlacingPinMode(false);
+    setRepositionKey(null);
+    setDraggingPinKey(null);
+    setFocusPartKey(null);
     setShowNumberedList(false);
-  }, [model.id]);
+    setDraftMapel(model.mapel);
+    setDraftTopic(model.topic || "");
+    setDraftKelasList(model.kelasList);
+  }, [model.id, model.mapel, model.topic, model.kelasList]);
 
   useEffect(() => {
     if (!isFullscreen) return;
@@ -479,6 +536,7 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
     let defaultTarget = new THREE.Vector3(0, 0, 0);
     let disposed = false;
 
+    const allModelMeshes: THREE.Mesh[] = [];
     const clickableMeshes: THREE.Mesh[] = [];
     const partJointNodes: Array<{ partKey: string; node: THREE.Object3D }> = [];
     const savedEmissive = new Map<
@@ -488,6 +546,7 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
     let lastHighlightedKey: string | null = null;
     interface PinAnchor {
       key: string;
+      rootLocal?: THREE.Vector3;
       mesh?: THREE.Mesh;
       localCenter?: THREE.Vector3;
       boneNode?: THREE.Object3D;
@@ -498,6 +557,9 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
     let modelBoxWorld = new THREE.Box3();
     const tmpPinPos = new THREE.Vector3();
     const tmpProj = new THREE.Vector3();
+    const dragPlane = new THREE.Plane();
+    const dragCamNormal = new THREE.Vector3();
+    const dragHitWorld = new THREE.Vector3();
 
     const buildPinAnchors = () => {
       pinAnchors = [];
@@ -518,6 +580,19 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
         : new Map<string, { mesh: THREE.Mesh; localCenter: THREE.Vector3 }>();
 
       parts.forEach((part) => {
+        // Manual placed / dragged anchor always wins over auto mesh center
+        if (
+          Array.isArray(part.anchor) &&
+          part.anchor.length === 3 &&
+          part.anchor.every((n) => Number.isFinite(n))
+        ) {
+          pinAnchors.push({
+            key: part.key,
+            rootLocal: new THREE.Vector3(part.anchor[0], part.anchor[1], part.anchor[2]),
+          });
+          matchedKeys.push(part.key);
+          return;
+        }
         const lowerKey = part.key.toLowerCase();
         const brainAnchor = brainColorAnchors.get(lowerKey);
         if (brainAnchor) {
@@ -584,12 +659,85 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
     let downX = 0;
     let downY = 0;
 
+    const getAnchorWorldPos = (anchor: PinAnchor, target: THREE.Vector3): boolean => {
+      if (anchor.rootLocal && loadedRoot) {
+        target.copy(anchor.rootLocal).applyMatrix4(loadedRoot.matrixWorld);
+        return true;
+      }
+      if (anchor.boneNode) {
+        anchor.boneNode.getWorldPosition(target);
+        return true;
+      }
+      if (anchor.mesh && anchor.localCenter) {
+        target.copy(anchor.localCenter).applyMatrix4(anchor.mesh.matrixWorld);
+        return true;
+      }
+      return false;
+    };
+
+    const raycastSurface = (
+      clientX: number,
+      clientY: number,
+      fallbackKey?: string
+    ): [number, number, number] | null => {
+      if (!loadedRoot || allModelMeshes.length === 0) return null;
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(allModelMeshes, false);
+      let hitPoint: THREE.Vector3 | null = hits.length > 0 ? hits[0].point.clone() : null;
+      if (!hitPoint && fallbackKey) {
+        const existing = pinAnchors.find((a) => a.key === fallbackKey);
+        const planeOrigin = new THREE.Vector3().copy(modelCenterWorld);
+        if (existing) getAnchorWorldPos(existing, planeOrigin);
+        camera.getWorldDirection(dragCamNormal).negate();
+        dragPlane.setFromNormalAndCoplanarPoint(dragCamNormal, planeOrigin);
+        if (raycaster.ray.intersectPlane(dragPlane, dragHitWorld)) {
+          hitPoint = dragHitWorld.clone();
+        }
+      }
+      if (!hitPoint) return null;
+      loadedRoot.updateMatrixWorld(true);
+      const localPt = loadedRoot.worldToLocal(hitPoint);
+      return [
+        Math.round(localPt.x * 10000) / 10000,
+        Math.round(localPt.y * 10000) / 10000,
+        Math.round(localPt.z * 10000) / 10000,
+      ];
+    };
+
+    const updatePinAnchorLive = (key: string, anchor: [number, number, number]) => {
+      const existing = pinAnchors.find((a) => a.key === key);
+      if (existing) {
+        existing.rootLocal = new THREE.Vector3(anchor[0], anchor[1], anchor[2]);
+        existing.mesh = undefined;
+        existing.localCenter = undefined;
+        existing.boneNode = undefined;
+      } else {
+        pinAnchors.push({
+          key,
+          rootLocal: new THREE.Vector3(anchor[0], anchor[1], anchor[2]),
+        });
+      }
+      detectedPartsRef.current = detectedPartsRef.current.map((p) =>
+        p.key === key ? { ...p, anchor } : p
+      );
+    };
+
+    sceneApiRef.current = { raycastSurface, updatePinAnchorLive };
+
     const onPointerDown = (e: PointerEvent) => {
       downX = e.clientX;
       downY = e.clientY;
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      if (placingPinModeRef.current || repositionKeyRef.current) {
+        renderer.domElement.style.cursor = "crosshair";
+        return;
+      }
       if (clickableMeshes.length === 0) return;
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -601,7 +749,15 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      if (draggingPinKeyRef.current) return;
       if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
+      if (placingPinModeRef.current || repositionKeyRef.current) {
+        const anchor = raycastSurface(e.clientX, e.clientY);
+        if (anchor) {
+          placeClickHandlerRef.current(anchor);
+        }
+        return;
+      }
       if (clickableMeshes.length === 0) return;
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -725,6 +881,7 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
             }
           }
           if (!(obj instanceof THREE.Mesh)) return;
+          allModelMeshes.push(obj);
           const candidateNames = extractCandidateNames(obj);
           for (const cn of candidateNames) rawSet.add(cn);
 
@@ -958,6 +1115,7 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
         const viewH = container.clientHeight;
         const camCenterDist = camera.position.distanceTo(modelCenterWorld);
         const visiblePins: Array<{
+          key: string;
           el: HTMLButtonElement;
           x: number;
           y: number;
@@ -973,11 +1131,7 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
             el.style.pointerEvents = "none";
             continue;
           }
-          if (anchor.boneNode) {
-            anchor.boneNode.getWorldPosition(tmpPinPos);
-          } else if (anchor.mesh && anchor.localCenter) {
-            tmpPinPos.copy(anchor.localCenter).applyMatrix4(anchor.mesh.matrixWorld);
-          } else {
+          if (!getAnchorWorldPos(anchor, tmpPinPos)) {
             continue;
           }
           const camPinDist = camera.position.distanceTo(tmpPinPos);
@@ -998,11 +1152,14 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
             continue;
           }
           visiblePins.push({
+            key: anchor.key,
             el,
             x: Math.max(18, Math.min(viewW - 18, x)),
             y: Math.max(18, Math.min(viewH - 18, y)),
-            isBack: camPinDist > camCenterDist + 0.45,
-            isActive: selectedPartKeyRef.current === anchor.key,
+            isBack: camPinDist > camCenterDist + 0.45 && !anchor.rootLocal,
+            isActive:
+              selectedPartKeyRef.current === anchor.key ||
+              draggingPinKeyRef.current === anchor.key,
           });
         }
 
@@ -1011,6 +1168,12 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
           for (let j = i + 1; j < visiblePins.length; j++) {
             const a = visiblePins[i];
             const b = visiblePins[j];
+            if (
+              draggingPinKeyRef.current === a.key ||
+              draggingPinKeyRef.current === b.key
+            ) {
+              continue;
+            }
             const dx = b.x - a.x;
             const dy = b.y - a.y;
             const dist = Math.hypot(dx, dy);
@@ -1029,7 +1192,7 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
 
         for (const p of visiblePins) {
           p.el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
-          p.el.style.opacity = p.isActive ? "1" : p.isBack ? "0.48" : "0.96";
+          p.el.style.opacity = p.isActive ? "1" : p.isBack ? "0.52" : "0.96";
           p.el.style.zIndex = p.isActive ? "30" : p.isBack ? "1" : "12";
           p.el.style.pointerEvents = "auto";
         }
@@ -1051,6 +1214,7 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointermove", onPointerMove);
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
+      sceneApiRef.current = null;
       if (mixer) mixer.stopAllAction();
       if (loadedRoot) disposeObjectTree(loadedRoot);
       floorGeo.dispose();
@@ -1067,21 +1231,240 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
   const activePart = activePartIdx >= 0 ? detectedParts[activePartIdx] : null;
   const activePartNumber = activePartIdx >= 0 ? activePartIdx + 1 : null;
 
-  const openPartsEditor = () => {
+  const openPartsEditor = (sourceParts?: ModelPartInfo[], highlightKey?: string) => {
+    const base = sourceParts ?? detectedParts;
+    setDraftMapel(model.mapel);
+    setDraftTopic(model.topic || "");
+    setDraftKelasList(
+      model.kelasList && model.kelasList.length > 0 ? [...model.kelasList] : [5]
+    );
     setDraftParts(
-      detectedParts.length > 0
-        ? detectedParts.map((p) => ({ ...p }))
+      base.length > 0
+        ? base.map((p) => ({ ...p }))
         : [
             {
               key: `bagian_1`,
-              label: "Bagian 1",
-              role: "Bagian Utama",
-              summary: "Tulis penjelasan ramah siswa SD untuk bagian ini.",
+              label: "",
+              role: "",
+              summary: "",
             },
           ]
     );
     setEditingParts(true);
     setShowNumberedList(false);
+    if (highlightKey) setFocusPartKey(highlightKey);
+  };
+
+  const togglePlacingPinMode = () => {
+    setPlacingPinMode((prev) => {
+      const next = !prev;
+      if (next) {
+        setAutoRotate(false);
+        setShowPins(true);
+        showPinsRef.current = true;
+        setRepositionKey(null);
+      }
+      return next;
+    });
+  };
+
+  const persistPartsArray = async (
+    nextParts: ModelPartInfo[],
+    successMsg?: string
+  ): Promise<boolean> => {
+    if (!getAuthToken) return false;
+    const authToken = await getAuthToken();
+    if (!authToken) {
+      onNotify?.("Sesi login tidak ditemukan. Silakan masuk ulang.", "error");
+      return false;
+    }
+    const cleaned: ModelPartInfo[] = nextParts
+      .map((p, idx) => ({
+        key:
+          (p.key || `bagian_${idx + 1}`)
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9_]+/g, "_")
+            .slice(0, 48) || `bagian_${idx + 1}`,
+        label: p.label.trim(),
+        role: p.role?.trim() || undefined,
+        summary: p.summary.trim(),
+        funFact: p.funFact?.trim() || undefined,
+        ...(Array.isArray(p.anchor) &&
+        p.anchor.length === 3 &&
+        p.anchor.every((n) => Number.isFinite(n))
+          ? { anchor: p.anchor }
+          : {}),
+      }))
+      .filter((p) => p.label.length > 0 && (p.summary.length > 0 || Boolean(p.anchor)));
+
+    try {
+      const saveRes = await fetch(`/api/models/${encodeURIComponent(model.id)}`, {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${authToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          title: model.title,
+          mapel: model.mapel,
+          topic: model.topic || "",
+          kelasList: model.kelasList,
+          description: model.description,
+          funFact: model.funFact,
+          parts: cleaned,
+        }),
+      });
+      const saveData = (await saveRes.json().catch(() => ({}))) as {
+        ok?: boolean;
+        model?: CustomModelRecord;
+        error?: string;
+      };
+      if (!saveRes.ok || !saveData.ok || !saveData.model) {
+        throw new Error(saveData.error || "Gagal menyimpan posisi nomor.");
+      }
+      const savedParts = saveData.model.parts || [];
+      setDetectedParts(savedParts);
+      detectedPartsRef.current = savedParts;
+      modelPartsRef.current = savedParts;
+      onModelUpdated?.(saveData.model);
+      if (successMsg) onNotify?.(successMsg, "success");
+      return true;
+    } catch (err) {
+      onNotify?.(
+        err instanceof Error ? err.message : "Gagal menyimpan posisi nomor.",
+        "error"
+      );
+      return false;
+    }
+  };
+
+  placeClickHandlerRef.current = (anchor: [number, number, number]) => {
+    setAutoRotate(false);
+    setShowPins(true);
+    showPinsRef.current = true;
+
+    const targetKey = repositionKeyRef.current;
+    if (targetKey) {
+      sceneApiRef.current?.updatePinAnchorLive(targetKey, anchor);
+      const nextDetected = detectedPartsRef.current.map((p) =>
+        p.key === targetKey ? { ...p, anchor } : p
+      );
+      setDetectedParts(nextDetected);
+      detectedPartsRef.current = nextDetected;
+      setDraftParts((prev) =>
+        prev.map((p) => (p.key === targetKey ? { ...p, anchor } : p))
+      );
+      setMatchedPinKeys((prev) =>
+        prev.includes(targetKey) ? prev : [...prev, targetKey]
+      );
+      setSelectedPartKey(targetKey);
+      setRepositionKey(null);
+      setFocusPartKey(targetKey);
+      const movedIdx = nextDetected.findIndex((p) => p.key === targetKey);
+      onNotify?.(
+        `Posisi nomor #${movedIdx >= 0 ? movedIdx + 1 : ""} dipindahkan. Klik Simpan Perubahan untuk mengunci permanen.`,
+        "info"
+      );
+      return;
+    }
+
+    // Add a new numbered pin directly at the clicked 3D surface point!
+    const existingList = editingPartsRef.current ? draftParts : detectedParts;
+    const newKey = `pin_${Date.now().toString(36)}`;
+    const newPart: ModelPartInfo = {
+      key: newKey,
+      label: "",
+      role: "",
+      summary: "",
+      anchor,
+    };
+    const nextList = [...existingList, newPart];
+    setDetectedParts(nextList);
+    detectedPartsRef.current = nextList;
+    setMatchedPinKeys((prev) => (prev.includes(newKey) ? prev : [...prev, newKey]));
+    setSelectedPartKey(newKey);
+    openPartsEditor(nextList, newKey);
+    onNotify?.(
+      `Nomor #${nextList.length} dipasang di gambar! Isi nama & penjelasan di bawah lalu klik Simpan Perubahan.`,
+      "info"
+    );
+  };
+
+  const handlePinPointerDown = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    partKey: string,
+    partIdx: number
+  ) => {
+    e.stopPropagation();
+    const canDrag = Boolean(getAuthToken);
+    if (!canDrag) return;
+    dragStartRef.current = { x: e.clientX, y: e.clientY };
+    dragMovedRef.current = false;
+    dragLatestAnchorRef.current = null;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+
+    const onMove = (ev: PointerEvent) => {
+      if (!dragStartRef.current) return;
+      const dist = Math.hypot(
+        ev.clientX - dragStartRef.current.x,
+        ev.clientY - dragStartRef.current.y
+      );
+      if (dist > 5 && !dragMovedRef.current) {
+        dragMovedRef.current = true;
+        setDraggingPinKey(partKey);
+        draggingPinKeyRef.current = partKey;
+        setAutoRotate(false);
+      }
+      if (!dragMovedRef.current) return;
+      const nextAnchor = sceneApiRef.current?.raycastSurface(
+        ev.clientX,
+        ev.clientY,
+        partKey
+      );
+      if (nextAnchor) {
+        dragLatestAnchorRef.current = nextAnchor;
+        sceneApiRef.current?.updatePinAnchorLive(partKey, nextAnchor);
+      }
+    };
+
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      const moved = dragMovedRef.current;
+      const latestAnchor = dragLatestAnchorRef.current;
+      setDraggingPinKey(null);
+      draggingPinKeyRef.current = null;
+      dragStartRef.current = null;
+      dragLatestAnchorRef.current = null;
+
+      if (!moved || !latestAnchor) return;
+
+      const updatedDetected = detectedPartsRef.current.map((p) =>
+        p.key === partKey ? { ...p, anchor: latestAnchor } : p
+      );
+      setDetectedParts(updatedDetected);
+      detectedPartsRef.current = updatedDetected;
+      setDraftParts((prev) =>
+        prev.map((p) => (p.key === partKey ? { ...p, anchor: latestAnchor } : p))
+      );
+
+      // If teacher is outside the unsaved text editor, auto-save moved position immediately
+      if (!editingPartsRef.current) {
+        void persistPartsArray(
+          updatedDetected,
+          `Posisi nomor #${partIdx + 1} berhasil digeser & disimpan!`
+        );
+      } else {
+        onNotify?.(
+          `Posisi nomor #${partIdx + 1} digeser. Klik Simpan Perubahan untuk menyimpan permanen.`,
+          "info"
+        );
+      }
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
   };
 
   const handleSaveEditedParts = async () => {
@@ -1103,13 +1486,31 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
         role: p.role?.trim() || undefined,
         summary: p.summary.trim(),
         funFact: p.funFact?.trim() || undefined,
+        ...(Array.isArray(p.anchor) &&
+        p.anchor.length === 3 &&
+        p.anchor.every((n) => Number.isFinite(n))
+          ? { anchor: p.anchor }
+          : {}),
       }))
       .filter((p) => p.label.length > 0 && p.summary.length > 0);
 
-    if (cleaned.length === 0) {
-      onNotify?.("Isi minimal 1 bagian lengkap (nama dan penjelasan).", "error");
+    const hasPartialRow = draftParts.some(
+      (p) =>
+        (p.label.trim().length > 0 && p.summary.trim().length === 0) ||
+        (p.label.trim().length === 0 && p.summary.trim().length > 0)
+    );
+    if (hasPartialRow) {
+      onNotify?.(
+        "Ada baris penomoran yang belum lengkap. Lengkapi nama & penjelasan bagian atau hapus baris kosongnya.",
+        "error"
+      );
       return;
     }
+
+    const nextKelas =
+      draftKelasList.length > 0
+        ? [...draftKelasList].sort((a, b) => a - b)
+        : model.kelasList;
 
     setSavingParts(true);
     try {
@@ -1121,8 +1522,9 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
         },
         body: JSON.stringify({
           title: model.title,
-          mapel: model.mapel,
-          kelasList: model.kelasList,
+          mapel: draftMapel,
+          topic: draftTopic.trim(),
+          kelasList: nextKelas,
           description: model.description,
           funFact: model.funFact,
           parts: cleaned,
@@ -1134,20 +1536,32 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
         error?: string;
       };
       if (!saveRes.ok || !saveData.ok || !saveData.model) {
-        throw new Error(saveData.error || "Gagal menyimpan daftar bagian.");
+        throw new Error(saveData.error || "Gagal menyimpan penomoran & kelas.");
       }
-      const nextParts = saveData.model.parts || cleaned;
+      const nextParts = saveData.model.parts || [];
       setDetectedParts(nextParts);
+      detectedPartsRef.current = nextParts;
       modelPartsRef.current = nextParts;
       if (selectedPartKey && !nextParts.some((p) => p.key === selectedPartKey)) {
         setSelectedPartKey(null);
       }
       setEditingParts(false);
+      setPlacingPinMode(false);
+      setRepositionKey(null);
+      setFocusPartKey(null);
       onModelUpdated?.(saveData.model);
-      onNotify?.("Penomoran & penjelasan bagian berhasil disimpan permanen!", "success");
+      const movedMeta =
+        draftMapel !== model.mapel ||
+        nextKelas.join(",") !== [...model.kelasList].sort((a, b) => a - b).join(",");
+      onNotify?.(
+        movedMeta
+          ? `Tersimpan! Model dipindah ke ${draftMapel} · Kelas ${nextKelas.join(", ")} SD.`
+          : "Penomoran & posisi bagian berhasil disimpan permanen!",
+        "success"
+      );
     } catch (err) {
       onNotify?.(
-        err instanceof Error ? err.message : "Gagal menyimpan perubahan bagian.",
+        err instanceof Error ? err.message : "Gagal menyimpan perubahan model.",
         "error"
       );
     } finally {
@@ -1298,12 +1712,13 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
             </div>
           )}
 
-          {/* Interactive 3D-Projected Numbered Pins Overlay (only genuinely matched meshes!) */}
+          {/* Interactive 3D-Projected Numbered Pins Overlay (click to read, drag to move!) */}
           {!loading && !errorMsg && matchedPinKeys.length > 0 && (
             <div className="pointer-events-none absolute inset-0 overflow-hidden">
               {detectedParts.map((part, idx) => {
                 if (!matchedPinKeys.includes(part.key)) return null;
                 const isSelected = selectedPartKey === part.key;
+                const isDragging = draggingPinKey === part.key;
                 const customColor = BRAIN_PART_BADGE_COLORS[part.key.toLowerCase()];
                 return (
                   <button
@@ -1316,15 +1731,26 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
                         pinElementsRef.current.delete(part.key);
                       }
                     }}
+                    onPointerDown={(e) => handlePinPointerDown(e, part.key, idx)}
                     onClick={(e) => {
                       e.stopPropagation();
+                      if (dragMovedRef.current) {
+                        dragMovedRef.current = false;
+                        return;
+                      }
                       setSelectedPartKey((prev) => (prev === part.key ? null : part.key));
+                      if (editingParts) setFocusPartKey(part.key);
                     }}
-                    title={`${idx + 1}. ${part.label}`}
+                    title={
+                      getAuthToken
+                        ? `${idx + 1}. ${part.label || "Bagian baru"} — klik untuk baca, seret untuk geser posisi`
+                        : `${idx + 1}. ${part.label}`
+                    }
                     style={{
                       opacity: 0,
                       willChange: "transform, opacity",
-                      ...(customColor && !isSelected
+                      touchAction: "none",
+                      ...(customColor && !isSelected && !isDragging
                         ? {
                             backgroundColor: customColor.bg,
                             borderColor: customColor.border,
@@ -1332,28 +1758,34 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
                           }
                         : {}),
                     }}
-                    className={`absolute top-0 left-0 inline-flex items-center gap-1.5 rounded-full border-2 font-extrabold transition-[background-color,border-color,color,box-shadow] duration-150 tabular-nums ${
-                      isSelected
-                        ? "h-8 pl-1 pr-2.5 bg-[#38bdf8] border-white text-[#051020] shadow-[0_0_0_3px_rgba(56,189,248,0.35)]"
-                        : customColor
-                          ? "w-7 h-7 sm:w-8 sm:h-8 justify-center shadow-lg"
-                          : lightBg
-                            ? "w-7 h-7 sm:w-8 sm:h-8 justify-center bg-white/95 hover:bg-sky-100 border-slate-700 text-slate-900 shadow-md"
-                            : "w-7 h-7 sm:w-8 sm:h-8 justify-center bg-[rgba(7,16,31,0.9)] hover:bg-[#38bdf8] hover:text-[#051020] border-sky-300 text-white shadow-md"
+                    className={`absolute top-0 left-0 inline-flex items-center gap-1.5 rounded-full border-2 font-extrabold transition-[background-color,border-color,color,box-shadow] duration-150 tabular-nums select-none ${
+                      getAuthToken && (editingParts || placingPinMode)
+                        ? "cursor-move"
+                        : "cursor-pointer"
+                    } ${
+                      isDragging
+                        ? "h-8 pl-1 pr-2.5 bg-amber-400 border-white text-[#051020] shadow-[0_0_0_4px_rgba(251,191,36,0.45)] scale-110"
+                        : isSelected
+                          ? "h-8 pl-1 pr-2.5 bg-[#38bdf8] border-white text-[#051020] shadow-[0_0_0_3px_rgba(56,189,248,0.35)]"
+                          : customColor
+                            ? "w-7 h-7 sm:w-8 sm:h-8 justify-center shadow-lg"
+                            : lightBg
+                              ? "w-7 h-7 sm:w-8 sm:h-8 justify-center bg-white/95 hover:bg-sky-100 border-slate-700 text-slate-900 shadow-md"
+                              : "w-7 h-7 sm:w-8 sm:h-8 justify-center bg-[rgba(7,16,31,0.9)] hover:bg-[#38bdf8] hover:text-[#051020] border-sky-300 text-white shadow-md"
                     }`}
                   >
                     <span
                       className={
-                        isSelected
+                        isSelected || isDragging
                           ? "w-6 h-6 rounded-full bg-[#051020] text-[#38bdf8] grid place-items-center text-[11px] font-extrabold shrink-0"
                           : "text-[11px] sm:text-xs leading-none"
                       }
                     >
                       {idx + 1}
                     </span>
-                    {isSelected && (
+                    {(isSelected || isDragging) && (
                       <span className="text-[11px] sm:text-xs font-bold whitespace-nowrap max-w-[140px] sm:max-w-[190px] truncate">
-                        {part.label}
+                        {part.label || `Bagian #${idx + 1}`}
                       </span>
                     )}
                   </button>
@@ -1362,8 +1794,30 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
             </div>
           )}
 
+          {/* Active Click-to-Place / Reposition Hint Chip */}
+          {(placingPinMode || repositionKey) && !loading && !errorMsg && (
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-40 max-w-[90%] rounded-full bg-[#07101f]/95 border border-sky-400/70 pl-4 pr-2 py-1.5 flex items-center gap-2.5 text-xs text-white shadow-xl">
+              <MapPin className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+              <span className="truncate font-semibold">
+                {repositionKey
+                  ? "Klik titik baru pada gambar 3D untuk memindahkan nomor"
+                  : "Klik titik pada gambar 3D untuk memasang nomor baru · Seret nomor untuk menggeser"}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setPlacingPinMode(false);
+                  setRepositionKey(null);
+                }}
+                className="h-6 px-2.5 rounded-full bg-sky-400 text-[#051020] font-bold text-[11px] whitespace-nowrap shrink-0"
+              >
+                Selesai
+              </button>
+            </div>
+          )}
+
           {/* Minimal Top-Left Badge only when a specific part is selected (keeps viewport calm!) */}
-          {activePart && (
+          {activePart && !placingPinMode && !repositionKey && (
             <div
               className={`pointer-events-none absolute top-3 left-3 max-w-[75%] sm:max-w-[320px] rounded-2xl border px-3 py-1.5 text-xs ${
                 lightBg
@@ -1379,7 +1833,7 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
                 Bagian #{activePartNumber}
               </div>
               <div className="font-lentera font-bold text-xs sm:text-sm leading-snug line-clamp-1">
-                {activePart.label}
+                {activePart.label || "Belum diberi nama"}
               </div>
             </div>
           )}
@@ -1500,16 +1954,36 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Reset</span>
             </button>
+
+            {getAuthToken && (
+              <button
+                type="button"
+                onClick={togglePlacingPinMode}
+                title="Klik langsung pada gambar 3D untuk memasang nomor baru atau seret nomor untuk menggeser"
+                className={`h-9 px-3.5 rounded-xl font-bold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0 ${
+                  placingPinMode
+                    ? "bg-sky-400 text-[#051020] shadow-[0_0_0_2px_rgba(56,189,248,0.4)]"
+                    : "bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200"
+                }`}
+              >
+                <MapPin className="w-3.5 h-3.5" />
+                <span>{placingPinMode ? "Selesai Pasang" : "+ Pasang Nomor"}</span>
+              </button>
+            )}
           </div>
 
           <span className="hidden md:inline text-xs text-slate-400">
-            Geser untuk putar · Cubit/gulir untuk zoom · Klik objek
+            {getAuthToken
+              ? "Klik nomor untuk baca · Seret nomor untuk geser · Putar/zoom bebas"
+              : "Geser untuk putar · Cubit/gulir untuk zoom · Klik objek"}
           </span>
         </div>
 
         {!loading && !errorMsg && detectedParts.length > 0 && matchedPinKeys.length === 0 && (
           <div className="px-4 py-2 bg-slate-900/80 border-t border-white/10 text-[11px] sm:text-xs text-slate-300 text-center">
-            Model ini menyatu dalam 1 lapisan 3D tanpa nama bagian terpisah, sehingga pin angka tidak ditempatkan sembarangan di gambar. Gunakan daftar bernomor di bawah untuk membaca penjelasan tiap bagian.
+            Model ini menyatu dalam 1 lapisan 3D tanpa nama bagian terpisah. Klik{" "}
+            <strong className="text-sky-300">+ Pasang Nomor</strong> di atas atau{" "}
+            <strong className="text-sky-300">Pindah Posisi</strong> di editor untuk menempelkan angka langsung di gambar 3D.
           </div>
         )}
       </div>
@@ -1617,15 +2091,15 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
               <button
                 type="button"
                 onClick={() => (editingParts ? setEditingParts(false) : openPartsEditor())}
-                className={`h-8 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition border ${
+                className={`h-8 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition border whitespace-nowrap shrink-0 ${
                   editingParts
-                    ? "bg-white/15 border-sky-400 text-sky-200"
-                    : "bg-white/5 hover:bg-white/15 border-white/15 text-slate-200"
+                    ? "bg-sky-400/20 border-sky-400 text-sky-200"
+                    : "bg-sky-500/10 hover:bg-sky-500/20 border-sky-400/40 text-sky-200"
                 }`}
-                title="Tambah, ubah urutan, atau edit penomoran dan penjelasan bagian 3D"
+                title="Pindah kelas/mapel serta tambah, ubah urutan, atau edit penomoran dan penjelasan bagian 3D"
               >
                 {editingParts ? <X className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
-                <span>{editingParts ? "Tutup Editor" : "Edit Bagian"}</span>
+                <span>{editingParts ? "Tutup Editor" : "Edit Penomoran & Pindah Kelas"}</span>
               </button>
 
               <button
@@ -1667,9 +2141,75 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
           </>
         )}
 
-        {/* Interactive Numbered Parts Editor for Teachers */}
+        {/* Interactive Move-Class & Numbered Parts Editor for Teachers */}
         {editingParts && (
-          <div className="rounded-2xl bg-[#0c1a33] border border-sky-400/35 p-4 space-y-3">
+          <div className="rounded-2xl bg-[#0c1a33] border border-sky-400/35 p-4 sm:p-5 space-y-4">
+            {/* Move Class / Subject / Topic Bar */}
+            <div className="rounded-2xl bg-[#07101f] border border-white/10 p-3.5 space-y-3">
+              <div className="text-xs font-bold text-amber-300">
+                Pindah Kelas, Mata Pelajaran &amp; Topik
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-slate-300 block">
+                    Mata Pelajaran
+                  </label>
+                  <select
+                    aria-label="Mata pelajaran model 3D"
+                    value={draftMapel}
+                    onChange={(e) => setDraftMapel(e.target.value)}
+                    className="w-full h-9 px-3 rounded-xl bg-slate-900 border border-white/15 text-xs text-white focus:border-sky-400 outline-none"
+                  >
+                    {mapelOptions.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-slate-300 block">
+                    Topik / Kelompok (opsional)
+                  </label>
+                  <input
+                    type="text"
+                    value={draftTopic}
+                    onChange={(e) => setDraftTopic(e.target.value)}
+                    placeholder="Cth: Tubuh Manusia, Bangun Ruang, Alat Musik Nusantara"
+                    className="w-full h-9 px-3 rounded-xl bg-slate-900 border border-white/15 text-xs text-white focus:border-sky-400 outline-none"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="text-[11px] font-medium text-slate-300">Kelas SD:</span>
+                {[1, 2, 3, 4, 5, 6].map((k) => {
+                  const active = draftKelasList.includes(k);
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() =>
+                        setDraftKelasList((prev) =>
+                          prev.includes(k)
+                            ? prev.length > 1
+                              ? prev.filter((x) => x !== k)
+                              : prev
+                            : [...prev, k].sort((a, b) => a - b)
+                        )
+                      }
+                      className={`h-8 w-8 rounded-lg font-bold border transition tabular-nums ${
+                        active
+                          ? "bg-amber-400 text-[#051020] border-amber-400"
+                          : "bg-slate-900 border-white/15 text-slate-200 hover:border-amber-300/60"
+                      }`}
+                    >
+                      {k}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
               <div>
                 <h4 className="text-sm font-bold text-white">
@@ -1693,10 +2233,10 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
                     },
                   ])
                 }
-                className="h-8 px-3 rounded-full bg-white/10 hover:bg-white/20 text-xs font-bold text-sky-200 inline-flex items-center gap-1"
+                className="h-8 px-3 rounded-full bg-white/10 hover:bg-white/20 text-xs font-bold text-sky-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Tambah Bagian</span>
+                <span>Tambah Nomor Bagian</span>
               </button>
             </div>
 
@@ -1704,14 +2244,50 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
               {draftParts.map((part, idx) => (
                 <div
                   key={`${part.key}_${idx}`}
-                  className="rounded-2xl bg-[#07101f] border border-white/10 p-3.5 space-y-2.5"
+                  className={`rounded-2xl bg-[#07101f] border p-3.5 space-y-2.5 transition ${
+                    focusPartKey === part.key || repositionKey === part.key
+                      ? "border-sky-400/80 shadow-[0_0_0_2px_rgba(56,189,248,0.18)]"
+                      : "border-white/10"
+                  }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-2 text-xs font-bold text-sky-300 tabular-nums">
                       <span className="w-6 h-6 rounded-full bg-sky-400 text-[#051020] grid place-items-center text-[11px] font-extrabold">
                         {idx + 1}
                       </span>
                       <span>Bagian #{idx + 1}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowPins(true);
+                          showPinsRef.current = true;
+                          setAutoRotate(false);
+                          setPlacingPinMode(false);
+                          setRepositionKey((prev) =>
+                            prev === part.key ? null : part.key
+                          );
+                          setSelectedPartKey(part.key);
+                          stageRef.current?.scrollIntoView({
+                            behavior: "smooth",
+                            block: "center",
+                          });
+                        }}
+                        title="Klik titik di gambar 3D untuk menempatkan atau memindahkan nomor ini"
+                        className={`h-6 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 border transition whitespace-nowrap ${
+                          repositionKey === part.key
+                            ? "bg-sky-400 border-sky-300 text-[#051020]"
+                            : "bg-white/5 hover:bg-sky-500/20 border-white/15 text-sky-200"
+                        }`}
+                      >
+                        <MapPin className="w-3 h-3" />
+                        <span>
+                          {repositionKey === part.key
+                            ? "Klik di Gambar..."
+                            : part.anchor
+                              ? "Pindah Titik 3D"
+                              : "Pasang di Gambar"}
+                        </span>
+                      </button>
                     </span>
                     <div className="flex items-center gap-1">
                       <button
@@ -1834,9 +2410,49 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
                 ) : (
                   <Save className="w-3.5 h-3.5" />
                 )}
-                <span>{savingParts ? "Menyimpan..." : "Simpan Bagian"}</span>
+                <span>{savingParts ? "Menyimpan..." : "Simpan Perubahan"}</span>
               </button>
             </div>
+          </div>
+        )}
+
+        {/* Helpful empty CTA when model has no numbered parts yet */}
+        {!editingParts && detectedParts.length === 0 && (
+          <div className="pt-3 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-white/[0.03] px-4 py-3.5">
+            <div className="space-y-0.5">
+              <p className="text-xs sm:text-sm font-semibold text-white">
+                Belum ada penomoran bagian pada model ini
+              </p>
+              <p className="text-[11px] sm:text-xs text-slate-300">
+                Tambahkan nomor 1, 2, 3 beserta penjelasan ramah siswa SD secara manual, atau susun otomatis dengan AI.
+              </p>
+            </div>
+            {getAuthToken && (
+              <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlacingPinMode(true);
+                    setAutoRotate(false);
+                    setShowPins(true);
+                    showPinsRef.current = true;
+                    stageRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+                  }}
+                  className="h-9 px-4 rounded-full bg-sky-400 hover:brightness-105 text-[#051020] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <MapPin className="w-3.5 h-3.5" />
+                  <span>Klik Pasang Nomor di Gambar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openPartsEditor()}
+                  className="h-9 px-4 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Tambah Manual</span>
+                </button>
+              </div>
+            )}
           </div>
         )}
 

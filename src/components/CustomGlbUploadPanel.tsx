@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   FolderUp,
@@ -8,7 +8,7 @@ import {
   X,
   AlertCircle,
 } from "lucide-react";
-import { SD_MAPEL_LIST } from "../constants";
+import { getAllMapelNames, subscribeCustomMapels } from "../utils/customMapel";
 import { CustomModelRecord, formatBytes, suggestModelMeta } from "../utils/customModels";
 
 interface CustomGlbUploadPanelProps {
@@ -24,8 +24,6 @@ interface UploadStatusItem {
   detail: string;
 }
 
-const MODEL_MAPELS = SD_MAPEL_LIST.filter((m) => m !== "Muatan Lokal / Lainnya");
-
 export const CustomGlbUploadPanel: React.FC<CustomGlbUploadPanelProps> = ({
   getAuthToken,
   onUploaded,
@@ -35,6 +33,13 @@ export const CustomGlbUploadPanel: React.FC<CustomGlbUploadPanelProps> = ({
   const [tab, setTab] = useState<"upload" | "link">("upload");
   const [dragging, setDragging] = useState(false);
   const [items, setItems] = useState<UploadStatusItem[]>([]);
+  const [modelMapels, setModelMapels] = useState<string[]>(() => getAllMapelNames());
+
+  useEffect(() => {
+    return subscribeCustomMapels(() => {
+      setModelMapels(getAllMapelNames());
+    });
+  }, []);
 
   // Link form state
   const [linkUrl, setLinkUrl] = useState("");
@@ -365,7 +370,7 @@ export const CustomGlbUploadPanel: React.FC<CustomGlbUploadPanelProps> = ({
               onChange={(e) => setLinkMapel(e.target.value)}
               className="h-9 px-3 rounded-xl bg-panel border border-line text-xs text-ink focus:outline-none focus:border-amber-brand"
             >
-              {MODEL_MAPELS.map((m) => (
+              {modelMapels.map((m) => (
                 <option key={m} value={m}>
                   {m}
                 </option>

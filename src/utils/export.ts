@@ -126,19 +126,33 @@ export async function mergeStampAndSign(
   return canvas.toDataURL("image/png");
 }
 
+export type PaperSize = "a4" | "f4";
+export type PaperOrientation = "portrait" | "landscape";
+
+export interface WordPageOptions {
+  paperSize?: PaperSize;
+  orientation?: PaperOrientation;
+  signatureMode?: "kepsek_only" | "kepsek_guru";
+  leaderLabel?: string;
+}
+
 const WORD_CSS = `
   @page SectionPortrait { size: 21.0cm 29.7cm; margin: 1.5cm 1.5cm 1.5cm 1.5cm; mso-page-orientation: portrait; }
   @page SectionLandscape { size: 29.7cm 21.0cm; margin: 1.0cm 1.0cm 1.0cm 1.0cm; mso-page-orientation: landscape; }
+  @page SectionF4Portrait { size: 21.5cm 33.0cm; margin: 1.5cm 1.5cm 1.5cm 1.5cm; mso-page-orientation: portrait; }
+  @page SectionF4Landscape { size: 33.0cm 21.5cm; margin: 1.0cm 1.0cm 1.0cm 1.0cm; mso-page-orientation: landscape; }
   div.SectionPortrait { page: SectionPortrait; }
   div.SectionLandscape { page: SectionLandscape; }
+  div.SectionF4Portrait { page: SectionF4Portrait; }
+  div.SectionF4Landscape { page: SectionF4Landscape; }
   body { font-family: 'Times New Roman', serif; font-size: 12pt; color: #111; }
   table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; }
   th, td { border: 1px solid #000; padding: 4px 6px; vertical-align: top; word-wrap: break-word; }
   th { background: #eee; font-weight: bold; }
   thead { display: table-header-group; }
   tr { page-break-inside: avoid; }
-  .SectionLandscape table { font-size: 8.5pt; width: 100%; }
-  .SectionLandscape th, .SectionLandscape td { padding: 3px 4px; }
+  .SectionLandscape table, .SectionF4Landscape table { font-size: 8.5pt; width: 100%; }
+  .SectionLandscape th, .SectionLandscape td, .SectionF4Landscape th, .SectionF4Landscape td { padding: 3px 5px; }
   .info-table td { border: none !important; padding: 1px 4px; }
   .info-table td:first-child { width: 170px; }
   .l1 { font-size: 13pt; font-weight: bold; margin: 0; text-transform: uppercase; }
@@ -257,12 +271,28 @@ export async function buildCustomWordDocumentHtml(
   bodyHtml: string,
   identity: SchoolIdentity,
   images: IdentityImages,
-  stampPos: StampPosition
+  stampPos: StampPosition,
+  options?: WordPageOptions
 ): Promise<string> {
+  const paperSize: PaperSize = options?.paperSize === "f4" ? "f4" : "a4";
+  const orientation: PaperOrientation =
+    options?.orientation === "landscape" ? "landscape" : "portrait";
+  const isLandscape = orientation === "landscape";
+  const sectionClass =
+    paperSize === "f4"
+      ? isLandscape
+        ? "SectionF4Landscape"
+        : "SectionF4Portrait"
+      : isLandscape
+        ? "SectionLandscape"
+        : "SectionPortrait";
+  const leaderLabel = options?.leaderLabel || "Kepala Sekolah";
+  const signatureMode = options?.signatureMode || "kepsek_guru";
+
   const mergedKepsekImg = await mergeStampAndSign(images, stampPos);
   const jabatanKepsek = identity.sekolah.trim()
-    ? `Kepala Sekolah<br>${escapeHtml(identity.sekolah.trim())}`
-    : "Kepala Sekolah";
+    ? `${escapeHtml(leaderLabel)}<br>${escapeHtml(identity.sekolah.trim())}`
+    : escapeHtml(leaderLabel);
   const kopSub = [identity.npsn && `NPSN: ${identity.npsn}`, identity.alamat]
     .filter(Boolean)
     .join(" · ");
@@ -272,10 +302,13 @@ export async function buildCustomWordDocumentHtml(
   const safeMergedKepsek = safeImageDataUrl(mergedKepsekImg);
   const safeTtdGuru = safeImageDataUrl(images.ttd_guru);
 
+  const logoTdWidth = isLandscape ? "66px" : "80px";
+  const logoWidth = isLandscape ? "54" : "65";
+
   const kop = `<table style="border:none;border-bottom:4px double #000;width:100%">
 <tr>
-  <td style="border:none;width:80px;text-align:center">${
-    safeLogoKiri ? `<img src="${escapeHtml(safeLogoKiri)}" width="65">` : ""
+  <td style="border:none;width:${logoTdWidth};text-align:center">${
+    safeLogoKiri ? `<img src="${escapeHtml(safeLogoKiri)}" width="${logoWidth}">` : ""
   }</td>
   <td style="border:none;text-align:center">
     <p class="l1">${escapeHtml(identity.pemda || "PEMERINTAH KABUPATEN/KOTA")}</p>
@@ -283,8 +316,8 @@ export async function buildCustomWordDocumentHtml(
     <p class="l2">${escapeHtml(identity.sekolah || "NAMA SEKOLAH")}</p>
     <p class="l3">${escapeHtml(kopSub)}</p>
   </td>
-  <td style="border:none;width:80px;text-align:center">${
-    safeLogoKanan ? `<img src="${escapeHtml(safeLogoKanan)}" width="65">` : ""
+  <td style="border:none;width:${logoTdWidth};text-align:center">${
+    safeLogoKanan ? `<img src="${escapeHtml(safeLogoKanan)}" width="${logoWidth}">` : ""
   }</td>
 </tr>
 </table>`;
@@ -297,7 +330,20 @@ export async function buildCustomWordDocumentHtml(
     : "";
 
   const kotaTanggal = [identity.kota, identity.tanggal].filter(Boolean).join(", ") || "Kota, tanggal";
-  const sign = `<br><table style="border:none;width:100%">
+  const sign =
+    signatureMode === "kepsek_only"
+      ? `<br><table style="border:none;width:100%">
+<tr>
+  <td style="border:none;width:54%"></td>
+  <td style="border:none;text-align:center;width:46%">
+    ${escapeHtml(kotaTanggal)}<br>${jabatanKepsek}<br>
+    ${safeMergedKepsek ? `<img src="${escapeHtml(safeMergedKepsek)}" height="82">` : "<br><br><br>"}<br>
+    <b><u>${escapeHtml(identity.kepsek || identity.guru || "Nama Kepala Sekolah")}</u></b><br>
+    NIP. ${escapeHtml(identity.nip_kepsek || identity.nip_guru || "-")}
+  </td>
+</tr>
+</table>`
+      : `<br><table style="border:none;width:100%">
 <tr>
   <td style="border:none;text-align:center;width:50%">
     Mengetahui,<br>${jabatanKepsek}<br>
@@ -316,7 +362,7 @@ export async function buildCustomWordDocumentHtml(
 
   const safeBody = sanitizeDocHtml(bodyHtml);
 
-  const section = `<div class="SectionPortrait">
+  const section = `<div class="${sectionClass}">
 ${kop}
 <div class="doc-title">
   <h2>${escapeHtml(title.toUpperCase())}</h2>

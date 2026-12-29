@@ -6,6 +6,7 @@ import {
   BarChart3,
   Box,
   Building2,
+  Camera,
   ClipboardList,
   Edit3,
   FileSpreadsheet,
@@ -16,6 +17,7 @@ import {
   Menu,
   MonitorCheck,
   MonitorPlay,
+  NotebookPen,
   Presentation,
   School,
   Settings,
@@ -50,7 +52,8 @@ import { MateriEditorSection } from "./components/MateriEditorSection";
 import { MateriLabGallerySection } from "./components/MateriLabGallerySection";
 import { MateriPresenter } from "./components/MateriPresenter";
 import { MateriStudioSection } from "./components/MateriStudioSection";
-import { ModulePreviewSection, UpcomingModuleId } from "./components/ModulePreviewSection";
+import { RefleksiSubView, RefleksiWorkspaceSection } from "./components/RefleksiWorkspaceSection";
+import { RefleksiPrintPayload } from "./utils/refleksi";
 import { ResultsSection } from "./components/ResultsSection";
 import { SoalArchiveSection } from "./components/SoalArchiveSection";
 import { SoalCbtPlayer } from "./components/SoalCbtPlayer";
@@ -61,7 +64,9 @@ import { SoalDocTab, SoalResultsSection } from "./components/SoalResultsSection"
 import { SoalRekapSection } from "./components/SoalRekapSection";
 import { SoalStudentsSection } from "./components/SoalStudentsSection";
 import { KepsekSubView, KepsekWorkspaceSection } from "./components/KepsekWorkspaceSection";
-import { PjokWorkspaceSection } from "./components/PjokWorkspaceSection";
+import { PjokNilaiTab, PjokWorkspaceSection } from "./components/PjokWorkspaceSection";
+import { PjokLapanganFullScreen } from "./components/PjokLapanganFullScreen";
+import type { SportId } from "./pjok2/types/pjok";
 import { StudentPortal } from "./components/StudentPortal";
 import { SuperAdminSection } from "./components/SuperAdminSection";
 import { KotaGame3DView } from "./game/KotaGame3DView";
@@ -148,7 +153,12 @@ import {
   PjokSubView,
   PjokTopicItem,
 } from "./utils/pjok";
-import { KepsekExcelTemplate, KepsekSavedDoc } from "./utils/kepsek";
+import {
+  getKepsekDefaultOrientation,
+  KepsekExcelTemplate,
+  KepsekPrintLayout,
+  KepsekSavedDoc,
+} from "./utils/kepsek";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -204,6 +214,11 @@ export default function App() {
   // Navigation & mobile drawer
   const [section, setSection] = useState<AppSection>("dashboard");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [pjokLapanganSport, setPjokLapanganSport] = useState<SportId>("bola_voli");
+  const [pjokLapanganReturn, setPjokLapanganReturn] = useState<AppSection>("pjok");
+  const [pjokSlideEditorOpen, setPjokSlideEditorOpen] = useState(false);
+  const [pjokNilaiTab, setPjokNilaiTab] = useState<PjokNilaiTab>("rubrik");
+  const [pjokSoalResultOpen, setPjokSoalResultOpen] = useState(false);
 
   // Identity, images, stamp tuner
   const [identity, setIdentity] = useState<SchoolIdentity>(DEFAULT_IDENTITY);
@@ -293,7 +308,10 @@ export default function App() {
   const [kepsekPrintExcel, setKepsekPrintExcel] = useState<{
     template: KepsekExcelTemplate;
     rows: string[][];
+    paperSize: "a4" | "f4";
+    orientation: "portrait" | "landscape";
   } | null>(null);
+  const [refleksiPrintPayload, setRefleksiPrintPayload] = useState<RefleksiPrintPayload | null>(null);
   const presentReturnSectionRef = useRef<AppSection | null>(null);
 
   // Materi Interaktif state
@@ -1323,9 +1341,11 @@ export default function App() {
     [currentMateriPkg, notify, persistMateriArchive, persistMateriCurrent]
   );
 
-  const handleGenerateMateri = async () => {
-    const resolvedMapel =
-      materiMapelSelect === "Muatan Lokal / Lainnya"
+  const handleGenerateMateri = async (opts?: { stayInPjok?: boolean }) => {
+    const stayInPjok = Boolean(opts?.stayInPjok);
+    const resolvedMapel = stayInPjok
+      ? PJOK_MAPEL_LABEL
+      : materiMapelSelect === "Muatan Lokal / Lainnya"
         ? materiMapelLain.trim() || "Muatan Lokal"
         : materiMapelSelect;
     const resolvedTopik = materiParams.topik.trim();
@@ -1390,7 +1410,12 @@ export default function App() {
 
       setMateriParams(paramsToUse);
       handleSaveMateriToArchive(newPkg);
-      setSection("materi_edit");
+      if (stayInPjok) {
+        setPjokSlideEditorOpen(true);
+        setSection("pjok_slide");
+      } else {
+        setSection("materi_edit");
+      }
       window.scrollTo({ top: 0, behavior: "smooth" });
       notify(`Berhasil membuat ${newPkg.slides.length} slide interaktif.`, "success");
     } catch (err) {
@@ -1473,9 +1498,13 @@ export default function App() {
     return buildNaskahSoalHtml(pkg);
   };
 
-  const handleGenerateSoal = async () => {
-    const resolvedMapel =
-      soalMapelSelect === "Muatan Lokal / Lainnya" ? soalMapelLain.trim() : soalMapelSelect;
+  const handleGenerateSoal = async (opts?: { stayInPjok?: boolean }) => {
+    const stayInPjok = Boolean(opts?.stayInPjok);
+    const resolvedMapel = stayInPjok
+      ? PJOK_MAPEL_LABEL
+      : soalMapelSelect === "Muatan Lokal / Lainnya"
+        ? soalMapelLain.trim()
+        : soalMapelSelect;
     const resolvedMateri = soalParams.materi.trim();
     const total = getTotalSoalCount(soalParams);
 
@@ -1498,6 +1527,7 @@ export default function App() {
       mapel: resolvedMapel,
       materi: resolvedMateri,
       catatan: soalParams.catatan.trim(),
+      aiModel: stayInPjok ? "" : soalParams.aiModel,
     };
 
     setIsGeneratingSoal(true);
@@ -1556,7 +1586,18 @@ export default function App() {
       setSoalParams(paramsToUse);
       setCurrentSoalPkg(newPkg);
       persistSoalCurrent(newPkg);
-      setSection("soal_hasil");
+      if (stayInPjok) {
+        setSoalArchive((prev) => {
+          const next = [newPkg, ...prev.filter((item) => item.id !== newPkg.id)].slice(0, 30);
+          persistSoalArchive(next);
+          return next;
+        });
+        setPjokNilaiTab("bank_soal");
+        setPjokSoalResultOpen(true);
+        setSection("pjok_nilai");
+      } else {
+        setSection("soal_hasil");
+      }
       window.scrollTo({ top: 0, behavior: "smooth" });
       notify(
         `Berhasil membuat ${questions.length} soal (${examMeta.shortLabel}) beserta kisi-kisi, kunci & simulasi CBT!`,
@@ -1772,10 +1813,35 @@ export default function App() {
     }, 200);
   };
 
-  const handlePrintKepsekDoc = (doc: KepsekSavedDoc) => {
+  const applyDynamicPrintPageRule = (
+    paperSize: "a4" | "f4",
+    orientation: "portrait" | "landscape"
+  ) => {
     const existingStyle = document.getElementById("dynamic-print-page");
     if (existingStyle) existingStyle.remove();
+    const sizeCss =
+      paperSize === "f4"
+        ? orientation === "landscape"
+          ? "330mm 215mm"
+          : "215mm 330mm"
+        : orientation === "landscape"
+          ? "297mm 210mm"
+          : "210mm 297mm";
+    const marginCss = orientation === "landscape" ? "1cm" : "1.5cm";
+    const styleEl = document.createElement("style");
+    styleEl.id = "dynamic-print-page";
+    styleEl.textContent = `@media print { @page { size: ${sizeCss}; margin: ${marginCss}; } }`;
+    document.head.appendChild(styleEl);
+  };
+
+  const handlePrintKepsekDoc = (doc: KepsekSavedDoc) => {
+    const paperSize = doc.paperSize === "f4" ? "f4" : "a4";
+    const orientation =
+      doc.orientation || getKepsekDefaultOrientation(doc.templateId);
+    applyDynamicPrintPageRule(paperSize, orientation);
     const cleanup = () => {
+      const el = document.getElementById("dynamic-print-page");
+      if (el) el.remove();
       setKepsekPrintDoc(null);
       window.removeEventListener("afterprint", cleanup);
     };
@@ -1785,20 +1851,22 @@ export default function App() {
     setCardPrintStudents([]);
     setPjokPrintSheet(null);
     setKepsekPrintExcel(null);
-    setKepsekPrintDoc(doc);
+    setRefleksiPrintPayload(null);
+    setKepsekPrintDoc({ ...doc, paperSize, orientation });
     window.setTimeout(() => {
       window.print();
       window.setTimeout(cleanup, 2000);
     }, 200);
   };
 
-  const handlePrintKepsekExcel = (template: KepsekExcelTemplate, rows: string[][]) => {
-    const existingStyle = document.getElementById("dynamic-print-page");
-    if (existingStyle) existingStyle.remove();
-    const styleEl = document.createElement("style");
-    styleEl.id = "dynamic-print-page";
-    styleEl.textContent = "@media print { @page { size: A4 landscape; margin: 1cm; } }";
-    document.head.appendChild(styleEl);
+  const handlePrintKepsekExcel = (
+    template: KepsekExcelTemplate,
+    rows: string[][],
+    layout?: KepsekPrintLayout
+  ) => {
+    const paperSize = layout?.paperSize === "f4" ? "f4" : "a4";
+    const orientation = layout?.orientation === "portrait" ? "portrait" : "landscape";
+    applyDynamicPrintPageRule(paperSize, orientation);
     const cleanup = () => {
       const el = document.getElementById("dynamic-print-page");
       if (el) el.remove();
@@ -1811,7 +1879,32 @@ export default function App() {
     setCardPrintStudents([]);
     setPjokPrintSheet(null);
     setKepsekPrintDoc(null);
-    setKepsekPrintExcel({ template, rows });
+    setRefleksiPrintPayload(null);
+    setKepsekPrintExcel({ template, rows, paperSize, orientation });
+    window.setTimeout(() => {
+      window.print();
+      window.setTimeout(cleanup, 2000);
+    }, 200);
+  };
+
+  const handlePrintRefleksi = (payload: RefleksiPrintPayload) => {
+    const paperSize = payload.paperSize === "f4" ? "f4" : "a4";
+    const orientation = payload.orientation === "landscape" ? "landscape" : "portrait";
+    applyDynamicPrintPageRule(paperSize, orientation);
+    const cleanup = () => {
+      const el = document.getElementById("dynamic-print-page");
+      if (el) el.remove();
+      setRefleksiPrintPayload(null);
+      window.removeEventListener("afterprint", cleanup);
+    };
+    window.addEventListener("afterprint", cleanup);
+    setPrintDocIds([]);
+    setSoalPrintTab(null);
+    setCardPrintStudents([]);
+    setPjokPrintSheet(null);
+    setKepsekPrintDoc(null);
+    setKepsekPrintExcel(null);
+    setRefleksiPrintPayload({ ...payload, paperSize, orientation });
     window.setTimeout(() => {
       window.print();
       window.setTimeout(cleanup, 2000);
@@ -2060,6 +2153,7 @@ export default function App() {
           identity={identity}
           images={images}
           onBack={() => goSection("dashboard")}
+          onOpenSoal={() => goSection("soal")}
           onNotify={(msg) => notify(msg, "info")}
         />
         <ToastStack toasts={toasts} />
@@ -2067,8 +2161,24 @@ export default function App() {
     );
   }
 
-  const isUpcomingSection = (id: AppSection): id is UpcomingModuleId =>
-    id === "refleksi";
+  // Full-screen interactive Lapangan 3D Olahraga (PJOK)
+  if (section === "pjok_lapangan") {
+    return (
+      <>
+        <PjokLapanganFullScreen
+          initialSport={pjokLapanganSport}
+          schoolName={identity.sekolah}
+          getAuthToken={getAuthToken}
+          onBack={() => goSection(pjokLapanganReturn === "pjok_lapangan" ? "pjok" : pjokLapanganReturn)}
+          onNotify={notify}
+        />
+        <ToastStack toasts={toasts} />
+      </>
+    );
+  }
+
+  const isRefleksiWorkspace =
+    section === "refleksi" || section === "refleksi_arsip";
 
   const isPerangkatWorkspace =
     section === "generator" || section === "hasil" || section === "draft";
@@ -2090,6 +2200,8 @@ export default function App() {
   const isPjokWorkspace =
     section === "pjok" ||
     section === "pjok_lab" ||
+    section === "pjok_slide" ||
+    section === "pjok_postur" ||
     section === "pjok_timer" ||
     section === "pjok_nilai";
 
@@ -2263,13 +2375,28 @@ export default function App() {
           ? [
               {
                 id: "pjok",
-                label: "Materi & Kurikulum",
+                label: "Materi PJOK",
                 icon: <Activity className="w-4 h-4 shrink-0" />,
               },
               {
-                id: "pjok_lab",
-                label: "Lab 3D & Gerak",
+                id: "pjok_lapangan",
+                label: "Lapangan 3D",
                 icon: <Presentation className="w-4 h-4 shrink-0" />,
+              },
+              {
+                id: "pjok_lab",
+                label: "Lab 3D & Video",
+                icon: <Box className="w-4 h-4 shrink-0" />,
+              },
+              {
+                id: "pjok_slide",
+                label: "Slide PJOK",
+                icon: <MonitorPlay className="w-4 h-4 shrink-0" />,
+              },
+              {
+                id: "pjok_postur",
+                label: "Cek Postur AI",
+                icon: <Camera className="w-4 h-4 shrink-0" />,
               },
               {
                 id: "pjok_timer",
@@ -2278,7 +2405,7 @@ export default function App() {
               },
               {
                 id: "pjok_nilai",
-                label: "Penilaian Praktik",
+                label: "Nilai & Bank Soal",
                 icon: <ClipboardList className="w-4 h-4 shrink-0" />,
               },
             ]
@@ -2297,6 +2424,19 @@ export default function App() {
               {
                 id: "kepsek_arsip",
                 label: "Arsip Dokumen",
+                icon: <Archive className="w-4 h-4 shrink-0" />,
+              },
+            ]
+        : isRefleksiWorkspace
+          ? [
+              {
+                id: "refleksi",
+                label: "Jurnal Refleksi",
+                icon: <NotebookPen className="w-4 h-4 shrink-0" />,
+              },
+              {
+                id: "refleksi_arsip",
+                label: "Riwayat & Rekap",
                 icon: <Archive className="w-4 h-4 shrink-0" />,
               },
             ]
@@ -2328,15 +2468,17 @@ export default function App() {
           ? "Khusus PJOK"
           : isKepsekWorkspace
             ? "Kepala Sekolah"
-            : section === "identitas"
-              ? "Identitas & KOP"
-              : section === "drive"
-                ? "Drive & Pengaturan"
-                : section === "admin"
-                  ? googleUser.role === "superadmin"
-                    ? "SuperAdmin"
-                    : "Admin Sekolah"
-                  : "Segera Hadir";
+            : isRefleksiWorkspace
+              ? "Refleksi Mapel"
+              : section === "identitas"
+                ? "Identitas & KOP"
+                : section === "drive"
+                  ? "Drive & Pengaturan"
+                  : section === "admin"
+                    ? googleUser.role === "superadmin"
+                      ? "SuperAdmin"
+                      : "Admin Sekolah"
+                    : "LENTERA GURU";
 
   return (
     <div className="min-h-screen bg-obsidian app-bg-glow text-ink">
@@ -2427,7 +2569,9 @@ export default function App() {
                           ? "bg-blue-500/15 border-blue-400/35 text-blue-200 shadow-[inset_0_1px_0_rgba(96,165,250,0.2)]"
                           : isPjokWorkspace
                             ? "bg-emerald-500/15 border-emerald-400/35 text-emerald-200 shadow-[inset_0_1px_0_rgba(52,211,153,0.18)]"
-                            : "bg-lime-400/14 border-lime-400/35 text-lime-200 shadow-[inset_0_1px_0_rgba(163,230,53,0.18)]"
+                            : isRefleksiWorkspace
+                              ? "bg-amber-400/15 border-amber-400/35 text-amber-200 shadow-[inset_0_1px_0_rgba(251,191,36,0.2)]"
+                              : "bg-lime-400/14 border-lime-400/35 text-lime-200 shadow-[inset_0_1px_0_rgba(163,230,53,0.18)]"
                       : "border-transparent text-muted hover:bg-panel-alt/70 hover:text-ink"
                   }`}
                 >
@@ -2466,11 +2610,20 @@ export default function App() {
 
         {/* Main Content */}
         <main className="no-print min-w-0 p-5 sm:p-8 lg:px-10 lg:py-9 pb-20">
-          {isUpcomingSection(section) && (
-            <ModulePreviewSection
-              moduleId={section}
-              onBackDashboard={() => goSection("dashboard")}
-              onGoGenerator={() => goSection("generator")}
+          {isRefleksiWorkspace && (
+            <RefleksiWorkspaceSection
+              subView={section === "refleksi_arsip" ? "arsip" : "tulis"}
+              identity={identity}
+              images={images}
+              stampPos={stampPos}
+              accessToken={accessToken}
+              getAuthToken={getAuthToken}
+              onChangeSubView={(view: RefleksiSubView) => {
+                goSection(view === "arsip" ? "refleksi_arsip" : "refleksi");
+              }}
+              onPrintPayload={handlePrintRefleksi}
+              onGoDrive={() => goSection("drive")}
+              onNotify={notify}
             />
           )}
 
@@ -2527,24 +2680,38 @@ export default function App() {
               subView={
                 section === "pjok_lab"
                   ? "lab"
-                  : section === "pjok_timer"
-                    ? "timer"
-                    : section === "pjok_nilai"
-                      ? "nilai"
-                      : "materi"
+                  : section === "pjok_slide"
+                    ? "slide"
+                    : section === "pjok_postur"
+                      ? "postur"
+                      : section === "pjok_timer"
+                        ? "timer"
+                        : section === "pjok_nilai"
+                          ? "nilai"
+                          : "materi"
               }
               schoolName={identity.sekolah}
               teacherName={identity.guru || googleUser.displayName}
+              getAuthToken={getAuthToken}
               onChangeSubView={(view: PjokSubView) => {
                 goSection(
                   view === "lab"
                     ? "pjok_lab"
-                    : view === "timer"
-                      ? "pjok_timer"
-                      : view === "nilai"
-                        ? "pjok_nilai"
-                        : "pjok"
+                    : view === "slide"
+                      ? "pjok_slide"
+                      : view === "postur"
+                        ? "pjok_postur"
+                        : view === "timer"
+                          ? "pjok_timer"
+                          : view === "nilai"
+                            ? "pjok_nilai"
+                            : "pjok"
                 );
+              }}
+              onOpenLapangan3D={(sport?: SportId) => {
+                setPjokLapanganReturn(section);
+                if (sport) setPjokLapanganSport(sport);
+                goSection("pjok_lapangan");
               }}
               onOpenGenerator={(topic: PjokTopicItem) => {
                 setJenjang("SD");
@@ -2566,9 +2733,12 @@ export default function App() {
                   fase: sdFaseOf(topic.kelas),
                   mapel: PJOK_MAPEL_LABEL,
                   materi: topic.title,
+                  aiModel: "",
                 }));
-                goSection("soal");
-                notify(`Form Bank Soal diisi otomatis: ${topic.title}`, "info");
+                setPjokNilaiTab("bank_soal");
+                setPjokSoalResultOpen(false);
+                goSection("pjok_nilai");
+                notify(`Bank Soal PJOK siap disusun: ${topic.title}`, "info");
               }}
               onOpenMateri={(topic: PjokTopicItem) => {
                 setMateriMapelSelect(PJOK_MAPEL_LABEL);
@@ -2580,12 +2750,82 @@ export default function App() {
                   mapel: PJOK_MAPEL_LABEL,
                   topik: topic.title,
                 }));
-                goSection("materi");
-                notify(`Form Materi Interaktif diisi otomatis: ${topic.title}`, "info");
+                setPjokSlideEditorOpen(false);
+                goSection("pjok_slide");
+                notify(`Slide PJOK siap disusun: ${topic.title}`, "info");
               }}
               onPresentLab={(labId) => handlePresentStandaloneLab(labId, "pjok_lab")}
               onPrintSheet={handlePrintPjokSheet}
               onNotify={notify}
+              slideParams={materiParams}
+              onChangeSlideParams={(patch) =>
+                setMateriParams((prev) => ({ ...prev, ...patch }))
+              }
+              isGeneratingSlide={isGeneratingMateri}
+              onGenerateSlide={() => void handleGenerateMateri({ stayInPjok: true })}
+              slideArchive={materiArchive}
+              activeSlidePkg={currentMateriPkg}
+              slideEditorOpen={pjokSlideEditorOpen}
+              onSetSlideEditorOpen={setPjokSlideEditorOpen}
+              onChangeActiveSlidePkg={(pkg) => {
+                setCurrentMateriPkg(pkg);
+                persistMateriCurrent(pkg);
+              }}
+              onSaveSlideArchive={handleSaveMateriToArchive}
+              onPresentSlidePackage={(pkg) => {
+                handleSaveMateriToArchive(pkg);
+                setCurrentMateriPkg(pkg);
+                setPresentMateriPkg(pkg);
+                persistMateriCurrent(pkg);
+                presentReturnSectionRef.current = "pjok_slide";
+                goSection("materi_present");
+              }}
+              onDeleteSlidePackage={handleDeleteMateri}
+              onGenerateSlideSvg={handleGenerateSlideSvg}
+              nilaiTab={pjokNilaiTab}
+              onChangeNilaiTab={setPjokNilaiTab}
+              soalParams={soalParams}
+              identity={identity}
+              images={images}
+              stampPos={stampPos}
+              isGeneratingSoal={isGeneratingSoal}
+              soalArchive={soalArchive}
+              activeSoalPkg={currentSoalPkg}
+              soalResultOpen={pjokSoalResultOpen}
+              soalDriveSaving={soalDriveSaving}
+              soalDriveLinks={soalDriveLinks}
+              onChangeSoalParams={(patch) =>
+                setSoalParams((prev) => ({
+                  ...prev,
+                  ...patch,
+                  mapel: PJOK_MAPEL_LABEL,
+                  aiModel: "",
+                  fase: patch.kelas !== undefined ? sdFaseOf(patch.kelas) : prev.fase,
+                }))
+              }
+              onSelectSoalExamType={handleSelectSoalExamType}
+              onGenerateSoal={() => void handleGenerateSoal({ stayInPjok: true })}
+              onSetSoalResultOpen={setPjokSoalResultOpen}
+              onOpenSoalArchivePkg={(pkg) => {
+                setCurrentSoalPkg(pkg);
+                persistSoalCurrent(pkg);
+                setPjokSoalResultOpen(true);
+              }}
+              onLaunchCbtPkg={(pkg) => {
+                const target = pkg || currentSoalPkg;
+                if (!target) return;
+                setCbtPreviewPkg(null);
+                setCurrentSoalPkg(target);
+                persistSoalCurrent(target);
+                goSection("soal_cbt");
+              }}
+              onDeleteSoalArchivePkg={handleDeleteSoalArchive}
+              onEditSoalOverride={handleEditSoalOverride}
+              onUpdateSoalQuestions={handleUpdateSoalQuestions}
+              onSaveSoalArchive={handleSaveSoalArchive}
+              onExportSoalWord={(tab) => void handleExportSoalWord(tab)}
+              onPrintSoal={handlePrintSoal}
+              onSaveSoalDrive={(tab) => void handleSaveSoalDrive(tab)}
             />
           )}
 
@@ -2945,9 +3185,123 @@ export default function App() {
 
       {/* Dedicated Print Container (Hidden on screen, visible only when printing PDF) */}
       <div className="hidden print-only-container">
-        {kepsekPrintDoc ? (
-          <div className="print-portrait">
-            <div className="paper-sheet mx-auto p-6">
+        {refleksiPrintPayload ? (
+          <div
+            className={
+              refleksiPrintPayload.paperSize === "f4"
+                ? refleksiPrintPayload.orientation === "landscape"
+                  ? "print-f4-landscape"
+                  : "print-f4-portrait"
+                : refleksiPrintPayload.orientation === "landscape"
+                  ? "print-landscape"
+                  : "print-portrait"
+            }
+          >
+            <div
+              className={`paper-sheet mx-auto p-6 ${
+                refleksiPrintPayload.paperSize === "f4" ? "paper-f4" : ""
+              } ${refleksiPrintPayload.orientation === "landscape" ? "paper-landscape" : ""}`}
+            >
+              <div className="paper-kop">
+                <div>
+                  {safeImageDataUrl(images.logo_kiri) && (
+                    <img src={safeImageDataUrl(images.logo_kiri)} alt="Logo Pemda" />
+                  )}
+                </div>
+                <div>
+                  <p className="l1">{identity.pemda || "PEMERINTAH KABUPATEN/KOTA"}</p>
+                  <p className="l1">{identity.dinas || "DINAS PENDIDIKAN"}</p>
+                  <p className="l2">{identity.sekolah || "NAMA SEKOLAH / MADRASAH"}</p>
+                  {(identity.npsn || identity.alamat) && (
+                    <p className="l3">
+                      {[identity.npsn && `NPSN: ${identity.npsn}`, identity.alamat]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  )}
+                </div>
+                <div>
+                  {safeImageDataUrl(images.logo_kanan) && (
+                    <img src={safeImageDataUrl(images.logo_kanan)} alt="Logo Sekolah" />
+                  )}
+                </div>
+              </div>
+              <div className="paper-doc-title">
+                <h2>{refleksiPrintPayload.title}</h2>
+                <p>{refleksiPrintPayload.subtitle}</p>
+              </div>
+              <div
+                className="doc-body mt-4"
+                dangerouslySetInnerHTML={{
+                  __html: sanitizeDocHtml(refleksiPrintPayload.bodyHtml),
+                }}
+              />
+              <div className="paper-sign">
+                <div>
+                  <p>Mengetahui,</p>
+                  <p>Kepala Sekolah</p>
+                  <div className="sign-area">
+                    {safeImageDataUrl(images.stempel) && (
+                      <img
+                        src={safeImageDataUrl(images.stempel)}
+                        alt="Stempel Sekolah"
+                        className="stamp-img"
+                        style={{
+                          left: `calc(8% + ${stampPos.sx}px)`,
+                          top: `${stampPos.sy}px`,
+                          height: `${stampPos.ss}px`,
+                        }}
+                      />
+                    )}
+                    {safeImageDataUrl(images.ttd_kepsek) && (
+                      <img
+                        src={safeImageDataUrl(images.ttd_kepsek)}
+                        alt="TTD Kepala Sekolah"
+                        className="ttd-img"
+                        style={{ transform: `translate(${stampPos.tx}px, ${stampPos.ty}px)` }}
+                      />
+                    )}
+                  </div>
+                  <b>{identity.kepsek || "Nama Kepala Sekolah"}</b>
+                  <p>NIP. {identity.nip_kepsek || "-"}</p>
+                </div>
+                <div>
+                  <p>
+                    {[identity.kota, identity.tanggal].filter(Boolean).join(", ") || "Kota, tanggal"}
+                  </p>
+                  <p>{refleksiPrintPayload.roleLabel}</p>
+                  <div className="sign-area">
+                    {safeImageDataUrl(images.ttd_guru) && (
+                      <img
+                        src={safeImageDataUrl(images.ttd_guru)}
+                        alt="TTD Guru"
+                        className="ttd-img"
+                      />
+                    )}
+                  </div>
+                  <b>{identity.guru || "Nama Guru"}</b>
+                  <p>NIP. {identity.nip_guru || "-"}</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : kepsekPrintDoc ? (
+          <div
+            className={
+              kepsekPrintDoc.paperSize === "f4"
+                ? kepsekPrintDoc.orientation === "landscape"
+                  ? "print-f4-landscape"
+                  : "print-f4-portrait"
+                : kepsekPrintDoc.orientation === "landscape"
+                  ? "print-landscape"
+                  : "print-portrait"
+            }
+          >
+            <div
+              className={`paper-sheet mx-auto p-6 ${
+                kepsekPrintDoc.paperSize === "f4" ? "paper-f4" : ""
+              } ${kepsekPrintDoc.orientation === "landscape" ? "paper-landscape" : ""}`}
+            >
               <div className="paper-kop">
                 <div>
                   {safeImageDataUrl(images.logo_kiri) && (
@@ -3021,8 +3375,46 @@ export default function App() {
             </div>
           </div>
         ) : kepsekPrintExcel ? (
-          <div className="print-portrait">
-            <div className="paper-sheet wide-sheet mx-auto p-6">
+          <div
+            className={
+              kepsekPrintExcel.paperSize === "f4"
+                ? kepsekPrintExcel.orientation === "landscape"
+                  ? "print-f4-landscape"
+                  : "print-f4-portrait"
+                : kepsekPrintExcel.orientation === "landscape"
+                  ? "print-landscape"
+                  : "print-portrait"
+            }
+          >
+            <div
+              className={`paper-sheet mx-auto p-6 ${
+                kepsekPrintExcel.paperSize === "f4" ? "paper-f4" : ""
+              } ${kepsekPrintExcel.orientation === "landscape" ? "paper-landscape" : ""}`}
+            >
+              <div className="paper-kop">
+                <div>
+                  {safeImageDataUrl(images.logo_kiri) && (
+                    <img src={safeImageDataUrl(images.logo_kiri)} alt="Logo Pemda" />
+                  )}
+                </div>
+                <div>
+                  <p className="l1">{identity.pemda || "PEMERINTAH KABUPATEN/KOTA"}</p>
+                  <p className="l1">{identity.dinas || "DINAS PENDIDIKAN"}</p>
+                  <p className="l2">{identity.sekolah || "NAMA SEKOLAH / MADRASAH"}</p>
+                  {(identity.npsn || identity.alamat) && (
+                    <p className="l3">
+                      {[identity.npsn && `NPSN: ${identity.npsn}`, identity.alamat]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  )}
+                </div>
+                <div>
+                  {safeImageDataUrl(images.logo_kanan) && (
+                    <img src={safeImageDataUrl(images.logo_kanan)} alt="Logo Sekolah" />
+                  )}
+                </div>
+              </div>
               <div className="paper-doc-title">
                 <h2>{kepsekPrintExcel.template.title.toUpperCase()}</h2>
                 <p>
@@ -3030,7 +3422,7 @@ export default function App() {
                   {new Date().toLocaleDateString("id-ID")}
                 </p>
               </div>
-              <table className="w-full border-collapse text-[9.5pt] mt-4">
+              <table className="w-full border-collapse text-[8.5pt] mt-4">
                 <thead>
                   <tr>
                     {kepsekPrintExcel.template.columns.map((col, idx) => (
@@ -3052,6 +3444,39 @@ export default function App() {
                   ))}
                 </tbody>
               </table>
+              <div className="paper-sign">
+                <div />
+                <div>
+                  <p>
+                    {[identity.kota, identity.tanggal].filter(Boolean).join(", ") || "Kota, tanggal"}
+                  </p>
+                  <p>Kepala Sekolah</p>
+                  <div className="sign-area">
+                    {safeImageDataUrl(images.stempel) && (
+                      <img
+                        src={safeImageDataUrl(images.stempel)}
+                        alt="Stempel Sekolah"
+                        className="stamp-img"
+                        style={{
+                          left: `calc(8% + ${stampPos.sx}px)`,
+                          top: `${stampPos.sy}px`,
+                          height: `${stampPos.ss}px`,
+                        }}
+                      />
+                    )}
+                    {safeImageDataUrl(images.ttd_kepsek) && (
+                      <img
+                        src={safeImageDataUrl(images.ttd_kepsek)}
+                        alt="TTD Kepala Sekolah"
+                        className="ttd-img"
+                        style={{ transform: `translate(${stampPos.tx}px, ${stampPos.ty}px)` }}
+                      />
+                    )}
+                  </div>
+                  <b>{identity.kepsek || identity.guru || "Nama Kepala Sekolah"}</b>
+                  <p>NIP. {identity.nip_kepsek || identity.nip_guru || "-"}</p>
+                </div>
+              </div>
             </div>
           </div>
         ) : pjokPrintSheet ? (

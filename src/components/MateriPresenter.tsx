@@ -14,8 +14,11 @@ import {
   LayoutGrid,
   Lightbulb,
   Loader2,
+  Maximize2,
+  Minimize2,
   Pause,
   Play,
+  RotateCcw,
   Sparkles,
   Square,
   Target,
@@ -36,6 +39,7 @@ import {
 import { isAllowedSimEmbedUrl } from "../utils/phetCatalog";
 import { svgToSafeDataUrl } from "../utils/svgSanitize";
 import { AvatarPose, TeacherAvatar } from "./TeacherAvatar";
+import { Pjok2Host } from "./Pjok2Host";
 import { AnimatedFlowDiagram } from "./labs/AnimatedFlowDiagram";
 import { BangunRuang3DLab } from "./labs/BangunRuang3DLab";
 import { EkosistemAirLab } from "./labs/EkosistemAirLab";
@@ -256,6 +260,22 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
   // Per-slide interactive states
   const [revealedSlides, setRevealedSlides] = useState<Record<string, boolean>>({});
   const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => document.removeEventListener("fullscreenchange", onFsChange);
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    if (typeof document === "undefined") return;
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  }, []);
 
   const mountedRef = useRef(true);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -644,26 +664,26 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
           <button
             type="button"
             onClick={() => setShowSlideNav((v) => !v)}
-            className={`h-8 px-2.5 sm:px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 border transition ${
+            className={`h-8 px-2.5 sm:px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 border transition whitespace-nowrap shrink-0 ${
               showSlideNav
                 ? "bg-amber-400 border-amber-300 text-[#09152b]"
                 : "bg-white/10 border-white/15 text-white hover:bg-white/20"
             }`}
           >
-            <LayoutGrid className="w-3.5 h-3.5" />
+            <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden md:inline">Daftar Slide</span>
           </button>
           <button
             type="button"
             onClick={() => setAutoSpeak((v) => !v)}
-            className={`h-8 px-2.5 sm:px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 border transition ${
+            className={`h-8 px-2.5 sm:px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 border transition whitespace-nowrap shrink-0 ${
               autoSpeak
                 ? "bg-emerald-500 border-emerald-400 text-white"
                 : "bg-white/10 border-white/15 text-sky-100 hover:bg-white/20"
             }`}
             title="Otomatis bacakan narasi saat pindah slide"
           >
-            {autoSpeak ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+            {autoSpeak ? <Volume2 className="w-3.5 h-3.5 shrink-0" /> : <VolumeX className="w-3.5 h-3.5 shrink-0" />}
             <span className="hidden md:inline">Auto-Baca</span>
           </button>
           <button
@@ -672,7 +692,7 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
               const idx = SPEEDS.indexOf(speechRate);
               setSpeechRate(SPEEDS[(idx + 1) % SPEEDS.length]);
             }}
-            className="h-8 px-2.5 rounded-full bg-white/10 border border-white/15 hover:bg-white/20 text-[11px] font-mono font-bold text-white transition tabular-nums"
+            className="h-8 px-2.5 rounded-full bg-white/10 border border-white/15 hover:bg-white/20 text-[11px] font-mono font-bold text-white transition tabular-nums whitespace-nowrap shrink-0"
             title="Ubah kecepatan suara guru"
           >
             {speechRate}×
@@ -680,22 +700,33 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
           <button
             type="button"
             onClick={() => setShowGuru((v) => !v)}
-            className="h-8 px-2.5 sm:px-3 rounded-full bg-white/10 border border-white/15 hover:bg-white/20 text-[11px] font-semibold text-white inline-flex items-center gap-1.5 transition"
+            className="h-8 px-2.5 sm:px-3 rounded-full bg-white/10 border border-white/15 hover:bg-white/20 text-[11px] font-semibold text-white inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
           >
-            {showGuru ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-            <span className="hidden md:inline">
+            {showGuru ? <EyeOff className="w-3.5 h-3.5 shrink-0" /> : <Eye className="w-3.5 h-3.5 shrink-0" />}
+            <span className="hidden lg:inline">
               {showGuru ? "Sembunyikan Guru" : "Tampilkan Guru"}
             </span>
           </button>
           <button
             type="button"
+            onClick={toggleFullscreen}
+            title={isFullscreen ? "Keluar layar penuh" : "Mode proyektor layar penuh"}
+            className="h-8 w-8 rounded-full bg-white/10 border border-white/15 hover:bg-white/20 text-white grid place-items-center transition shrink-0"
+          >
+            {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+          </button>
+          <button
+            type="button"
             onClick={() => {
               stopSpeech();
+              if (document.fullscreenElement) {
+                document.exitFullscreen?.().catch(() => {});
+              }
               onExit();
             }}
-            className="h-8 px-3 rounded-full bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold inline-flex items-center gap-1 transition shadow-sm"
+            className="h-8 px-3 rounded-full bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold inline-flex items-center gap-1 transition shadow-sm whitespace-nowrap shrink-0"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-3.5 h-3.5 shrink-0" />
             <span>Keluar</span>
           </button>
         </div>
@@ -762,49 +793,50 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
         >
           {isCover ? (
             <div className="max-w-5xl mx-auto w-full space-y-5 py-1 sm:py-3">
-              <div className="relative overflow-hidden rounded-[32px] bg-gradient-to-br from-[#0e2654] via-[#173a78] to-[#0d546e] text-white p-7 sm:p-11 border border-white/15 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.55)]">
-                <div className="pointer-events-none absolute -top-20 -right-20 w-72 h-72 rounded-full bg-amber-400/20 blur-3xl" />
+              <div className="relative overflow-hidden rounded-[32px] bg-gradient-to-br from-[#0c224d] via-[#173a78] to-[#0b566d] text-white p-7 sm:p-11 lg:p-12 border border-white/15 shadow-[0_28px_70px_-24px_rgba(0,0,0,0.6)]">
+                <div className="pointer-events-none absolute -top-24 -right-24 w-80 h-80 rounded-full bg-amber-400/20 blur-3xl" />
                 <div className="pointer-events-none absolute -bottom-24 -left-16 w-72 h-72 rounded-full bg-sky-400/20 blur-3xl" />
-                <div className="relative grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+                <div className="pointer-events-none absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-amber-300 via-yellow-200 to-sky-300" />
+                <div className="relative grid grid-cols-1 md:grid-cols-12 gap-6 lg:gap-8 items-center">
                   <div
                     className={`${
                       showGuru ? "md:col-span-8" : "md:col-span-12 text-center"
-                    } space-y-4`}
+                    } space-y-5`}
                   >
                     <div
                       className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold tracking-wide ${theme.chipBg}`}
                     >
-                      <Sparkles className="w-4 h-4" />
+                      <Sparkles className="w-4 h-4 shrink-0" />
                       <span>
                         Kelas {pkg.params.kelas} SD · Fase {pkg.params.fase} · {pkg.params.mapel}
                       </span>
                     </div>
-                    <h2 className="font-lentera font-extrabold text-3xl sm:text-5xl tracking-tight leading-[1.12] text-white drop-shadow-sm">
+                    <h2 className="font-lentera font-extrabold text-3xl sm:text-5xl lg:text-[52px] tracking-tight leading-[1.1] text-white drop-shadow-sm text-balance">
                       {slide.title}
                     </h2>
                     {slide.highlight && (
-                      <p className="text-base sm:text-xl text-sky-100/95 leading-relaxed max-w-2xl">
+                      <p className={`text-base sm:text-xl text-sky-100/95 leading-relaxed max-w-2xl ${showGuru ? "" : "mx-auto"}`}>
                         {slide.highlight}
                       </p>
                     )}
-                    <div className="flex flex-wrap items-center gap-2 pt-1 text-xs sm:text-sm text-sky-200 font-semibold">
-                      <span className="px-3 py-1 rounded-full bg-white/10 border border-white/15">
+                    <div className={`flex flex-wrap items-center gap-2.5 pt-1 text-xs sm:text-sm text-sky-100 font-semibold ${showGuru ? "" : "justify-center"}`}>
+                      <span className="px-3.5 py-1.5 rounded-xl bg-white/10 border border-white/15 tabular-nums">
                         {total} Slide Interaktif
                       </span>
-                      <span className="px-3 py-1 rounded-full bg-white/10 border border-white/15">
+                      <span className="px-3.5 py-1.5 rounded-xl bg-white/10 border border-white/15">
                         Bersama {teacherName}
                       </span>
-                      <span className="px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300/30 text-amber-200">
-                        Suara AI Alami
+                      <span className="px-3.5 py-1.5 rounded-xl bg-amber-400/20 border border-amber-300/35 text-amber-200">
+                        Suara AI &amp; Kuis Kelas
                       </span>
                     </div>
                   </div>
                   {showGuru && (
-                    <div className="md:col-span-4 flex flex-col items-center justify-center gap-2.5">
-                      <div className="rounded-[28px] bg-white/12 border border-white/20 p-4 backdrop-blur-md shadow-xl">
+                    <div className="md:col-span-4 flex flex-col items-center justify-center gap-3">
+                      <div className="rounded-[30px] bg-white/12 border border-white/25 p-5 backdrop-blur-md shadow-2xl">
                         <TeacherAvatar style={avatarStyle} pose="happy" size="md" />
                       </div>
-                      <span className="text-xs font-bold text-amber-200">
+                      <span className="text-xs sm:text-sm font-bold text-amber-200">
                         Halo anak-anak, siap belajar!
                       </span>
                     </div>
@@ -845,52 +877,69 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
                 {/* Text Column */}
                 <div
                   className={`${
-                    hasRichVisual ? "lg:col-span-5" : "max-w-4xl mx-auto w-full"
-                  } space-y-4`}
+                    hasRichVisual ? "lg:col-span-5" : "max-w-5xl mx-auto w-full"
+                  } space-y-4 sm:space-y-5`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div
                       className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-extrabold tracking-wide uppercase ${theme.chipBg}`}
                     >
-                      <ThemeIcon className="w-3.5 h-3.5" />
+                      <ThemeIcon className="w-3.5 h-3.5 shrink-0" />
                       <span>{getSlideKindLabel(slide.kind)}</span>
                     </div>
                     <span className="text-[11px] font-mono font-bold text-slate-400 tabular-nums">
-                      SLIDE {String(slideIdx + 1).padStart(2, "0")}
+                      SLIDE {String(slideIdx + 1).padStart(2, "0")} / {String(total).padStart(2, "0")}
                     </span>
                   </div>
 
-                  <h2 className="font-lentera font-extrabold text-[#0b1f3a] tracking-tight leading-[1.15] text-2xl sm:text-3xl lg:text-[34px]">
+                  <h2
+                    className={`font-lentera font-extrabold text-[#0b1f3a] tracking-tight leading-[1.13] text-balance ${
+                      hasRichVisual
+                        ? "text-2xl sm:text-3xl lg:text-[34px]"
+                        : "text-2xl sm:text-4xl lg:text-[40px]"
+                    }`}
+                  >
                     {slide.title}
                   </h2>
 
                   {slide.highlight && (
                     <div
-                      className={`rounded-2xl border px-4 py-3 text-sm sm:text-base font-bold shadow-sm flex items-start gap-3 ${theme.highlightBg} ${theme.highlightBorder}`}
+                      className={`rounded-2xl border px-4 py-3.5 text-sm sm:text-base font-bold shadow-sm flex items-start gap-3 ${theme.highlightBg} ${theme.highlightBorder}`}
                     >
                       <span
-                        className={`w-7 h-7 rounded-xl grid place-items-center shrink-0 mt-0.5 shadow-sm ${theme.highlightIconBg}`}
+                        className={`w-8 h-8 rounded-xl grid place-items-center shrink-0 mt-0.5 shadow-sm ${theme.highlightIconBg}`}
                       >
                         <Lightbulb className="w-4 h-4" />
                       </span>
-                      <span className="leading-snug">{slide.highlight}</span>
+                      <div className="min-w-0 space-y-0.5">
+                        <span className={`block text-[10px] font-extrabold uppercase tracking-wider ${theme.accentText}`}>
+                          Poin Penting
+                        </span>
+                        <span className="leading-snug block">{slide.highlight}</span>
+                      </div>
                     </div>
                   )}
 
                   {slide.bullets.length > 0 && slide.kind !== "kuis" && (
-                    <ul className="space-y-2.5 text-sm sm:text-[15.5px] text-slate-800 leading-relaxed">
+                    <ul
+                      className={`gap-3 text-sm sm:text-[15.5px] lg:text-base text-slate-800 leading-relaxed ${
+                        !hasRichVisual && slide.bullets.length >= 2
+                          ? "grid grid-cols-1 md:grid-cols-2"
+                          : "space-y-2.5"
+                      }`}
+                    >
                       {slide.bullets.map((b, i) => (
                         <li
                           key={i}
                           style={{ animationDelay: `${Math.min(i * 75, 420)}ms` }}
-                          className={`flex items-start gap-3 border rounded-2xl px-3.5 py-3 shadow-[0_4px_14px_-8px_rgba(15,23,42,0.16)] transition animate-bullet-pop ${theme.bulletBg} ${theme.bulletBorder}`}
+                          className={`flex items-start gap-3.5 border rounded-2xl px-4 py-3.5 shadow-[0_4px_16px_-10px_rgba(15,23,42,0.2)] transition animate-bullet-pop ${theme.bulletBg} ${theme.bulletBorder}`}
                         >
                           <span
-                            className={`w-7 h-7 rounded-xl bg-gradient-to-br ${theme.badgeGrad} text-xs font-extrabold grid place-items-center shrink-0 mt-0.5 tabular-nums shadow-sm`}
+                            className={`w-8 h-8 rounded-xl bg-gradient-to-br ${theme.badgeGrad} text-xs sm:text-sm font-extrabold grid place-items-center shrink-0 mt-0.5 tabular-nums shadow-sm`}
                           >
                             {i + 1}
                           </span>
-                          <span>{b}</span>
+                          <span className="leading-relaxed">{b}</span>
                         </li>
                       ))}
                     </ul>
@@ -970,16 +1019,32 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
                       </div>
                       {quizAnswered && (
                         <div
-                          className={`rounded-xl p-3.5 text-sm font-medium border ${
+                          className={`rounded-xl p-3.5 sm:p-4 text-sm font-medium border flex flex-col sm:flex-row sm:items-start justify-between gap-3 ${
                             quizCorrect
                               ? "bg-emerald-50 border-emerald-300 text-emerald-900"
                               : "bg-amber-50 border-amber-300 text-amber-950"
                           }`}
                         >
-                          <strong className="font-extrabold">
-                            {quizCorrect ? "Hebat! Jawaban tepat. " : "Hampir tepat! "}
-                          </strong>
-                          {slide.quiz.explanation}
+                          <div>
+                            <strong className="font-extrabold">
+                              {quizCorrect ? "Hebat! Jawaban tepat. " : "Hampir tepat! "}
+                            </strong>
+                            {slide.quiz.explanation}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setQuizAnswers((prev) => {
+                                const next = { ...prev };
+                                delete next[slide.id];
+                                return next;
+                              })
+                            }
+                            className="h-8 px-3 rounded-full bg-white border border-slate-300 hover:border-indigo-400 text-slate-800 text-xs font-bold inline-flex items-center gap-1 shrink-0 whitespace-nowrap transition"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Ulangi</span>
+                          </button>
                         </div>
                       )}
                     </div>
@@ -1038,6 +1103,24 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
                         )}
                         {labMeta.id === "gerak_dasar" && <GerakDasarPjokLab />}
                         {labMeta.id === "pjok_pencak_silat" && <PencakSilat3DLab />}
+                        {labMeta.id === "pjok_voli_3d" && (
+                          <Pjok2Host mode="lapangan" initialSport="bola_voli" standaloneSportOnly />
+                        )}
+                        {labMeta.id === "pjok_sepak_bola_3d" && (
+                          <Pjok2Host mode="lapangan" initialSport="sepak_bola" standaloneSportOnly />
+                        )}
+                        {labMeta.id === "pjok_basket_3d" && (
+                          <Pjok2Host mode="lapangan" initialSport="bola_basket" standaloneSportOnly />
+                        )}
+                        {labMeta.id === "pjok_badminton_3d" && (
+                          <Pjok2Host mode="lapangan" initialSport="bulu_tangkis" standaloneSportOnly />
+                        )}
+                        {labMeta.id === "pjok_atletik_3d" && (
+                          <Pjok2Host mode="lapangan" initialSport="atletik" standaloneSportOnly />
+                        )}
+                        {labMeta.id === "pjok_senam_3d" && (
+                          <Pjok2Host mode="lapangan" initialSport="senam_lantai" standaloneSportOnly />
+                        )}
                         {labMeta.id === "pjok_permainan" && (
                           <div className="p-3 sm:p-4">
                             <PermainanOlahragaPjokLab />
@@ -1257,23 +1340,27 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
 
           {/* Crisp Navigation Buttons */}
           <div className="flex items-center justify-end gap-2 shrink-0">
+            <span className="hidden xl:inline-flex items-center gap-1 text-[10px] font-mono text-slate-500 mr-1">
+              <kbd className="px-1.5 py-0.5 rounded border border-slate-300 bg-slate-50">←</kbd>
+              <kbd className="px-1.5 py-0.5 rounded border border-slate-300 bg-slate-50">→</kbd>
+            </span>
             <button
               type="button"
               disabled={slideIdx === 0}
               onClick={goPrev}
-              className="h-10 px-4 rounded-full bg-white border border-slate-300 hover:border-[#09152b] text-[#09152b] font-bold text-xs sm:text-sm inline-flex items-center gap-1 disabled:opacity-40 transition"
+              className="h-10 px-4 rounded-full bg-white border border-slate-300 hover:border-[#09152b] text-[#09152b] font-bold text-xs sm:text-sm inline-flex items-center gap-1 disabled:opacity-40 transition whitespace-nowrap shrink-0"
             >
-              <ChevronLeft className="w-4 h-4" />
+              <ChevronLeft className="w-4 h-4 shrink-0" />
               <span>Sebelumnya</span>
             </button>
             <button
               type="button"
               disabled={slideIdx >= total - 1}
               onClick={goNext}
-              className="h-10 px-5 rounded-full bg-gradient-to-r from-[#09152b] to-[#1d4ed8] hover:brightness-110 text-white font-bold text-xs sm:text-sm inline-flex items-center gap-1 disabled:opacity-40 transition shadow-sm"
+              className="h-10 px-5 rounded-full bg-gradient-to-r from-[#09152b] to-[#1d4ed8] hover:brightness-110 text-white font-bold text-xs sm:text-sm inline-flex items-center gap-1 disabled:opacity-40 transition shadow-sm whitespace-nowrap shrink-0"
             >
               <span>Berikutnya</span>
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-4 h-4 shrink-0" />
             </button>
           </div>
         </div>

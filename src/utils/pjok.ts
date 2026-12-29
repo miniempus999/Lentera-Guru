@@ -2,7 +2,7 @@ import { MateriLabId } from "../types";
 
 export const PJOK_MAPEL_LABEL = "Pendidikan Jasmani, Olahraga, dan Kesehatan (PJOK)";
 
-export type PjokSubView = "materi" | "lab" | "timer" | "nilai";
+export type PjokSubView = "materi" | "lab" | "slide" | "postur" | "timer" | "nilai";
 
 export interface PjokTopicItem {
   id: string;
@@ -15,6 +15,7 @@ export interface PjokTopicItem {
   peralatan: string;
   labId?: Exclude<MateriLabId, "none">;
   labLabel?: string;
+  isCustom?: boolean;
 }
 
 export const PJOK_TOPICS: PjokTopicItem[] = [
@@ -403,3 +404,109 @@ export function savePjokRubricSheets(sheets: PjokRubricSheet[]): void {
     // Ignore storage quota errors
   }
 }
+
+export const PJOK_CUSTOM_TOPICS_KEY = "lentera_pjok_custom_topics_v1";
+export const PJOK_HIDDEN_TOPICS_KEY = "lentera_pjok_hidden_topics_v1";
+
+export const PJOK_ELEMEN_OPTIONS = [
+  "Terampil Bergerak",
+  "Belajar Melalui Gerak",
+  "Bergaya Hidup Aktif",
+  "Memilih Hidup yang Menyehatkan",
+] as const;
+
+export function pjokFaseOf(kelas: number): "A" | "B" | "C" {
+  if (kelas <= 2) return "A";
+  if (kelas <= 4) return "B";
+  return "C";
+}
+
+function loadCustomPjokTopics(): PjokTopicItem[] {
+  try {
+    const raw = localStorage.getItem(PJOK_CUSTOM_TOPICS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as PjokTopicItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCustomPjokTopics(list: PjokTopicItem[]): void {
+  try {
+    localStorage.setItem(PJOK_CUSTOM_TOPICS_KEY, JSON.stringify(list));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadHiddenPjokTopicIds(): string[] {
+  try {
+    const raw = localStorage.getItem(PJOK_HIDDEN_TOPICS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveHiddenPjokTopicIds(ids: string[]): void {
+  try {
+    localStorage.setItem(PJOK_HIDDEN_TOPICS_KEY, JSON.stringify(ids));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadPjokTopics(): PjokTopicItem[] {
+  const hiddenSet = new Set(loadHiddenPjokTopicIds());
+  const custom = loadCustomPjokTopics().map((item) => ({ ...item, isCustom: true }));
+  const builtIn = PJOK_TOPICS.filter((item) => !hiddenSet.has(item.id));
+  return [...custom, ...builtIn];
+}
+
+export function addCustomPjokTopic(input: {
+  kelas: number;
+  elemen: string;
+  title: string;
+  ringkasan: string;
+  durasi: string;
+  peralatan: string;
+}): { list: PjokTopicItem[]; created: PjokTopicItem } {
+  const safeKelas = Math.min(6, Math.max(1, Math.round(input.kelas || 1)));
+  const created: PjokTopicItem = {
+    id: `pjok_custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    kelas: safeKelas,
+    fase: pjokFaseOf(safeKelas),
+    elemen: input.elemen.trim() || PJOK_ELEMEN_OPTIONS[0],
+    title: input.title.trim(),
+    ringkasan: input.ringkasan.trim() || "Materi pembelajaran PJOK.",
+    durasi: input.durasi.trim() || "3 × 35 menit",
+    peralatan: input.peralatan.trim() || "Peluit, lapangan/area aman",
+    isCustom: true,
+  };
+  const custom = [created, ...loadCustomPjokTopics()];
+  saveCustomPjokTopics(custom);
+  return { list: loadPjokTopics(), created };
+}
+
+export function deletePjokTopic(id: string): PjokTopicItem[] {
+  const custom = loadCustomPjokTopics();
+  const isCustom = custom.some((item) => item.id === id);
+  if (isCustom) {
+    saveCustomPjokTopics(custom.filter((item) => item.id !== id));
+  } else {
+    const hidden = loadHiddenPjokTopicIds();
+    if (!hidden.includes(id)) {
+      saveHiddenPjokTopicIds([...hidden, id]);
+    }
+  }
+  return loadPjokTopics();
+}
+
+export function restoreDefaultPjokTopics(): PjokTopicItem[] {
+  saveHiddenPjokTopicIds([]);
+  return loadPjokTopics();
+}
+

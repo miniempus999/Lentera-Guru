@@ -43,6 +43,7 @@ interface MateriEditorSectionProps {
   onStartPresent: (updated: MateriPackage) => void;
   onGenerateAnimatedSvg: (slide: MateriSlide, params: MateriPackage["params"]) => Promise<string>;
   onNotify: (text: string, type?: "success" | "error" | "info") => void;
+  pjokOnly?: boolean;
 }
 
 const SLIDE_KINDS: MateriSlideKind[] = [
@@ -62,6 +63,7 @@ export const MateriEditorSection: React.FC<MateriEditorSectionProps> = ({
   onStartPresent,
   onGenerateAnimatedSvg,
   onNotify,
+  pjokOnly = false,
 }) => {
   const [activeIdx, setActiveIdx] = useState(0);
   const [imageUrlInput, setImageUrlInput] = useState("");
@@ -70,6 +72,7 @@ export const MateriEditorSection: React.FC<MateriEditorSectionProps> = ({
   const [uploadingImg, setUploadingImg] = useState(false);
   const [generatingSvg, setGeneratingSvg] = useState(false);
 
+  const isPjokSlide = pjokOnly || /pjok|jasmani|olahraga/i.test(pkg.params.mapel || "");
   const safeIdx = Math.min(activeIdx, Math.max(0, pkg.slides.length - 1));
   const slide = pkg.slides[safeIdx];
 
@@ -635,18 +638,28 @@ export const MateriEditorSection: React.FC<MateriEditorSectionProps> = ({
                 >
                   <option value="none">Tidak memakai lab 3D</option>
                   {(() => {
+                    const availableLabs = isPjokSlide
+                      ? CURATED_LABS.filter((lab) => lab.mapel.toLowerCase() === "pjok")
+                      : CURATED_LABS;
                     const mapelLower = pkg.params.mapel.toLowerCase();
-                    const fit = CURATED_LABS.filter(
+                    const fit = availableLabs.filter(
                       (lab) =>
                         lab.kelasList.includes(pkg.params.kelas) &&
-                        (mapelLower.includes(lab.mapel.toLowerCase()) ||
+                        (isPjokSlide ||
+                          mapelLower.includes(lab.mapel.toLowerCase()) ||
                           lab.mapel.toLowerCase().includes(mapelLower))
                     );
-                    const rest = CURATED_LABS.filter((lab) => !fit.includes(lab));
+                    const rest = availableLabs.filter((lab) => !fit.includes(lab));
                     return (
                       <>
                         {fit.length > 0 && (
-                          <optgroup label={`Cocok Kelas ${pkg.params.kelas} · ${pkg.params.mapel}`}>
+                          <optgroup
+                            label={
+                              isPjokSlide
+                                ? `Lab 3D PJOK · Kelas ${pkg.params.kelas}`
+                                : `Cocok Kelas ${pkg.params.kelas} · ${pkg.params.mapel}`
+                            }
+                          >
                             {fit.map((lab) => (
                               <option key={lab.id} value={lab.id}>
                                 {lab.label} ({lab.badge} · {lab.kelasRange})
@@ -655,7 +668,11 @@ export const MateriEditorSection: React.FC<MateriEditorSectionProps> = ({
                           </optgroup>
                         )}
                         {rest.length > 0 && (
-                          <optgroup label="Kelas / Mapel Lain">
+                          <optgroup
+                            label={
+                              isPjokSlide ? "Lab 3D / Simulasi PJOK Lainnya" : "Kelas / Mapel Lain"
+                            }
+                          >
                             {rest.map((lab) => (
                               <option key={lab.id} value={lab.id}>
                                 {lab.label} ({lab.mapel} · {lab.kelasRange})
@@ -668,7 +685,9 @@ export const MateriEditorSection: React.FC<MateriEditorSectionProps> = ({
                   })()}
                 </select>
                 <p className="text-[11px] text-muted leading-relaxed">
-                  Tersedia 10 lab terkurasi untuk IPAS, Matematika, Pendidikan Pancasila, Bahasa Indonesia, PJOK, dan PAI.
+                  {isPjokSlide
+                    ? "Hanya menampilkan Lab 3D & simulasi khusus PJOK agar materi tetap fokus dan tidak bercampur mapel lain."
+                    : "Tersedia lab terkurasi untuk IPAS, Matematika, Pendidikan Pancasila, Bahasa Indonesia, PJOK, dan PAI."}
                 </p>
               </div>
             </div>
@@ -676,7 +695,11 @@ export const MateriEditorSection: React.FC<MateriEditorSectionProps> = ({
             {/* Extra Universal Visuals: AI Animated SVG + PhET/GeoGebra Simulation */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {/* Custom Animated SVG AI */}
-              <div className="bg-panel-alt border border-indigo-400/35 rounded-2xl p-4 space-y-3">
+              <div
+                className={`bg-panel-alt border border-indigo-400/35 rounded-2xl p-4 space-y-3 ${
+                  isPjokSlide ? "md:col-span-2" : ""
+                }`}
+              >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-bold text-white">
                     <Sparkles className="w-4 h-4 text-indigo-300" />
@@ -740,7 +763,8 @@ export const MateriEditorSection: React.FC<MateriEditorSectionProps> = ({
                 )}
               </div>
 
-              {/* Verified PhET / GeoGebra Simulation Embed */}
+              {/* Verified PhET / GeoGebra Simulation Embed (hidden on PJOK slides — catalog is IPAS/Matematika only) */}
+              {!isPjokSlide && (
               <div className="bg-panel-alt border border-emerald-400/35 rounded-2xl p-4 space-y-3">
                 <div className="flex items-center gap-2 text-xs font-bold text-white">
                   <Globe className="w-4 h-4 text-emerald-300" />
@@ -843,6 +867,7 @@ export const MateriEditorSection: React.FC<MateriEditorSectionProps> = ({
                   </div>
                 )}
               </div>
+              )}
             </div>
 
             {/* Editable Animated Flow Steps */}

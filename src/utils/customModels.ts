@@ -16,6 +16,7 @@ export interface CustomModelRecord {
   sizeBytes?: number;
   createdAt: string;
   createdBy?: string;
+  userEdited?: boolean;
 }
 
 export interface SuggestedModelMeta {
@@ -35,7 +36,7 @@ interface KeywordRule {
 
 const KEYWORD_RULES: KeywordRule[] = [
   {
-    pattern: /lung|paru|respir|breath|bronch|trachea/,
+    pattern: /\blungs?\b|paru|respir|breath|bronch|trachea/,
     meta: {
       title: "Paru-Paru (Sistem Pernapasan Manusia)",
       mapel: "IPAS",
@@ -311,7 +312,7 @@ const KEYWORD_RULES: KeywordRule[] = [
     },
   },
   {
-    pattern: /garuda|pancasila|indonesia|flag|bendera|map|peta/,
+    pattern: /garuda|pancasila|indonesia|flag|bendera|map|peta|monas|rumah.?gadang/,
     meta: {
       title: "Model 3D Kebangsaan & Pancasila",
       mapel: "Pendidikan Pancasila",
@@ -320,6 +321,30 @@ const KEYWORD_RULES: KeywordRule[] = [
         "Model 3D pendukung materi Pendidikan Pancasila, persatuan, dan pengenalan wilayah Indonesia.",
       funFact:
         "Indonesia memiliki lebih dari 17.000 pulau yang dipersatukan dalam semangat Bhinneka Tunggal Ika.",
+    },
+  },
+  {
+    pattern: /angklung|anklung|gamelan|sasando|kendang|kolintang|musik/,
+    meta: {
+      title: "Alat Musik Tradisional Nusantara",
+      mapel: "Seni Budaya",
+      kelasList: [3, 4, 5, 6],
+      description:
+        "Model 3D alat musik tradisional Indonesia untuk mengenali bentuk, bahan pembuat, cara memainkan, dan asal daerahnya.",
+      funFact:
+        "Angklung telah diakui UNESCO sebagai Warisan Budaya Takbenda Kemanusiaan sejak tahun 2010.",
+    },
+  },
+  {
+    pattern: /abacus|sempoa|soroban|pizza|scales|timbangan|matematika|pecahan/,
+    meta: {
+      title: "Alat Peraga Matematika 3D",
+      mapel: "Matematika",
+      kelasList: [1, 2, 3, 4, 5, 6],
+      description:
+        "Model 3D alat peraga matematika untuk mempermudah pemahaman berhitung, pecahan, dan pengukuran berat secara visual.",
+      funFact:
+        "Belajar konsep matematika menggunakan benda nyata 3D membantu siswa memahami hubungan angka dengan lebih cepat.",
     },
   },
 ];

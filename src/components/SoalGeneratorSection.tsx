@@ -1,10 +1,13 @@
-import React, { useRef } from "react";
+import React, { useRef, useState } from "react";
 import {
+  ChevronDown,
   ClipboardList,
   Download,
+  FileCheck2,
   Info,
   Loader2,
   MonitorCheck,
+  SlidersHorizontal,
   Sparkles,
   Upload,
 } from "lucide-react";
@@ -51,6 +54,7 @@ export const SoalGeneratorSection: React.FC<SoalGeneratorSectionProps> = ({
   onImportFile,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [showExamGuide, setShowExamGuide] = useState(false);
   const totalSoal = getTotalSoalCount(params);
   const clampedNum = (raw: string, max: number) => {
     const n = Number.parseInt(raw, 10);
@@ -59,37 +63,86 @@ export const SoalGeneratorSection: React.FC<SoalGeneratorSectionProps> = ({
   };
 
   return (
-    <div className="space-y-6 animate-rise max-w-[1040px]">
-      <header className="space-y-1.5">
-        <p className="text-xs font-bold tracking-[0.16em] uppercase text-sky-brand">
-          Bank Soal SD · Kelas 1–6
-        </p>
-        <h1 className="font-lentera font-extrabold text-2xl sm:text-3xl tracking-tight text-white">
-          Buat Paket <span className="text-sky-brand">Soal &amp; CBT</span>
-        </h1>
-        <p className="text-sm text-muted max-w-2xl leading-relaxed">
-          Satu kali buat langsung menghasilkan <strong className="text-ink">Naskah Soal</strong>,{" "}
-          <strong className="text-ink">Kisi-kisi</strong>,{" "}
-          <strong className="text-ink">Kunci &amp; Penskoran</strong>, serta langsung siap dibuka
-          dalam mode <strong className="text-ink">Simulasi CBT ala TKA</strong>.
-        </p>
-      </header>
+    <div className="space-y-6 animate-rise max-w-[1120px] mx-auto">
+      {/* Art-Led Editorial Hero Banner */}
+      <section className="relative overflow-hidden rounded-3xl border border-sky-400/25 bg-gradient-to-br from-[#0a1d36] via-[#0c182c] to-[#07101f]">
+        <img
+          src="/src/assets/images/tile_bank_soal_1798425234373.jpg"
+          alt="Perangkat evaluasi digital dan naskah ujian di meja kerja"
+          className="absolute inset-0 w-full h-full object-cover object-right opacity-55 pointer-events-none select-none"
+          onError={(e) => {
+            e.currentTarget.style.display = "none";
+          }}
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-r from-[#07101f] via-[#081529]/92 to-[#07101f]/35 pointer-events-none"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-t from-[#07101f]/80 via-transparent to-transparent pointer-events-none"
+        />
 
-      {/* Clear explainer solving STS / SAS / TKA vs CBT confusion */}
-      <section className="bg-panel border border-sky-brand/30 rounded-2xl p-4 sm:p-5 flex items-start gap-3.5">
-        <Info className="w-5 h-5 text-sky-brand shrink-0 mt-0.5" />
-        <div className="text-xs sm:text-sm text-[#cbd5e1] leading-relaxed space-y-1">
-          <p className="font-semibold text-white">
-            Cara membedakan Harian, STS, SAS, TKA, dan CBT:
-          </p>
-          <p className="text-muted text-xs leading-relaxed">
-            <strong className="text-ink">Harian, STS, SAS, dan TKA</strong> adalah{" "}
-            <em>jenis ujian &amp; cakupan materinya</em>. Sedangkan{" "}
-            <strong className="text-sky-brand">CBT</strong> adalah <em>cara mengerjakan soal di layar</em>{" "}
-            (ada timer, ragu-ragu, stimulus bacaan, dan nilai otomatis persis seperti CBT TKA/ANBK).
-            Jadi, semua jenis soal di bawah ini bisa langsung dicetak <strong>atau</strong> dibuka
-            di mode <strong>Simulasi CBT</strong>.
-          </p>
+        <div className="relative z-10 p-6 sm:p-8 lg:p-9 flex flex-col gap-5">
+          <div className="space-y-2.5 max-w-2xl">
+            <div className="text-xs font-bold tracking-[0.16em] uppercase text-sky-300">
+              Bank Soal SD · Kelas 1–6
+            </div>
+            <h1 className="font-lentera font-extrabold text-2xl sm:text-4xl tracking-tight text-white leading-[1.12]">
+              Buat Paket <span className="text-sky-300">Soal &amp; CBT</span> Siap Cetak
+            </h1>
+            <p className="text-sm text-slate-200/90 leading-relaxed max-w-xl">
+              Susun <strong className="text-white">Naskah Soal</strong>,{" "}
+              <strong className="text-white">Kisi-kisi</strong>,{" "}
+              <strong className="text-white">Kunci &amp; Penskoran</strong>, sekaligus langsung
+              bisa dijalankan dalam <strong className="text-sky-200">Simulasi CBT ala TKA</strong>.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-white/10">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-300">
+              <span className="inline-flex items-center gap-1.5">
+                <FileCheck2 className="w-3.5 h-3.5 text-sky-300" />
+                Naskah &amp; Kisi-kisi
+              </span>
+              <span className="text-white/25" aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1.5">
+                <MonitorCheck className="w-3.5 h-3.5 text-emerald-300" />
+                Timer &amp; Nilai Otomatis CBT
+              </span>
+              <span className="text-white/25" aria-hidden="true">·</span>
+              <span className="tabular-nums text-sky-200 font-semibold">
+                {totalSoal} butir dipilih
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowExamGuide((v) => !v)}
+              className="h-8 px-3.5 rounded-full bg-white/10 hover:bg-white/18 border border-white/15 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
+            >
+              <Info className="w-3.5 h-3.5 text-sky-300" />
+              <span>Bedanya Harian, STS, TKA &amp; CBT</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform ${showExamGuide ? "rotate-180" : ""}`}
+              />
+            </button>
+          </div>
+
+          {showExamGuide && (
+            <div className="rounded-2xl bg-[#07101f]/90 border border-sky-400/25 p-4 text-xs sm:text-sm text-slate-200 leading-relaxed space-y-1">
+              <p className="font-semibold text-white">
+                Ringkasan singkat jenis ujian vs mode CBT:
+              </p>
+              <p className="text-slate-300 text-xs leading-relaxed">
+                <strong className="text-white">Harian, STS, SAS, dan TKA</strong> adalah{" "}
+                <em>jenis ujian &amp; cakupan materinya</em>. Sedangkan{" "}
+                <strong className="text-sky-300">CBT</strong> adalah <em>cara mengerjakan soal di layar</em>{" "}
+                (timer, tombol ragu-ragu, stimulus bacaan, dan skor otomatis ala ANBK/TKA). Semua paket
+                bisa langsung dicetak PDF/Word <strong>atau</strong> dibuka di mode <strong>Simulasi CBT</strong>.
+              </p>
+            </div>
+          )}
         </div>
       </section>
 
@@ -101,12 +154,17 @@ export const SoalGeneratorSection: React.FC<SoalGeneratorSectionProps> = ({
         className="space-y-5"
       >
         {/* 1. Identitas Kelas, Fase, Mapel, Materi */}
-        <section className="bg-panel border border-line rounded-2xl p-5 sm:p-6 space-y-4">
-          <div className="flex items-center gap-2.5">
-            <ClipboardList className="w-5 h-5 text-sky-brand shrink-0" />
-            <h2 className="font-lentera font-bold text-base sm:text-lg text-white">
-              Kelas, Fase, Mata Pelajaran &amp; Materi
-            </h2>
+        <section className="bg-panel border border-line/90 rounded-3xl p-5 sm:p-6 space-y-4 shadow-[0_12px_32px_rgba(0,0,0,0.18)]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-line/70">
+            <div className="flex items-center gap-3">
+              <span className="w-7 h-7 rounded-xl bg-sky-500/15 border border-sky-400/30 text-sky-300 text-xs font-extrabold grid place-items-center tabular-nums">
+                01
+              </span>
+              <h2 className="font-lentera font-bold text-base sm:text-lg text-white">
+                Kelas, Fase, Mata Pelajaran &amp; Materi
+              </h2>
+            </div>
+            <ClipboardList className="w-4 h-4 text-sky-300/80 hidden sm:block" />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4">
@@ -197,17 +255,22 @@ export const SoalGeneratorSection: React.FC<SoalGeneratorSectionProps> = ({
         </section>
 
         {/* 2. Jenis Asesmen */}
-        <section className="bg-panel border border-line rounded-2xl p-5 sm:p-6 space-y-4">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <h2 className="font-lentera font-bold text-base sm:text-lg text-white">
-              Pilih Jenis Asesmen
-            </h2>
+        <section className="bg-panel border border-line/90 rounded-3xl p-5 sm:p-6 space-y-4 shadow-[0_12px_32px_rgba(0,0,0,0.18)]">
+          <div className="flex items-center justify-between gap-2 flex-wrap pb-3 border-b border-line/70">
+            <div className="flex items-center gap-3">
+              <span className="w-7 h-7 rounded-xl bg-sky-500/15 border border-sky-400/30 text-sky-300 text-xs font-extrabold grid place-items-center tabular-nums">
+                02
+              </span>
+              <h2 className="font-lentera font-bold text-base sm:text-lg text-white">
+                Pilih Jenis Asesmen
+              </h2>
+            </div>
             <span className="text-xs text-muted">
               Otomatis mengisi rekomendasi jumlah &amp; waktu soal
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             {SOAL_EXAM_TYPES.map((item) => {
               const active = params.examType === item.id;
               return (
@@ -215,21 +278,27 @@ export const SoalGeneratorSection: React.FC<SoalGeneratorSectionProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => onSelectExamType(item.id)}
-                  className={`text-left rounded-2xl p-4 border transition-colors ${
+                  className={`relative overflow-hidden text-left rounded-2xl p-4 border transition-all duration-150 ${
                     active
-                      ? "bg-sky-brand/12 border-sky-brand text-white"
-                      : "bg-panel-alt border-line hover:border-sky-brand/50 text-ink"
+                      ? "bg-gradient-to-b from-sky-500/18 to-sky-950/30 border-sky-400/80 text-white shadow-[0_10px_24px_rgba(14,165,233,0.14)]"
+                      : "bg-panel-alt/80 border-line hover:border-sky-400/45 hover:bg-panel-alt text-ink"
                   }`}
                 >
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-transparent via-sky-300 to-transparent"
+                    />
+                  )}
                   <div className="flex items-center justify-between gap-2">
-                    <span className={`font-lentera font-bold text-sm ${active ? "text-sky-brand" : "text-white"}`}>
+                    <span className={`font-lentera font-extrabold text-sm ${active ? "text-sky-300" : "text-white"}`}>
                       {item.shortLabel}
                     </span>
                     <span className="text-[11px] font-mono tabular-nums text-muted">
                       {item.defaultDuration} mnt
                     </span>
                   </div>
-                  <div className="text-xs font-medium text-ink/90 mt-1">{item.label}</div>
+                  <div className="text-xs font-semibold text-ink/95 mt-1.5">{item.label}</div>
                   <p className="text-[11px] text-muted leading-relaxed mt-1.5">{item.description}</p>
                 </button>
               );
@@ -238,12 +307,18 @@ export const SoalGeneratorSection: React.FC<SoalGeneratorSectionProps> = ({
         </section>
 
         {/* 3. Rincian Bentuk Soal, Durasi, Tingkat Kesulitan */}
-        <section className="bg-panel border border-line rounded-2xl p-5 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-lentera font-bold text-base sm:text-lg text-white">
-              Jumlah Soal &amp; Pengaturan Ujian
-            </h2>
-            <span className="text-xs font-mono tabular-nums font-semibold text-sky-brand">
+        <section className="bg-panel border border-line/90 rounded-3xl p-5 sm:p-6 space-y-4 shadow-[0_12px_32px_rgba(0,0,0,0.18)]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-line/70">
+            <div className="flex items-center gap-3">
+              <span className="w-7 h-7 rounded-xl bg-sky-500/15 border border-sky-400/30 text-sky-300 text-xs font-extrabold grid place-items-center tabular-nums">
+                03
+              </span>
+              <h2 className="font-lentera font-bold text-base sm:text-lg text-white">
+                Jumlah Soal &amp; Pengaturan Ujian
+              </h2>
+            </div>
+            <span className="text-xs font-mono tabular-nums font-bold text-sky-300 inline-flex items-center gap-1.5">
+              <SlidersHorizontal className="w-3.5 h-3.5" />
               Total: {totalSoal} soal
             </span>
           </div>
@@ -413,16 +488,16 @@ export const SoalGeneratorSection: React.FC<SoalGeneratorSectionProps> = ({
           </div>
         </section>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <div className="text-xs text-muted inline-flex items-center gap-2">
-            <MonitorCheck className="w-4 h-4 text-sky-brand shrink-0" />
+        <div className="rounded-3xl bg-gradient-to-r from-[#0a1c33] to-panel border border-sky-400/25 p-4 sm:px-6 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-slate-300 inline-flex items-center gap-2">
+            <MonitorCheck className="w-4 h-4 text-sky-300 shrink-0" />
             <span>Hasil otomatis siap cetak PDF/Word, simpan Drive, dan simulasi CBT TKA.</span>
           </div>
 
           <button
             type="submit"
             disabled={isGenerating || totalSoal === 0 || totalSoal > 40}
-            className="h-12 px-6 rounded-full bg-sky-brand text-[#061826] font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-[0_5px_0_#0284c7] hover:brightness-105 active:translate-y-0.5 active:shadow-[0_3px_0_#0284c7] disabled:opacity-50 disabled:cursor-not-allowed transition whitespace-nowrap"
+            className="h-11 px-6 rounded-full bg-sky-brand text-[#061826] font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-[0_8px_22px_rgba(14,165,233,0.28)] hover:brightness-105 disabled:opacity-50 disabled:cursor-not-allowed transition whitespace-nowrap shrink-0"
           >
             {isGenerating ? (
               <>
@@ -440,7 +515,7 @@ export const SoalGeneratorSection: React.FC<SoalGeneratorSectionProps> = ({
       </form>
 
       {/* Unified Manual Import Card (same place as Create Soal Package) */}
-      <section className="bg-panel border border-line rounded-3xl p-5 sm:p-6 space-y-4">
+      <section className="bg-panel border border-line/90 rounded-3xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1">
             <h2 className="font-lentera font-bold text-base sm:text-lg text-white">

@@ -21,13 +21,17 @@ export type AppSection =
   | "game"
   | "denah"
   | "pjok"
+  | "pjok_lapangan"
   | "pjok_lab"
+  | "pjok_slide"
+  | "pjok_postur"
   | "pjok_timer"
   | "pjok_nilai"
   | "kepsek"
   | "kepsek_excel"
   | "kepsek_arsip"
-  | "refleksi";
+  | "refleksi"
+  | "refleksi_arsip";
 
 export type UserRole = "superadmin" | "admin_sekolah" | "kepsek" | "guru";
 
@@ -475,6 +479,12 @@ export type MateriLabId =
   | "pjok_permainan"
   | "pjok_kebugaran"
   | "pjok_pencak_silat"
+  | "pjok_voli_3d"
+  | "pjok_sepak_bola_3d"
+  | "pjok_basket_3d"
+  | "pjok_badminton_3d"
+  | "pjok_atletik_3d"
+  | "pjok_senam_3d"
   | "urutan_wudu";
 
 export type MateriSceneLayout = "process" | "cycle" | "timeline" | "compare";

@@ -118,6 +118,18 @@ const ALLOWED_MODEL_MAPELS = new Set([
   "Seni Budaya",
 ]);
 
+function normalizeModelMapel(raw: unknown, fallback: string): string {
+  const cleaned = String(raw || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 60);
+  if (!cleaned || cleaned.length < 2) return fallback;
+  if (ALLOWED_MODEL_MAPELS.has(cleaned)) return cleaned;
+  // Allow safe teacher-created subject names (letters, digits, spaces, basic punctuation)
+  if (!/^[\p{L}\p{N}\s&\-/.()']+$/u.test(cleaned)) return fallback;
+  return cleaned;
+}
+
 interface CbtSettingsStored {
   ownerKey: string;
   examTitle: string;
@@ -1571,7 +1583,18 @@ function sanitizeModelParts(raw: unknown): ModelPartInfo[] | undefined {
     const summary = String(obj.summary || "").trim().slice(0, 520);
     const role = typeof obj.role === "string" ? obj.role.trim().slice(0, 60) : "";
     const funFact = typeof obj.funFact === "string" ? obj.funFact.trim().slice(0, 320) : "";
-    if (!key || !label || !summary) continue;
+    let anchor: [number, number, number] | undefined;
+    if (Array.isArray(obj.anchor) && obj.anchor.length === 3) {
+      const nums = obj.anchor.map((v) => Number(v));
+      if (nums.every((n) => Number.isFinite(n) && Math.abs(n) <= 20)) {
+        anchor = [
+          Math.round(nums[0] * 10000) / 10000,
+          Math.round(nums[1] * 10000) / 10000,
+          Math.round(nums[2] * 10000) / 10000,
+        ];
+      }
+    }
+    if (!key || !label || (!summary && !anchor)) continue;
     const lowerKey = key.toLowerCase();
     if (seen.has(lowerKey)) continue;
     seen.add(lowerKey);
@@ -1579,8 +1602,9 @@ function sanitizeModelParts(raw: unknown): ModelPartInfo[] | undefined {
       key,
       label,
       ...(role ? { role } : {}),
-      summary,
+      summary: summary || "Penjelasan bagian ini belum diisi. Klik Edit untuk melengkapi.",
       ...(funFact ? { funFact } : {}),
+      ...(anchor ? { anchor } : {}),
     });
   }
   return out.length > 0 ? out : undefined;
@@ -1681,35 +1705,45 @@ function loadSyncedCustomModels(): CustomModelRecord[] {
       knownFileNames.add(safeName);
       const curated = CURATED_MODEL_CATALOG[safeName];
       let nextTitle = item.title;
+      let nextMapel = item.mapel;
+      let nextKelasList = item.kelasList;
       let nextDescription = item.description;
       let nextFunFact = item.funFact;
       let nextTopic = item.topic;
-      if (curated && item.id.startsWith("mdl_dir_")) {
-        if (nextTitle === "Sisterm Pernafasan Manusia" || !nextTopic) {
+      if (curated && item.id.startsWith("mdl_dir_") && !item.userEdited) {
+        if (nextTitle === "Sisterm Pernafasan Manusia" || !nextTopic || (item.mapel !== curated.mapel && curated.topic === nextTopic)) {
           nextTitle = curated.title;
+          nextMapel = curated.mapel;
+          nextKelasList = curated.kelasList;
           nextDescription = curated.description;
           nextFunFact = curated.funFact;
           changed = true;
         }
       }
-      if (!nextTopic && curated?.topic) {
+      if (!nextTopic && curated?.topic && !item.userEdited) {
         nextTopic = curated.topic;
+        nextMapel = curated.mapel;
+        nextKelasList = curated.kelasList;
         changed = true;
       }
       let nextParts = item.parts;
       const needsBrainRefresh =
         safeName === "brain_project.glb" &&
+        !item.userEdited &&
         Boolean(nextParts?.some((p) => p.key === "brain_part_01"));
       if (
         curated?.parts &&
         curated.parts.length > 0 &&
         item.id.startsWith("mdl_dir_") &&
+        !item.userEdited &&
         (!nextParts || nextParts.length === 0 || !item.topic || needsBrainRefresh)
       ) {
         nextParts = curated.parts;
         nextDescription = curated.description;
+        nextMapel = curated.mapel;
+        nextKelasList = curated.kelasList;
         changed = true;
-      } else if (!nextParts || nextParts.length === 0) {
+      } else if (!item.userEdited && (!nextParts || nextParts.length === 0)) {
         const autoParts = extractGlbIndonesianParts(path.join(MODELS_DIR, safeName));
         if (autoParts.length > 0) {
           nextParts = autoParts;
@@ -1719,6 +1753,8 @@ function loadSyncedCustomModels(): CustomModelRecord[] {
       validStored.push({
         ...item,
         title: nextTitle,
+        mapel: nextMapel,
+        kelasList: nextKelasList,
         description: nextDescription,
         ...(nextFunFact ? { funFact: nextFunFact } : {}),
         fileName: safeName,
@@ -1931,8 +1967,7 @@ app.post("/api/models/link", requireAuthorizedUser, (req, res) => {
     guessedName = "model.glb";
   }
   const suggested = suggestModelMeta(String(req.body?.title || guessedName));
-  const rawMapel = String(req.body?.mapel || suggested.mapel).trim();
-  const mapel = ALLOWED_MODEL_MAPELS.has(rawMapel) ? rawMapel : suggested.mapel;
+  const mapel = normalizeModelMapel(req.body?.mapel, suggested.mapel);
   const title = String(req.body?.title || suggested.title).trim().slice(0, 120) || suggested.title;
   const description =
     String(req.body?.description || suggested.description).trim().slice(0, 900) ||
@@ -1958,7 +1993,7 @@ app.post("/api/models/link", requireAuthorizedUser, (req, res) => {
   res.json({ ok: true, message: `Link model "${record.title}" berhasil disimpan.`, model: record });
 });
 
-// Edit model metadata (title, mapel, kelas, description, funFact)
+// Edit model metadata (title, mapel, topic, kelas, description, funFact, parts)
 app.patch("/api/models/:id", requireAuthorizedUser, (req, res) => {
   const modelId = String(req.params.id || "").trim();
   const all = loadSyncedCustomModels();
@@ -1968,9 +2003,13 @@ app.patch("/api/models/:id", requireAuthorizedUser, (req, res) => {
     return;
   }
   const current = all[idx];
-  const rawMapel = String(req.body?.mapel || current.mapel).trim();
-  const mapel = ALLOWED_MODEL_MAPELS.has(rawMapel) ? rawMapel : current.mapel;
-  const nextParts = req.body?.parts !== undefined ? sanitizeModelParts(req.body.parts) : current.parts;
+  const mapel = normalizeModelMapel(req.body?.mapel, current.mapel);
+  const hasPartsUpdate = req.body?.parts !== undefined;
+  const nextParts = hasPartsUpdate ? sanitizeModelParts(req.body.parts) : current.parts;
+  const rawTopic =
+    req.body?.topic !== undefined
+      ? String(req.body.topic ?? "").trim().slice(0, 80)
+      : current.topic;
   const updated: CustomModelRecord = {
     ...current,
     title: String(req.body?.title || current.title).trim().slice(0, 120) || current.title,
@@ -1980,11 +2019,21 @@ app.patch("/api/models/:id", requireAuthorizedUser, (req, res) => {
       String(req.body?.description ?? current.description).trim().slice(0, 900) ||
       current.description,
     funFact: String(req.body?.funFact ?? current.funFact ?? "").trim().slice(0, 400),
-    ...(nextParts && nextParts.length > 0 ? { parts: nextParts } : {}),
+    userEdited: true,
   };
+  if (rawTopic) {
+    updated.topic = rawTopic;
+  } else {
+    delete updated.topic;
+  }
+  if (nextParts && nextParts.length > 0) {
+    updated.parts = nextParts;
+  } else if (hasPartsUpdate) {
+    delete updated.parts;
+  }
   all[idx] = updated;
   saveJsonArray(CUSTOM_MODELS_FILE, all);
-  res.json({ ok: true, message: "Info model 3D diperbarui.", model: updated });
+  res.json({ ok: true, message: "Info & penomoran model 3D diperbarui.", model: updated });
 });
 
 // Delete a custom 3D model
@@ -3835,6 +3884,236 @@ app.post("/api/generate", requireAuthorizedUser, async (req, res) => {
   res.status(502).json({
     ok: false,
     error: "Semua mesin AI sedang sibuk atau belum merespons. Silakan coba beberapa saat lagi.",
+  });
+});
+
+// PJOK-2 Quiz Bank AI Generator (reuses LENTERA-GURU auth & school-scoped Gemini client)
+const PJOK_MODEL_CATALOG = [
+  { id: "gemini-helium", label: "Gemini Helium — Cepat & Akurat", description: "Utama untuk soal PJOK Kurikulum Merdeka", group: "utama" },
+  { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite — Hemat Kuota", description: "Kuota besar untuk pemakaian ramai di kelas", group: "cadangan" },
+  { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen — Penalaran Dalam", description: "Cocok untuk soal analisis & HOTS", group: "cadangan" },
+] as const;
+
+const PJOK_VALID_TECHNIQUES = new Set<string>([
+  "passing_bawah", "passing_atas", "servis_bawah", "servis_atas", "blocking", "smash", "dig",
+  "sb_passing_dalam", "sb_kontrol_bola", "sb_menendang_punggung", "sb_sundulan", "sb_lemparan_dalam", "sb_kiper", "sb_dribbling",
+  "bk_chest_pass", "bk_bounce_pass", "bk_overhead_pass", "bk_dribble", "bk_shooting", "bk_layup",
+  "at_lari_f1", "at_start_jongkok", "at_lari_sprint", "at_estafet", "at_lari_gawang", "at_lompat_jauh", "at_tolak_peluru",
+  "bt_servis_pendek", "bt_servis_panjang", "bt_lob", "bt_smash", "bt_dropshot", "bt_footwork",
+  "sn_guling_depan", "sn_guling_belakang", "sn_sikap_lilin", "sn_kayang", "sn_keseimbangan", "sn_meroda",
+]);
+
+const PJOK_TECHNIQUE_LABELS: Record<string, string> = {
+  passing_bawah: "Passing Bawah (Bola Voli)",
+  passing_atas: "Passing Atas (Bola Voli)",
+  servis_bawah: "Servis Bawah (Bola Voli)",
+  servis_atas: "Servis Atas (Bola Voli)",
+  blocking: "Blocking / Tutup Net (Bola Voli)",
+  smash: "Smash / Spike (Bola Voli)",
+  dig: "Dig / Bertahan Rendah (Bola Voli)",
+  sb_passing_dalam: "Passing Kaki Dalam (Sepak Bola)",
+  sb_kontrol_bola: "Kontrol Bola (Sepak Bola)",
+  sb_menendang_punggung: "Shooting Punggung Kaki (Sepak Bola)",
+  sb_sundulan: "Menyundul / Heading (Sepak Bola)",
+  sb_lemparan_dalam: "Lemparan Ke Dalam / Throw-In (Sepak Bola)",
+  sb_kiper: "Reaksi Kiper / Penjaga Gawang (Sepak Bola)",
+  sb_dribbling: "Dribbling & Kontrol Cepat (Sepak Bola)",
+  bk_chest_pass: "Chest Pass / Operan Dada (Bola Basket)",
+  bk_bounce_pass: "Bounce Pass / Operan Pantul (Bola Basket)",
+  bk_overhead_pass: "Overhead Pass / Operan Atas Kepala (Bola Basket)",
+  bk_dribble: "Dribble / Memantulkan Bola (Bola Basket)",
+  bk_shooting: "Shooting / Jump Shot (Bola Basket)",
+  bk_layup: "Lay-Up (Bola Basket)",
+  at_lari_f1: "Lari Formula 1 / Kids’ Athletics (Atletik)",
+  at_start_jongkok: "Start Jongkok (Atletik)",
+  at_lari_sprint: "Lari Sprint 100 m (Atletik)",
+  at_estafet: "Lari Estafet 4×100 m (Atletik)",
+  at_lari_gawang: "Lari Gawang (Atletik)",
+  at_lompat_jauh: "Lompat Jauh (Atletik)",
+  at_tolak_peluru: "Tolak Peluru (Atletik)",
+  bt_servis_pendek: "Servis Pendek Backhand (Bulu Tangkis)",
+  bt_servis_panjang: "Servis Panjang Forehand (Bulu Tangkis)",
+  bt_lob: "Pukulan Lob / Clear (Bulu Tangkis)",
+  bt_smash: "Smash / Jump Smash (Bulu Tangkis)",
+  bt_dropshot: "Dropshot Halus (Bulu Tangkis)",
+  bt_footwork: "Footwork & Split-Step (Bulu Tangkis)",
+  sn_guling_depan: "Guling Depan (Senam Lantai)",
+  sn_guling_belakang: "Guling Belakang (Senam Lantai)",
+  sn_sikap_lilin: "Sikap Lilin (Senam Lantai)",
+  sn_kayang: "Sikap Kayang (Senam Lantai)",
+  sn_keseimbangan: "Sikap Pesawat Terbang (Senam Lantai)",
+  sn_meroda: "Meroda / Cartwheel (Senam Lantai)",
+};
+
+app.get("/api/quiz/models", (_req, res) => {
+  res.json({
+    defaultMode: "auto",
+    relayOrder: PJOK_MODEL_CATALOG.map((m) => m.id),
+    models: PJOK_MODEL_CATALOG,
+  });
+});
+
+app.post("/api/quiz/generate", requireAuthorizedUser, async (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser;
+  const { client: quizAi } = getGeminiClientForSchool(authUser?.schoolId);
+  if (!quizAi) {
+    res.status(503).json({
+      error: "GEMINI_API_KEY belum aktif di server. Periksa pengaturan di Settings > Secrets.",
+    });
+    return;
+  }
+
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const rawTech = String(body.techniqueId ?? "all");
+  const techniqueId = rawTech === "all" ? "all" : PJOK_VALID_TECHNIQUES.has(rawTech) ? rawTech : "passing_bawah";
+  const rawCount = Number(body.count ?? 5);
+  const count = Number.isFinite(rawCount) ? Math.max(1, Math.min(20, Math.round(rawCount))) : 5;
+  const rawDiff = String(body.difficulty ?? "sedang");
+  const difficulty = rawDiff === "mudah" || rawDiff === "sulit" ? rawDiff : "sedang";
+  const rawModelMode = String(body.modelMode ?? "auto");
+  const topicFocus = String(body.topicFocus ?? "").replace(/\s+/g, " ").trim().slice(0, 180);
+  const gradeLevel = String(body.gradeLevel ?? "").replace(/\s+/g, " ").trim().slice(0, 60) || "Kelas 5 (Fase C)";
+
+  const sportLabel =
+    techniqueId === "all"
+      ? "bola voli, sepak bola, bola basket, atletik, bulu tangkis, dan senam lantai"
+      : techniqueId.startsWith("bt_")
+        ? "bulu tangkis"
+        : techniqueId.startsWith("sn_")
+          ? "senam lantai"
+          : techniqueId.startsWith("at_")
+            ? "atletik"
+            : techniqueId.startsWith("bk_")
+              ? "bola basket"
+              : techniqueId.startsWith("sb_")
+                ? "sepak bola"
+                : "bola voli";
+
+  const targetDesc =
+    techniqueId === "all"
+      ? "campuran seimbang antara teknik Bola Voli, Sepak Bola, Bola Basket, Atletik, Bulu Tangkis, dan Senam Lantai sesuai daftar techniqueId"
+      : `khusus teknik ${PJOK_TECHNIQUE_LABELS[techniqueId] || techniqueId} (techniqueId: "${techniqueId}")`;
+
+  const difficultyDesc =
+    difficulty === "mudah"
+      ? "Mudah (konsep dasar untuk pemahaman awal siswa)"
+      : difficulty === "sulit"
+        ? "Sulit / HOTS (analisis kesalahan gerakan, sebab-akibat, dan koreksi teknik)"
+        : "Sedang (aplikasi teknik dan posisi tubuh yang benar)";
+
+  const promptText = [
+    `Buat tepat ${count} soal pilihan ganda PJOK ${sportLabel} dalam Bahasa Indonesia sesuai Kurikulum Merdeka.`,
+    `Jenjang sasaran: ${gradeLevel}.`,
+    `Materi teknik: ${targetDesc}.`,
+    `Tingkat kesulitan: ${difficultyDesc}.`,
+    topicFocus ? `Fokus tambahan dari guru: ${topicFocus}.` : "",
+    "Pastikan setiap soal memiliki tepat 4 pilihan jawaban (options) yang singkat, jelas, tidak ambigu, dan hanya 1 jawaban benar (correctIndex 0-3). Sertakan explanation singkat 1 kalimat.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const defaultOrder = PJOK_MODEL_CATALOG.map((m) => m.id) as string[];
+  const queue =
+    rawModelMode !== "auto" && defaultOrder.includes(rawModelMode)
+      ? [rawModelMode, ...defaultOrder.filter((id) => id !== rawModelMode)]
+      : defaultOrder;
+  const labelMap = new Map<string, string>(PJOK_MODEL_CATALOG.map((m) => [m.id, m.label]));
+
+  const responseSchema = {
+    type: "array",
+    items: {
+      type: "object",
+      properties: {
+        techniqueId: { type: "string", enum: Array.from(PJOK_VALID_TECHNIQUES) },
+        prompt: { type: "string" },
+        options: { type: "array", items: { type: "string" } },
+        correctIndex: { type: "integer" },
+        explanation: { type: "string" },
+      },
+      required: ["techniqueId", "prompt", "options", "correctIndex", "explanation"],
+    },
+  };
+
+  const attempts: Array<{ model: string; label: string; ok: boolean; reason?: string }> = [];
+  let lastReason = "Semua model AI gagal merespons.";
+
+  for (let i = 0; i < queue.length; i++) {
+    const model = queue[i];
+    const label = labelMap.get(model) || model;
+    try {
+      const interaction = await quizAi.interactions.create({
+        model,
+        input: promptText,
+        system_instruction:
+          "Anda adalah guru PJOK Indonesia ahli bola voli, sepak bola, bola basket, atletik, bulu tangkis, dan senam lantai. Keluarkan HANYA array JSON sesuai skema tanpa teks pembuka atau penutup.",
+        store: false,
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema: responseSchema,
+        },
+      });
+      const cleaned = (interaction.output_text || "")
+        .trim()
+        .replace(/^```(?:json)?\s*/i, "")
+        .replace(/\s*```$/i, "")
+        .trim();
+      const parsed = JSON.parse(cleaned) as unknown;
+      const arr = Array.isArray(parsed) ? parsed : [];
+      const questions = arr
+        .slice(0, count)
+        .map((raw) => {
+          const obj = (raw ?? {}) as Record<string, unknown>;
+          const rawT = String(obj.techniqueId ?? "");
+          const tech =
+            techniqueId !== "all"
+              ? techniqueId
+              : PJOK_VALID_TECHNIQUES.has(rawT)
+                ? rawT
+                : "passing_bawah";
+          const prompt = String(obj.prompt ?? "").replace(/\s+/g, " ").trim().slice(0, 420);
+          const options = (Array.isArray(obj.options) ? obj.options : [])
+            .slice(0, 4)
+            .map((o) => String(o ?? "").replace(/\s+/g, " ").trim().slice(0, 180));
+          const idxNum = Number(obj.correctIndex);
+          const correctIndex = Number.isInteger(idxNum) && idxNum >= 0 && idxNum <= 3 ? idxNum : -1;
+          const explanation = String(obj.explanation ?? "").replace(/\s+/g, " ").trim().slice(0, 320);
+          if (!prompt || options.length !== 4 || options.some((o) => !o) || correctIndex === -1) {
+            return null;
+          }
+          return {
+            techniqueId: tech,
+            prompt,
+            options: [options[0], options[1], options[2], options[3]],
+            correctIndex,
+            explanation,
+          };
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null);
+
+      if (questions.length === 0) throw new Error("Format soal JSON tidak valid");
+
+      attempts.push({ model, label, ok: true });
+      res.json({
+        questions,
+        usedModel: model,
+        usedLabel: label,
+        relayedFrom: attempts.filter((a) => !a.ok).map((a) => a.label),
+        attempts,
+      });
+      return;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Gagal menghubungi model";
+      lastReason = msg.includes("429") ? "Limit kuota (429)" : "Gagal merespons";
+      attempts.push({ model, label, ok: false, reason: lastReason });
+      if (msg.includes("API_KEY_INVALID") || msg.includes("403")) break;
+      if (i < queue.length - 1) await delay(200);
+    }
+  }
+
+  res.status(502).json({
+    error: `Estafet AI PJOK belum berhasil (${lastReason}). Silakan coba beberapa saat lagi.`,
+    attempts,
   });
 });
 

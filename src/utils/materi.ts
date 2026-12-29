@@ -296,6 +296,72 @@ export const CURATED_LABS: CuratedLabMeta[] = [
     ],
   },
   {
+    id: "pjok_voli_3d",
+    label: "Lapangan 3D Bola Voli",
+    badge: "3D",
+    mapel: "PJOK",
+    kelasRange: "Kelas 4–6",
+    kelasList: [4, 5, 6],
+    description:
+      "Simulasi lapangan voli 3D interaktif lengkap dengan peraga teknik passing bawah, passing atas, servis, blocking, smash, dan dig.",
+    keywords: ["bola voli", "voli", "passing bawah", "passing atas", "servis", "smash", "blocking"],
+  },
+  {
+    id: "pjok_sepak_bola_3d",
+    label: "Lapangan 3D Sepak Bola",
+    badge: "3D",
+    mapel: "PJOK",
+    kelasRange: "Kelas 3–6",
+    kelasList: [3, 4, 5, 6],
+    description:
+      "Stadion sepak bola 3D interaktif dengan simulasi passing kaki dalam, kontrol bola, shooting, sundulan, throw-in, kiper, dan dribbling.",
+    keywords: ["sepak bola", "futsal", "menendang", "dribbling", "kiper", "sundulan", "gawang"],
+  },
+  {
+    id: "pjok_basket_3d",
+    label: "Lapangan 3D Bola Basket",
+    badge: "3D",
+    mapel: "PJOK",
+    kelasRange: "Kelas 4–6",
+    kelasList: [4, 5, 6],
+    description:
+      "Arena bola basket 3D interaktif untuk belajar chest pass, bounce pass, overhead pass, dribble, shooting, dan lay-up.",
+    keywords: ["bola basket", "basket", "chest pass", "bounce pass", "lay-up", "shooting", "dribble"],
+  },
+  {
+    id: "pjok_badminton_3d",
+    label: "Lapangan 3D Bulu Tangkis",
+    badge: "3D",
+    mapel: "PJOK",
+    kelasRange: "Kelas 4–6",
+    kelasList: [4, 5, 6],
+    description:
+      "Lapangan bulu tangkis 3D interaktif lengkap dengan servis pendek/panjang, lob, smash, dropshot, footwork, dan panduan grip raket.",
+    keywords: ["bulu tangkis", "badminton", "raket", "shuttlecock", "kok", "dropshot", "lob"],
+  },
+  {
+    id: "pjok_atletik_3d",
+    label: "Lintasan 3D Atletik",
+    badge: "3D",
+    mapel: "PJOK",
+    kelasRange: "Kelas 1–6",
+    kelasList: [1, 2, 3, 4, 5, 6],
+    description:
+      "Lintasan atletik 3D interaktif mencakup Kids’ Athletics Lari Formula 1, start jongkok, sprint, estafet, lari gawang, lompat jauh, dan tolak peluru.",
+    keywords: ["atletik", "sprint", "start jongkok", "estafet", "lompat jauh", "tolak peluru", "lari gawang"],
+  },
+  {
+    id: "pjok_senam_3d",
+    label: "Matras 3D Senam Lantai",
+    badge: "3D",
+    mapel: "PJOK",
+    kelasRange: "Kelas 1–6",
+    kelasList: [1, 2, 3, 4, 5, 6],
+    description:
+      "Peraga 3D senam lantai di matras mencakup guling depan, guling belakang, sikap lilin, kayang, sikap pesawat terbang, dan meroda.",
+    keywords: ["senam lantai", "guling depan", "guling belakang", "sikap lilin", "kayang", "meroda", "matras"],
+  },
+  {
     id: "urutan_wudu",
     label: "Urutan Wudu Interaktif",
     badge: "Interaktif",
@@ -326,8 +392,13 @@ export function getCuratedLabMeta(id: MateriLabId | undefined): CuratedLabMeta |
  * Strictly match a topic against curated labs so we NEVER show a mismatched 3D/animation.
  */
 export function detectRecommendedLab(mapel: string, topik: string): MateriLabId {
+  const mapelLower = mapel.toLowerCase();
+  const isPjok = /pjok|jasmani|olahraga/.test(mapelLower);
+  const pool = isPjok
+    ? CURATED_LABS.filter((lab) => lab.mapel.toLowerCase() === "pjok")
+    : CURATED_LABS;
   const haystack = `${mapel} ${topik}`.toLowerCase();
-  for (const lab of CURATED_LABS) {
+  for (const lab of pool) {
     if (lab.keywords.some((kw) => haystack.includes(kw))) {
       return lab.id;
     }
@@ -380,96 +451,97 @@ export function buildMateriPrompts(params: MateriParams): { system: string; prom
   const quizTarget = isSimple ? 1 : totalSlides >= 10 ? 3 : totalSlides >= 7 ? 2 : 1;
 
   const system = isSimple
-    ? `Anda adalah guru SD yang jago merangkum pelajaran menjadi slide presentasi RINGKAS, CERIA, dan SANGAT MUDAH DIPAHAMI anak SD.
+    ? `Anda adalah guru SD kreatif sekaligus desainer presentasi kelas yang merangkum pelajaran menjadi slide RINGKAS, MENARIK, CERIA, dan MUDAH DIBACA dari bangku belakang.
 Keluarkan HANYA objek JSON valid tanpa teks pengantar/penutup di luar JSON.`
-    : `Anda adalah desainer pembelajaran SD (Kurikulum Merdeka & Deep Learning) sekaligus penulis naskah guru presenter yang ramah, hangat, dan sangat teliti secara ilmiah.
+    : `Anda adalah desainer presentasi pembelajaran SD (Kurikulum Merdeka & Deep Learning) sekaligus penulis naskah guru presenter yang kreatif, hangat, visual, dan akurat secara ilmiah.
 Keluarkan HANYA objek JSON valid tanpa teks pengantar/penutup di luar JSON.`;
 
   const prompt = isSimple
-    ? `Susun materi ajar interaktif versi SEDERHANA berbentuk slide presentasi kelas SD yang RINGKAS, padat, ramah anak, dan cepat dipahami dalam 1 sesi singkat.
+    ? `Susun materi ajar interaktif versi SEDERHANA berbentuk slide presentasi kelas SD yang RINGKAS, MENARIK, padat, ramah anak, dan siap ditayangkan di proyektor kelas.
 
 Identitas Materi:
 - Mata Pelajaran: ${params.mapel}
 - Kelas / Fase: Kelas ${params.kelas} (${params.fase})
 - Topik / Materi: ${params.topik}
 - Target Jumlah Slide: ${totalSlides} slide
-- Mode Konten: SEDERHANA (ringkas, kalimat pendek, langsung ke inti, tidak bertele-tele)
+- Mode Konten: SEDERHANA (ringkas, kalimat pendek, langsung ke inti, visual & memancing rasa ingin tahu)
 - Gaya Bahasa: ${faseGuide}
-${labInfo ? `- Lab Interaktif Tersedia yang COCOK dengan topik ini: "${labInfo.label}" (id: "${labInfo.id}"). Sertakan 1 slide kind "visual" yang mengajak siswa mencoba lab interaktif ini.` : "- Tidak ada lab 3D bawaan khusus untuk topik ini. JANGAN mengarang animasi 3D palsu; pada slide kind \"visual\", susun diagram alur ringkas berisi 3 langkah melalui properti \"flowSteps\"."}
+${labInfo ? `- Lab Interaktif Tersedia yang COCOK dengan topik ini: "${labInfo.label}" (id: "${labInfo.id}"). Sertakan 1 slide kind "visual" yang mengajak siswa mencoba lab interaktif ini.` : "- Tidak ada lab 3D bawaan khusus untuk topik ini. JANGAN mengarang animasi 3D palsu; pada slide kind \"visual\", susun diagram alur ringkas berisi 3 langkah menarik melalui properti \"flowSteps\"."}
 ${params.catatan.trim() ? `- Catatan Guru: ${params.catatan.trim()}` : ""}
 
 Struktur Wajib JSON:
 {
-  "title": "Judul presentasi singkat, ceria, dan mudah diingat",
+  "title": "Judul presentasi kreatif, ceria, dan bikin siswa penasaran",
   "slides": [
     {
       "kind": "cover | tujuan | materi | contoh | visual | rangkuman | kuis",
-      "title": "Judul slide singkat (maks 7 kata)",
+      "title": "Judul slide memikat & aktif (maks 7 kata, hindari judul kaku seperti 'Materi 1')",
       "bullets": [
-        "Poin 1 singkat (8–14 kata, langsung ke inti)",
-        "Poin 2 singkat beserta contoh sederhana sehari-hari",
-        "Poin 3 opsional (ringkas & mudah diingat)"
+        "Poin 1 padat & menarik (8–14 kata, langsung ke inti tanpa bertele-tele)",
+        "Poin 2 dengan contoh konkret sehari-hari di rumah atau sekolah",
+        "Poin 3 opsional (fakta seru atau tips mudah diingat)"
       ],
-      "highlight": "1 kalimat pendek yang paling penting diingat",
-      "narration": "Naskah lisan santai 2–3 kalimat hangat dan jelas untuk dibacakan Bu/Pak Guru kepada siswa SD.",
+      "highlight": "1 kalimat emas yang paling mudah diingat siswa",
+      "narration": "Naskah lisan santai 2–3 kalimat hangat, antusias, dan jelas untuk dibacakan Bu/Pak Guru kepada siswa SD.",
       "sceneLayout": "process | cycle | timeline | compare",
       "flowSteps": [
-        { "label": "Tahap singkat", "role": "Peran singkat (opsional)", "detail": "Penjelasan 1 kalimat sederhana" }
+        { "label": "Tahap singkat", "role": "Peran singkat (opsional)", "detail": "Penjelasan 1 kalimat sederhana & hidup" }
       ],
-      "revealCard": { "question": "1 pertanyaan tebak-tebakan ringan (cukup 1 slide saja)", "answer": "Jawaban singkat & ceria" },
+      "revealCard": { "question": "1 pertanyaan tebak-tebakan seru (cukup 1 slide saja)", "answer": "Jawaban singkat, tepat, & ceria" },
       "quiz": {
-        "question": "Wajib diisi jika kind === 'kuis' (pertanyaan sederhana & jelas)",
+        "question": "Wajib diisi jika kind === 'kuis' (pertanyaan sederhana, kontekstual, & jelas)",
         "options": ["Pilihan A", "Pilihan B", "Pilihan C", "Pilihan D"],
         "answerIndex": 0,
-        "explanation": "Penjelasan singkat 1–2 kalimat yang ramah anak"
+        "explanation": "Penjelasan singkat 1–2 kalimat yang ramah anak dan membesarkan hati"
       }
     }
   ]
 }
 
 Aturan Penting Mode Sederhana:
-1. Buat tepat ${totalSlides} slide dengan alur ringkas: cover -> tujuan (opsional jika >=6 slide) -> materi inti -> contoh/visual -> rangkuman -> ${quizTarget} slide kuis mudah di akhir (answerIndex 0-3, tepat 1 benar).
-2. Setiap slide isi berisi HANYA 2–3 poin bullets pendek (bukan paragraf panjang), kalimat sederhana yang langsung bisa dibaca siswa dari bangku belakang.
-3. Cukup 1 slide memiliki "revealCard" ringan agar kelas tetap aktif.
-4. Untuk slide kind "visual", isi "flowSteps" berisi 3 langkah singkat (dan pilih "sceneLayout" yang pas). Untuk slide lain, hilangkan "flowSteps".
-5. Untuk slide selain "kuis", hilangkan properti "quiz".
-6. Pastikan fakta akurat sesuai Kurikulum Merdeka SD Indonesia.
-7. Narasi guru tidak boleh mengandung simbol markdown seperti **, *, atau #.`
-    : `Susun materi ajar interaktif berbentuk slide presentasi kelas SD yang SANGAT LENGKAP, MENDALAM, kaya contoh nyata Indonesia, dan siap langsung diajarkan di depan kelas tanpa guru perlu menambah bahan dasar lagi.
+1. Buat tepat ${totalSlides} slide dengan alur hidup: cover -> tujuan (opsional jika >=6 slide) -> materi inti -> contoh/visual -> rangkuman -> ${quizTarget} slide kuis seru di akhir (answerIndex 0-3, tepat 1 benar).
+2. Setiap slide isi berisi HANYA 2–3 poin bullets pendek dan enak dipindai di proyektor (tanpa paragraf panjang, tanpa tanda bintang/markdown).
+3. Judul setiap slide harus terasa seperti cerita/penemuan (contoh: "Kenapa Langit Berubah Warna?", bukan "Pengertian Langit").
+4. Cukup 1 slide memiliki "revealCard" ringan agar siswa aktif menebak dan tertawa bersama.
+5. Untuk slide kind "visual", isi "flowSteps" berisi 3 langkah singkat (dan pilih "sceneLayout" yang pas: "cycle", "timeline", "compare", atau "process"). Untuk slide lain, hilangkan "flowSteps".
+6. Untuk slide selain "kuis", hilangkan properti "quiz".
+7. Pastikan fakta akurat sesuai Kurikulum Merdeka SD Indonesia.
+8. Narasi guru tidak boleh mengandung simbol markdown seperti **, *, atau #.`
+    : `Susun materi ajar interaktif berbentuk slide presentasi kelas SD yang SANGAT MENARIK, VISUAL, LENGKAP, kaya analogi & contoh nyata Indonesia, dan siap langsung diajarkan di proyektor tanpa terasa seperti buku teks kaku.
 
 Identitas Materi:
 - Mata Pelajaran: ${params.mapel}
 - Kelas / Fase: Kelas ${params.kelas} (${params.fase})
 - Topik / Materi: ${params.topik}
 - Target Jumlah Slide: ${totalSlides} slide
-- Mode Konten: LENGKAP (mendalam, kaya contoh nyata, tips & miskonsepsi)
+- Mode Konten: LENGKAP (mendalam, komunikatif, memikat rasa ingin tahu, kaya contoh nyata & pelurusan miskonsepsi)
 - Gaya Bahasa: ${faseGuide}
-${labInfo ? `- Lab Interaktif Tersedia yang COCOK dengan topik ini: "${labInfo.label}" (id: "${labInfo.id}"). Sertakan 1 slide kind "visual" yang mengajak siswa mencoba lab interaktif ini.` : "- Tidak ada lab 3D bawaan khusus untuk topik ini. JANGAN mengarang animasi 3D palsu; pada slide kind \"visual\", susun diagram alur/tahapan atau perbandingan lengkap melalui properti \"flowSteps\"."}
+${labInfo ? `- Lab Interaktif Tersedia yang COCOK dengan topik ini: "${labInfo.label}" (id: "${labInfo.id}"). Sertakan 1 slide kind "visual" yang mengajak siswa bereksplorasi langsung di lab interaktif ini.` : "- Tidak ada lab 3D bawaan khusus untuk topik ini. JANGAN mengarang animasi 3D palsu; pada slide kind \"visual\", susun diagram alur/tahapan atau perbandingan lengkap melalui properti \"flowSteps\"."}
 ${params.catatan.trim() ? `- Catatan Guru: ${params.catatan.trim()}` : ""}
 
 Struktur Wajib JSON:
 {
-  "title": "Judul presentasi menarik, hangat, dan menggugah rasa ingin tahu siswa SD",
+  "title": "Judul presentasi memikat, hangat, dan menggugah rasa ingin tahu siswa SD",
   "slides": [
     {
       "kind": "cover | tujuan | materi | contoh | visual | rangkuman | kuis",
-      "title": "Judul slide singkat & jelas (maks 9 kata)",
+      "title": "Judul slide aktif & menggugah (maks 9 kata, hindari judul kaku)",
       "bullets": [
-        "Poin 1: pengertian atau konsep inti yang jelas beserta alasan mengapa/bagaimana",
-        "Poin 2: ciri, bagian, atau langkah penting dengan istilah kunci yang dijelaskan ramah anak",
-        "Poin 3: contoh nyata dari kehidupan sehari-hari siswa Indonesia (rumah, sekolah, alam sekitar)",
-        "Poin 4: tips mengingat mudah atau kesalahan umum yang sering keliru beserta pelurusannya",
-        "Poin 5 (opsional): kaitan dengan pelajaran lain atau pesan karakter Pancasila"
+        "Poin 1: Konsep inti yang dijelaskan dengan bahasa segar & analogi yang akrab bagi anak",
+        "Poin 2: Ciri utama, bagian, atau langkah penting yang disusun runtut & mudah dicerna",
+        "Poin 3: Contoh nyata di Indonesia (rumah, pasar, kebun, sekolah, atau budaya sekitar)",
+        "Poin 4: Tips menghafal cepat atau meluruskan kesalahan umum yang sering terjadi",
+        "Poin 5 (opsional): Fakta unik ('Tahukah kamu?') atau pesan karakter Pancasila"
       ],
-      "highlight": "Inti materi / rumus / pesan emas 1–2 kalimat yang wajib diingat siswa",
-      "narration": "Naskah lisan alami 4–7 kalimat yang tenang, hangat, runtut, dan tidak tergesa-gesa untuk dibacakan oleh guru kepada siswa di kelas. Sapa ramah atau ajak apersepsi, jelaskan konsep dengan analogi sederhana yang dekat dengan anak, selipkan 1 pertanyaan pemantik ke kelas, dan tutup dengan transisi lembut ke slide berikutnya.",
+      "highlight": "Pesan emas / rumus mudah / inti penemuan 1–2 kalimat yang wajib diingat siswa",
+      "narration": "Naskah lisan alami 4–6 kalimat yang hangat, antusias, dan mengalir seperti guru favorit SD. Mulai dengan sapaan/apersepsi singkat, jelaskan memakai analogi dekat dengan dunia anak, selipkan 1 pertanyaan pemantik, dan tutup dengan transisi mulus ke slide berikutnya.",
       "sceneLayout": "process | cycle | timeline | compare",
       "flowSteps": [
         { "label": "Tahap/Bagian singkat", "role": "Peran singkat (opsional)", "detail": "Penjelasan 1–2 kalimat jelas ramah anak" }
       ],
-      "revealCard": { "question": "Pertanyaan pemantik/tebak-tebakan seru untuk diskusi kelas", "answer": "Jawaban lengkap beserta alasan singkat yang mudah dicerna" },
+      "revealCard": { "question": "Pertanyaan tebak-tebakan/pemantik seru untuk diskusi kelas", "answer": "Jawaban memuaskan beserta alasan singkat yang mudah dicerna" },
       "quiz": {
-        "question": "Wajib diisi jika kind === 'kuis' (uji pemahaman & penerapan sederhana, bukan hafalan kosong)",
+        "question": "Wajib diisi jika kind === 'kuis' (uji pemahaman lewat cerita pendek/situasi nyata, bukan hafalan kering)",
         "options": ["Pilihan A", "Pilihan B", "Pilihan C", "Pilihan D"],
         "answerIndex": 0,
         "explanation": "Penjelasan lengkap, ramah, dan mendidik mengapa jawaban tersebut benar serta meluruskan miskonsepsi pilihan lain"
@@ -479,13 +551,14 @@ Struktur Wajib JSON:
 }
 
 Aturan Penting:
-1. Buat tepat ${totalSlides} slide dengan alur utuh: cover (apersepsi menarik + 2-3 kalimat pengait) -> tujuan (tujuan belajar terukur & manfaat bagi kehidupan) -> 2–5 slide materi inti yang berurutan dari mudah ke kompleks -> contoh (studi kasus nyata Indonesia + langkah analisis) -> visual (lab/diagram alur interaktif) -> rangkuman (poin kunci + tantangan refleksi/praktik di rumah) -> ${quizTarget} slide kuis interaktif di akhir (answerIndex adalah angka 0-3, TEPAT 1 jawaban benar).
-2. Setiap slide "materi", "contoh", dan "rangkuman" WAJIB berisi 4–5 poin bullets yang benar-benar substantif, lengkap, dan informatif (BUKAN frasa 3 kata). Pastikan ada pengertian, ciri/unsur, cara kerja/langkah, contoh nyata, dan tips penting/miskonsepsi.
-3. Wajib sertakan "highlight" yang kuat pada setiap slide "cover", "tujuan", "materi", "contoh", dan "rangkuman", serta selipkan "revealCard" pada minimal ${totalSlides >= 8 ? 3 : 2} slide agar siswa aktif menebak dan berdiskusi.
-4. Untuk slide kind "visual" (dan boleh juga 1 slide "materi" bertahap), WAJIB isi "flowSteps" berisi 3–5 langkah/tahap lengkap dan pilih "sceneLayout" paling cocok ("cycle" untuk daur/siklus berputar, "timeline" untuk urutan sejarah/tata cara/gerak bertahap, "compare" untuk perbedaan/jenis/klasifikasi, atau "process" untuk alur sebab-akibat). Untuk slide lain, hilangkan "flowSteps".
-5. Untuk slide selain "kuis", kosongkan/hilangkan properti "quiz".
-6. Semua fakta ilmiah, matematis, agama, Pancasila, dan istilah harus 100% akurat sesuai Kurikulum Merdeka SD Indonesia.
-7. Narasi guru tidak boleh mengandung simbol markdown seperti **, *, atau #; gunakan tanda baca titik, koma, dan tanda tanya yang rapi agar intonasi suara terdengar tenang dan alami.`.trim();
+1. Buat tepat ${totalSlides} slide dengan alur bercerita yang utuh: cover (pengait seru + rasa ingin tahu) -> tujuan (apa yang akan dikuasai & manfaat nyatanya) -> 2–5 slide materi inti berurutan dari mudah ke mendalam -> contoh (studi kasus nyata Indonesia yang dekat dengan siswa) -> visual (lab/diagram alur interaktif) -> rangkuman (intisari + tantangan praktik seru di rumah) -> ${quizTarget} slide kuis interaktif di akhir (answerIndex angka 0-3, TEPAT 1 jawaban benar).
+2. Variasikan sudut pandang tiap slide agar tidak monoton: gunakan analogi, perbandingan, cerita singkat, fakta unik, dan ajakan gerak/diskusi singkat.
+3. Setiap slide "materi", "contoh", dan "rangkuman" berisi 4 poin bullets yang padat-berisi (12–22 kata per poin agar tetap rapi & besar saat tampil di proyektor, tanpa simbol markdown ** atau *).
+4. Wajib sertakan "highlight" kuat pada setiap slide "cover", "tujuan", "materi", "contoh", dan "rangkuman", serta selipkan "revealCard" pada minimal ${totalSlides >= 8 ? 3 : 2} slide agar kelas aktif menebak dan berdiskusi.
+5. Untuk slide kind "visual" (dan boleh juga 1 slide "materi" bertahap), WAJIB isi "flowSteps" berisi 3–5 langkah/tahap lengkap dan pilih "sceneLayout" paling cocok ("cycle" untuk daur/siklus berputar, "timeline" untuk urutan sejarah/tata cara/gerak bertahap, "compare" untuk perbedaan/jenis/klasifikasi, atau "process" untuk alur sebab-akibat). Untuk slide lain, hilangkan "flowSteps".
+6. Untuk slide selain "kuis", kosongkan/hilangkan properti "quiz".
+7. Semua fakta ilmiah, matematis, agama, Pancasila, budaya, dan istilah harus 100% akurat sesuai Kurikulum Merdeka SD Indonesia.
+8. Narasi guru tidak boleh mengandung simbol markdown seperti **, *, atau #; gunakan tanda baca titik, koma, dan tanda tanya yang rapi agar intonasi suara terdengar tenang dan alami.`.trim();
 
   return { system, prompt };
 }

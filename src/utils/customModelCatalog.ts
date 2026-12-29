@@ -1390,4 +1390,272 @@ export const CURATED_MODEL_CATALOG: Record<string, CuratedModelEntry> = {
       { key: "gold", label: "Rumah Kompas", role: "Casing Pelindung", summary: "Badan luar kompas tempat seluruh komponen penunjuk arah tersimpan rapi." },
     ],
   },
+  "angklung.glb": {
+    title: "Angklung (Alat Musik Bambu Jawa Barat)",
+    topic: "Alat Musik Nusantara",
+    mapel: "Seni Budaya",
+    kelasList: [1, 2, 3, 4, 5, 6],
+    description:
+      "Model 3D alat musik tradisional angklung khas Jawa Barat yang terbuat dari tabung bambu dan dimainkan dengan cara digoyangkan.",
+    funFact:
+      "Angklung diakui UNESCO sebagai Warisan Budaya Takbenda Kemanusiaan sejak tahun 2010.",
+    parts: [
+      { key: "tabung", label: "Tabung Bambu", role: "Penghasil Nada", summary: "Tabung berlubang dengan panjang berbeda yang bergetar menghasilkan bunyi khas saat digoyangkan." },
+      { key: "rangka", label: "Rangka (Ancak)", role: "Penyangga Tabung", summary: "Bingkai bambu pengikat agar tabung tetap tegak dan mudah digenggam tangan." },
+      { key: "dasar", label: "Tabung Dasar", role: "Pengunci Getaran", summary: "Bagian bawah tempat ujung tabung bambu berayun dan membentur untuk menghasilkan bunyi." },
+    ],
+  },
+  "anklung_java.glb": {
+    title: "Set Angklung Tradisional Jawa",
+    topic: "Alat Musik Nusantara",
+    mapel: "Seni Budaya",
+    kelasList: [3, 4, 5, 6],
+    description:
+      "Model 3D susunan angklung bernada lengkap untuk mengenali perbedaan panjang tabung bambu terhadap tinggi-rendah nada.",
+    funFact:
+      "Semakin pendek tabung bambu pada angklung, semakin tinggi nada yang dihasilkan saat digoyangkan.",
+    parts: [
+      { key: "besar", label: "Angklung Besar", role: "Nada Rendah", summary: "Memiliki tabung bambu panjang dan lebar yang menghasilkan suara rendah dan berat." },
+      { key: "kecil", label: "Angklung Kecil", role: "Nada Tinggi", summary: "Memiliki tabung bambu pendek dan ramping yang menghasilkan suara nyaring dan tinggi." },
+      { key: "stand", label: "Penyangga Set", role: "Rangka Pajang", summary: "Menata deretan angklung berurutan dari nada rendah ke tinggi agar mudah dimainkan." },
+    ],
+  },
+  "gamelan_jawa.glb": {
+    title: "Gamelan Jawa (Ensemble Tradisional)",
+    topic: "Alat Musik Nusantara",
+    mapel: "Seni Budaya",
+    kelasList: [3, 4, 5, 6],
+    description:
+      "Model 3D seperangkat gamelan Jawa lengkap untuk mengenali alat musik pukul berbahan logam dan kayu seperti saron, bonang, dan gong.",
+    funFact:
+      "Permainan gamelan mengajarkan kebersamaan karena setiap pemain saling menyelaraskan irama.",
+    parts: [
+      { key: "gong", label: "Gong", role: "Penutup Irama", summary: "Instrumen logam besar gantung yang berbunyi paling dalam sebagai penanda akhir kalimat lagu." },
+      { key: "saron", label: "Saron & Bilah", role: "Melodi Pokok", summary: "Deretan bilah logam di atas rancakan kayu yang dipukul untuk memainkan melodi utama." },
+      { key: "bonang", label: "Bonang / Kenong", role: "Pengiring Ritme", summary: "Deretan periuk logam kecil yang memperkaya harmoni dan memberi aba-aba tempo." },
+    ],
+  },
+  "sasando.glb": {
+    title: "Sasando (Alat Musik Petik NTT)",
+    topic: "Alat Musik Nusantara",
+    mapel: "Seni Budaya",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D alat musik petik tradisional asal Pulau Rote, Nusa Tenggara Timur, dengan wadah resonansi unik dari anyaman daun lontar.",
+    funFact:
+      "Kata sasando berasal dari bahasa Rote 'sasandu' yang berarti alat yang bergetar atau berbunyi.",
+    parts: [
+      { key: "lontar", label: "Haik (Daun Lontar)", role: "Resonator Alami", summary: "Wadah setengah lingkaran dari anyaman daun lontar yang memperkeras gema suara petikan senar." },
+      { key: "bambu", label: "Tabung Bambu", role: "Badan Tengah", summary: "Silinder bambu di pusat sasando tempat kawat senar dipasang melingkar." },
+      { key: "senar", label: "Dawai / Senar", role: "Sumber Bunyi", summary: "Kawat halus yang dipetik jari untuk menghasilkan alunan nada lembut khas Nusa Tenggara Timur." },
+    ],
+  },
+  "low-poly_3d_abacussempoa.glb": {
+    title: "Sempoa (Alat Hitung Klasik)",
+    topic: "Bilangan & Pengukuran",
+    mapel: "Matematika",
+    kelasList: [1, 2, 3],
+    description:
+      "Model 3D sempoa dengan manik-manik geser untuk memvisualisasikan nilai tempat satuan, puluhan, ratusan, serta operasi tambah-kurang.",
+    funFact:
+      "Sempoa merupakan salah satu alat hitung tertua di dunia yang masih dipakai untuk melatih ketangkasan berhitung.",
+    parts: [
+      { key: "bingkai", label: "Bingkai Luar", role: "Penyangga", summary: "Rangka kotak yang memegang deretan batang tempat manik-manik digeser." },
+      { key: "tiang", label: "Batang Nilai Tempat", role: "Satuan–Ratusan", summary: "Tiap batang mewakili satu nilai tempat mulai dari satuan, puluhan, hingga ratusan." },
+      { key: "manik", label: "Manik Hitung", role: "Penanda Angka", summary: "Biji hitung yang digeser ke kiri atau kanan untuk menjumlahkan dan mengurangkan bilangan." },
+    ],
+  },
+  "retro_soroban_-_japanese_abacus.glb": {
+    title: "Soroban (Sempoa Jepang)",
+    topic: "Bilangan & Pengukuran",
+    mapel: "Matematika",
+    kelasList: [2, 3, 4],
+    description:
+      "Model 3D soroban dengan pembagian 1 manik atas (nilai 5) dan 4 manik bawah (nilai 1) untuk latihan aritmetika cepat.",
+    funFact:
+      "Setiap tiang pada soroban mampu mewakili satu digit angka dari 0 hingga 9 secara sangat ringkas.",
+    parts: [
+      { key: "atas", label: "Manik Atas (Lima)", role: "Nilai 5", summary: "Satu manik di atas garis tengah yang bernilai 5 saat digeser menempel ke pembatas." },
+      { key: "bawah", label: "Manik Bawah (Satu)", role: "Nilai 1", summary: "Empat manik di bawah pembatas yang masing-masing bernilai 1." },
+      { key: "pembatas", label: "Palang Pembatas", role: "Garis Baca", summary: "Balok tengah tempat manik bernilai aktif menempel untuk dibaca sebagai angka." },
+    ],
+  },
+  "matematika.glb": {
+    title: "Blok & Simbol Matematika 3D",
+    topic: "Bilangan & Pengukuran",
+    mapel: "Matematika",
+    kelasList: [3, 4, 5, 6],
+    description:
+      "Model 3D alat peraga simbol dan bentuk matematika untuk membantu pemahaman operasi hitung dan konsep ruang.",
+    funFact:
+      "Mengamati bentuk matematika dalam ruang 3D membantu otak memahami pola dan simetri lebih mudah.",
+    parts: [
+      { key: "simbol", label: "Simbol Operasi", role: "+, −, ×, ÷", summary: "Mengenalkan tanda dasar penjumlahan, pengurangan, perkalian, dan pembagian." },
+      { key: "bangun", label: "Bentuk Geometri", role: "Visual Ruang", summary: "Memperlihatkan sisi, rusuk, dan simetri benda secara langsung dari segala arah." },
+    ],
+  },
+  "pizza.glb": {
+    title: "Pizza Pecahan Visual 3D",
+    topic: "Bilangan & Pengukuran",
+    mapel: "Matematika",
+    kelasList: [2, 3, 4, 5],
+    description:
+      "Model 3D potongan pizza untuk mempermudah pemahaman konsep pecahan sederhana seperti 1/2, 1/4, dan 1/8 secara menyenangkan.",
+    funFact:
+      "Membagi satu benda utuh menjadi beberapa potongan sama besar adalah cara paling mudah memahami pembilang dan penyebut.",
+    parts: [
+      { key: "utuh", label: "Lingkaran Utuh", role: "Nilai 1", summary: "Satu loyang pizza penuh mewakili bilangan utuh (1/1) sebelum dibagi." },
+      { key: "potongan", label: "Potongan Juring", role: "Bagian Pecahan", summary: "Setiap irisan sama besar membantu siswa menghitung pembilang dari total penyebut." },
+    ],
+  },
+  "scales.glb": {
+    title: "Timbangan Neraca (Pengukuran Berat)",
+    topic: "Bilangan & Pengukuran",
+    mapel: "Matematika",
+    kelasList: [2, 3, 4, 5],
+    description:
+      "Model 3D timbangan neraca dua lengan untuk membandingkan massa benda lebih berat, lebih ringan, dan sama berat.",
+    funFact:
+      "Jika kedua sisi timbangan berada pada tinggi yang sejajar, artinya kedua benda memiliki berat yang sama.",
+    parts: [
+      { key: "piring", label: "Piringan Timbang", role: "Tempat Benda", summary: "Dua wadah kanan dan kiri untuk meletakkan benda yang dibandingkan massanya." },
+      { key: "lengan", label: "Lengan Neraca", role: "Penyeimbang", summary: "Batang melintang yang miring ke sisi lebih berat dan mendatar saat seimbang." },
+      { key: "poros", label: "Tiang Poros", role: "Titik Tumpu", summary: "Penyangga tengah agar kedua lengan dapat bergerak naik turun dengan bebas." },
+    ],
+  },
+  "bangun_ruang_balok.glb": {
+    title: "Bangun Ruang Balok 3D",
+    topic: "Bangun Ruang",
+    mapel: "Matematika",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D bangun ruang balok untuk mengamati 6 sisi persegi panjang, 12 rusuk, 8 titik sudut, serta konsep volume (p × l × t).",
+    funFact:
+      "Berbeda dari kubus yang semua sisinya sama panjang, balok memiliki tiga pasangan sisi berhadapan yang sama besar.",
+    parts: [
+      { key: "sisi", label: "Sisi Balok (6)", role: "Permukaan Bidang", summary: "Enam bidang datar berbentuk persegi panjang yang berpasangan sama besar." },
+      { key: "rusuk", label: "Rusuk (12)", role: "Panjang, Lebar, Tinggi", summary: "Dua belas garis pertemuan antarsisi yang membentuk ukuran panjang, lebar, dan tinggi." },
+      { key: "sudut", label: "Titik Sudut (8)", role: "Pojok Pertemuan", summary: "Delapan titik siku tempat tiga rusuk bertemu membentuk sudut 90 derajat." },
+    ],
+  },
+  "limas_alas_segiempat.glb": {
+    title: "Bangun Ruang Limas Segiempat 3D",
+    topic: "Bangun Ruang",
+    mapel: "Matematika",
+    kelasList: [5, 6],
+    description:
+      "Model 3D limas alas segiempat dengan 5 sisi (1 alas + 4 sisi tegak segitiga), 8 rusuk, dan 5 titik sudut termasuk titik puncak.",
+    funFact:
+      "Bentuk piramida kuno di Mesir merupakan contoh nyata bangunan raksasa berbentuk limas segiempat.",
+    parts: [
+      { key: "alas", label: "Alas Segiempat", role: "Dasar Bangun", summary: "Bidang bawah berbentuk persegi atau persegi panjang sebagai penopang limas." },
+      { key: "tegak", label: "Sisi Tegak (4)", role: "Segitiga Samping", summary: "Empat bidang segitiga yang menyatu ke atas menuju satu titik puncak." },
+      { key: "puncak", label: "Titik Puncak", role: "Ujung Atas", summary: "Satu titik pertemuan paling atas dari seluruh sisi tegak limas." },
+    ],
+  },
+  "monumen_nasional__monas.glb": {
+    title: "Monumen Nasional (Monas)",
+    topic: "Kebangsaan & Budaya",
+    mapel: "Pendidikan Pancasila",
+    kelasList: [3, 4, 5, 6],
+    description:
+      "Model 3D Monumen Nasional di Jakarta sebagai simbol perjuangan kemerdekaan Indonesia dan kebanggaan persatuan bangsa.",
+    funFact:
+      "Tinggi total Monas adalah 132 meter dengan lidah api berlapis emas di puncaknya.",
+    parts: [
+      { key: "api", label: "Lidah Api Emas", role: "Simbol Semangat", summary: "Melambangkan semangat perjuangan rakyat Indonesia yang tak pernah padam." },
+      { key: "tugu", label: "Tugu / Obelisk", role: "Pelataran Puncak", summary: "Menara menjulang setinggi 117,7 meter yang melambangkan lingga (keberanian)." },
+      { key: "cawan", label: "Cawan Monas", role: "Museum Sejarah", summary: "Bangunan bawah berbentuk cawan yang menyimpan diorama sejarah perjuangan bangsa." },
+    ],
+  },
+  "rumah_gadang_sumatra_barat_indonesia.glb": {
+    title: "Rumah Gadang (Sumatera Barat)",
+    topic: "Kebangsaan & Budaya",
+    mapel: "Pendidikan Pancasila",
+    kelasList: [3, 4, 5, 6],
+    description:
+      "Model 3D rumah adat Minangkabau dengan atap gonjong melengkung untuk mengenali keberagaman budaya Nusantara dan Bhinneka Tunggal Ika.",
+    funFact:
+      "Bentuk atap gonjong Rumah Gadang yang runcing ke atas menyerupai tanduk kerbau dan tahan terhadap hujan lebat.",
+    parts: [
+      { key: "gonjong", label: "Atap Gonjong", role: "Ciri Khas", summary: "Atap melengkung runcing menyerupai tanduk kerbau agar air hujan cepat mengalir turun." },
+      { key: "dinding", label: "Dinding Ukiran", role: "Seni Budaya", summary: "Dinding kayu berukir motif alam khas Minangkabau yang sarat makna kebaikan." },
+      { key: "panggung", label: "Tiang Panggung", role: "Tahan Gempa", summary: "Konstruksi rumah panggung dengan tiang bertumpu pada batu datar agar lentur saat gempa." },
+    ],
+  },
+  "holy_kaaba_-_mecca_-_low_poly.glb": {
+    title: "Ka'bah di Masjidil Haram",
+    topic: "Ibadah & Sejarah Islam",
+    mapel: "PAI",
+    kelasList: [1, 2, 3, 4, 5, 6],
+    description:
+      "Model 3D bangunan Ka'bah di Makkah sebagai arah kiblat umat Islam saat salat dan pusat pelaksanaan ibadah haji dan umrah.",
+    funFact:
+      "Ka'bah berbentuk kubus dan diselimuti kain penutup berwarna hitam bersulam emas yang disebut kiswah.",
+    parts: [
+      { key: "kiswah", label: "Kiswah", role: "Kain Penutup", summary: "Kain hitam berhias kaligrafi emas yang menutupi seluruh dinding Ka'bah." },
+      { key: "dinding", label: "Dinding Kubus", role: "Arah Kiblat", summary: "Struktur batu berbentuk kubus tempat umat Islam di seluruh dunia menghadap saat salat." },
+      { key: "pintu", label: "Pintu Ka'bah", role: "Sisi Timur", summary: "Pintu berlapis emas pada sisi timur bangunan yang dibuka pada waktu tertentu." },
+    ],
+  },
+  "mosque.glb": {
+    title: "Arsitektur Masjid",
+    topic: "Ibadah & Sejarah Islam",
+    mapel: "PAI",
+    kelasList: [1, 2, 3, 4, 5, 6],
+    description:
+      "Model 3D bangunan masjid lengkap dengan kubah dan menara untuk mengenalkan fungsi masjid sebagai tempat ibadah dan kegiatan umat.",
+    funFact:
+      "Menara masjid sejak dahulu digunakan agar suara azan dapat terdengar jelas ke wilayah sekitar.",
+    parts: [
+      { key: "kubah", label: "Kubah", role: "Atap Utama", summary: "Atap melengkung yang membantu ruang salat terasa sejuk dan gema suara jelas." },
+      { key: "menara", label: "Menara Azan", role: "Penanda Waktu", summary: "Bangunan tinggi tempat pengeras suara azan dipasang untuk memanggil jemaah." },
+      { key: "ruang", label: "Ruang Salat", role: "Tempat Ibadah", summary: "Aula utama yang menghadap kiblat tempat pelaksanaan salat berjemaah." },
+    ],
+  },
+  "muslim_prayer_islam_salah.glb": {
+    title: "Gerakan Salat (Peraga Ibadah)",
+    topic: "Ibadah & Sejarah Islam",
+    mapel: "PAI",
+    kelasList: [1, 2, 3, 4, 5, 6],
+    description:
+      "Model 3D peraga posisi gerakan salat untuk membantu siswa memahami tata cara beribadah dengan tertib dan benar.",
+    funFact:
+      "Salat lima waktu dilaksanakan secara teratur setiap hari mulai dari Subuh, Zuhur, Asar, Magrib, hingga Isya.",
+    parts: [
+      { key: "postur", label: "Postur Gerakan", role: "Rukun Salat", summary: "Memperagakan posisi tubuh yang tertib dan tenang agar ibadah dilaksanakan dengan tumakninah." },
+      { key: "arah", label: "Arah Kiblat", role: "Fokus Ibadah", summary: "Menghadap kiblat dengan khusyuk sebagai bentuk ketaatan dalam beribadah." },
+    ],
+  },
+  "anatomi_mata_eye_anatomy.glb": {
+    title: "Anatomi Mata (Indra Penglihatan)",
+    topic: "Tubuh Manusia",
+    mapel: "IPAS",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D bola mata manusia untuk mengamati kornea, iris, pupil, lensa mata, serta retina tempat bayangan benda ditangkap.",
+    funFact:
+      "Otot mata termasuk otot paling aktif di tubuh manusia karena berkedip dan fokus ribuan kali setiap hari.",
+    parts: [
+      { key: "cornea", label: "Kornea", role: "Pelindung Depan", summary: "Lapisan bening terluar tempat cahaya pertama kali masuk ke bola mata." },
+      { key: "iris", label: "Iris & Pupil", role: "Pengatur Cahaya", summary: "Iris mengatur besar-kecilnya pupil sesuai terang dan gelapnya cahaya di sekitar." },
+      { key: "lens", label: "Lensa Mata", role: "Pemfokus Bayangan", summary: "Bagian lentur yang memfokuskan cahaya tepat ke retina agar benda tampak jelas." },
+      { key: "retina", label: "Retina", role: "Penerima Gambar", summary: "Lapisan belakang mata yang menangkap bayangan lalu mengirim sinyal ke otak." },
+    ],
+  },
+  "watermill.glb": {
+    title: "Kincir Air Tradisional (PLTA Mini)",
+    topic: "Energi, Listrik & Magnet",
+    mapel: "IPAS",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D kincir air untuk mempelajari perubahan energi gerak aliran air menjadi energi mekanik dan energi listrik yang ramah lingkungan.",
+    funFact:
+      "Indonesia memiliki banyak sungai deras sehingga potensi pembangkit listrik tenaga air (PLTA) sangat besar.",
+    parts: [
+      { key: "roda", label: "Roda & Sudu Air", role: "Penangkap Aliran", summary: "Papan dayung di sekeliling roda yang terdorong aliran air sehingga kincir terus berputar." },
+      { key: "poros", label: "Poros Penggerak", role: "Penerus Putaran", summary: "Batang tengah yang menyalurkan energi gerak dari kincir ke mesin atau generator." },
+      { key: "saluran", label: "Saluran Air", role: "Pengarah Arus", summary: "Talang yang mengalirkan air ke sudu kincir agar putaran stabil dan efisien." },
+    ],
+  },
 };

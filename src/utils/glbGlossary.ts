@@ -9,6 +9,8 @@ export interface ModelPartInfo {
   summary: string;
   /** Optional memorable fact */
   funFact?: string;
+  /** Optional 3D anchor position in normalized model root local space */
+  anchor?: [number, number, number];
 }
 
 interface GlossaryEntry {

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   BookOpen,
   Box,
@@ -9,15 +9,16 @@ import {
   Info,
   Loader2,
   Play,
+  Plus,
   Presentation,
   RotateCcw,
   Search,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
 import {
   AI_MODEL_OPTIONS,
-  SD_MAPEL_LIST,
   sdFaseOf,
 } from "../constants";
 import {
@@ -26,6 +27,13 @@ import {
   MateriPackage,
   MateriParams,
 } from "../types";
+import {
+  addCustomMapel,
+  getAllMapelNames,
+  loadCustomMapels,
+  subscribeCustomMapels,
+  SUGGESTED_CUSTOM_MAPELS,
+} from "../utils/customMapel";
 import {
   CURATED_LABS,
   detectRecommendedLab,
@@ -76,6 +84,40 @@ export const MateriStudioSection: React.FC<MateriStudioSectionProps> = ({
   const [archiveKelas, setArchiveKelas] = useState<number | "all">("all");
   const [archiveMapel, setArchiveMapel] = useState<string>("all");
   const [archiveQuery, setArchiveQuery] = useState("");
+  const [customMapels, setCustomMapels] = useState<string[]>(() => loadCustomMapels());
+  const [addMapelOpen, setAddMapelOpen] = useState(false);
+  const [newMapelName, setNewMapelName] = useState("");
+  const [addMapelError, setAddMapelError] = useState("");
+
+  useEffect(() => {
+    return subscribeCustomMapels(() => {
+      setCustomMapels(loadCustomMapels());
+    });
+  }, []);
+
+  const allMapelOptions = useMemo(
+    () =>
+      getAllMapelNames([
+        ...customMapels,
+        ...archive.map((p) => p.params.mapel),
+        ...(mapelSelect !== "Muatan Lokal / Lainnya" ? [mapelSelect] : []),
+      ]),
+    [customMapels, archive, mapelSelect]
+  );
+
+  const handleAddMapel = (rawInput?: string) => {
+    const res = addCustomMapel(rawInput ?? newMapelName);
+    if (!res.ok || !res.name) {
+      setAddMapelError(res.error || "Nama mata pelajaran tidak valid.");
+      return;
+    }
+    setAddMapelError("");
+    setCustomMapels(res.list);
+    setNewMapelName("");
+    setAddMapelOpen(false);
+    onChangeMapelSelect(res.name);
+    onChangeParams({ mapel: res.name });
+  };
 
   const effectiveMapel =
     mapelSelect === "Muatan Lokal / Lainnya"
@@ -86,24 +128,35 @@ export const MateriStudioSection: React.FC<MateriStudioSectionProps> = ({
     effectiveMapel.toLowerCase().includes(labMapel.toLowerCase()) ||
     labMapel.toLowerCase().includes(effectiveMapel.toLowerCase());
 
+  const isPjokSelected = /pjok|jasmani|olahraga/i.test(effectiveMapel);
+  const scopedLabs = useMemo(
+    () =>
+      CURATED_LABS.filter((lab) =>
+        isPjokSelected
+          ? lab.mapel.toLowerCase() === "pjok"
+          : lab.mapel.toLowerCase() !== "pjok"
+      ),
+    [isPjokSelected]
+  );
+
   const matchingLabs = useMemo(
     () =>
-      CURATED_LABS.filter(
+      scopedLabs.filter(
         (lab) => lab.kelasList.includes(params.kelas) && isMapelMatch(lab.mapel)
       ),
-    [params.kelas, effectiveMapel]
+    [scopedLabs, params.kelas, effectiveMapel]
   );
 
   const displayedLabs = useMemo(() => {
     if (!showAllLabs && matchingLabs.length > 0) return matchingLabs;
-    return [...CURATED_LABS].sort((a, b) => {
+    return [...scopedLabs].sort((a, b) => {
       const aScore =
         (a.kelasList.includes(params.kelas) ? 2 : 0) + (isMapelMatch(a.mapel) ? 2 : 0);
       const bScore =
         (b.kelasList.includes(params.kelas) ? 2 : 0) + (isMapelMatch(b.mapel) ? 2 : 0);
       return bScore - aScore || (a.kelasList[0] || 0) - (b.kelasList[0] || 0);
     });
-  }, [showAllLabs, matchingLabs, params.kelas, effectiveMapel]);
+  }, [showAllLabs, matchingLabs, scopedLabs, params.kelas, effectiveMapel]);
 
   const recommendedLabId = useMemo(
     () => detectRecommendedLab(effectiveMapel, params.topik),
@@ -182,33 +235,70 @@ export const MateriStudioSection: React.FC<MateriStudioSectionProps> = ({
 
   return (
     <div className="space-y-6 animate-rise max-w-[1120px] mx-auto">
-      {/* Header */}
-      <div className="bg-panel border border-line rounded-3xl p-5 sm:p-7 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-2 text-xs font-semibold text-amber-brand">
-            <Presentation className="w-4 h-4" />
-            <span>Materi Ajar Interaktif · Kelas 1–6 SD</span>
+      {/* Art-Led Editorial Hero Banner */}
+      <section className="relative overflow-hidden rounded-3xl border border-amber-400/25 bg-gradient-to-br from-[#23190a] via-[#101828] to-[#07101f]">
+        <img
+          src="/src/assets/images/tile_materi_3d_1798425236679.jpg"
+          alt="Model tata surya dan ruang presentasi interaktif"
+          className="absolute inset-0 w-full h-full object-cover object-right opacity-55 pointer-events-none select-none"
+          onError={(e) => {
+            e.currentTarget.style.display = "none";
+          }}
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-r from-[#07101f] via-[#0c1626]/92 to-[#07101f]/30 pointer-events-none"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-t from-[#07101f]/80 via-transparent to-transparent pointer-events-none"
+        />
+
+        <div className="relative z-10 p-6 sm:p-8 lg:p-9 flex flex-col md:flex-row md:items-end justify-between gap-5">
+          <div className="space-y-2.5 max-w-2xl">
+            <div className="text-xs font-bold tracking-[0.16em] uppercase text-amber-300 inline-flex items-center gap-2">
+              <Presentation className="w-3.5 h-3.5" />
+              <span>Materi Ajar Interaktif · Kelas 1–6 SD</span>
+            </div>
+            <h1 className="font-lentera font-extrabold text-2xl sm:text-4xl text-white tracking-tight leading-[1.12]">
+              Slide Mengajar, Avatar Guru &amp; <span className="text-amber-300">Lab 3D</span>
+            </h1>
+            <p className="text-sm text-slate-200/90 leading-relaxed max-w-xl">
+              Susun presentasi ramah anak SD lengkap dengan narasi suara Bu/Pak Guru, kuis mini,
+              lampiran foto/video YouTube, serta 44 model 3D yang siap ditampilkan di proyektor.
+            </p>
+            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 pt-1 text-xs text-slate-300">
+              <span>Slide Bercerita</span>
+              <span className="text-white/25" aria-hidden="true">·</span>
+              <span>Avatar Bersuara</span>
+              <span className="text-white/25" aria-hidden="true">·</span>
+              <span className="text-amber-200 font-semibold tabular-nums">44 Model Lab 3D</span>
+            </div>
           </div>
-          <h1 className="font-lentera font-extrabold text-xl sm:text-2xl text-white tracking-tight">
-            Buat Slide Mengajar, Avatar Guru &amp; Lab Visual
-          </h1>
-          <p className="text-xs sm:text-sm text-muted max-w-2xl leading-relaxed">
-            Susun slide presentasi ramah anak SD lengkap dengan naskah suara Bu/Pak Guru,
-            kuis mini, lampiran foto/video YouTube, serta lab 3D/interaktif yang benar-benar cocok dengan materi.
-          </p>
+
+          <button
+            type="button"
+            onClick={() => onOpenLabGallery()}
+            className="h-11 px-5 rounded-full bg-amber-brand text-obsidian hover:brightness-105 text-xs font-extrabold inline-flex items-center gap-2 transition whitespace-nowrap shrink-0 self-start md:self-auto shadow-[0_8px_22px_rgba(245,158,11,0.28)]"
+          >
+            <Box className="w-4 h-4" />
+            <span>Buka Galeri Lab 3D (44 Model)</span>
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => onOpenLabGallery()}
-          className="h-10 px-4 rounded-full bg-panel-alt border border-line hover:border-amber-brand/60 text-xs font-semibold text-ink inline-flex items-center gap-2 transition whitespace-nowrap shrink-0 self-start md:self-auto"
-        >
-          <Box className="w-4 h-4 text-amber-brand" />
-          <span>Galeri Lab 3D &amp; Interaktif</span>
-        </button>
-      </div>
+      </section>
 
       {/* Form Generator */}
-      <section className="bg-panel border border-line rounded-3xl p-5 sm:p-7 space-y-6">
+      <section className="bg-panel border border-line/90 rounded-3xl p-5 sm:p-7 space-y-6 shadow-[0_12px_32px_rgba(0,0,0,0.18)]">
+        <div className="flex items-center gap-3 pb-3 border-b border-line/70">
+          <span className="w-7 h-7 rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-300 text-xs font-extrabold grid place-items-center tabular-nums">
+            01
+          </span>
+          <div>
+            <h2 className="font-lentera font-bold text-base sm:text-lg text-white leading-tight">
+              Atur Kelas, Mapel &amp; Jumlah Slide
+            </h2>
+          </div>
+        </div>
         <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
           {/* Kelas */}
           <div className="md:col-span-4 space-y-2">
@@ -241,9 +331,22 @@ export const MateriStudioSection: React.FC<MateriStudioSectionProps> = ({
 
           {/* Mapel */}
           <div className="md:col-span-4 space-y-2">
-            <label htmlFor="materi-mapel" className="text-xs font-semibold text-ink block">
-              Mata Pelajaran
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="materi-mapel" className="text-xs font-semibold text-ink block">
+                Mata Pelajaran
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setAddMapelOpen((v) => !v);
+                  setAddMapelError("");
+                }}
+                className="text-[11px] font-bold text-amber-300 hover:text-amber-200 inline-flex items-center gap-1 transition whitespace-nowrap"
+              >
+                {addMapelOpen ? <X className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
+                <span>{addMapelOpen ? "Tutup" : "Tambah Mapel"}</span>
+              </button>
+            </div>
             <select
               id="materi-mapel"
               value={mapelSelect}
@@ -256,12 +359,63 @@ export const MateriStudioSection: React.FC<MateriStudioSectionProps> = ({
               }}
               className="w-full h-10 px-3 rounded-xl bg-panel-alt border border-line text-sm text-ink focus:outline-none focus:border-amber-brand"
             >
-              {SD_MAPEL_LIST.map((m) => (
+              {allMapelOptions.map((m) => (
                 <option key={m} value={m}>
                   {m}
                 </option>
               ))}
+              <option value="Muatan Lokal / Lainnya">Muatan Lokal / Lainnya</option>
             </select>
+            {addMapelOpen && (
+              <div className="rounded-xl bg-panel-alt border border-amber-brand/40 p-2.5 space-y-2">
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={newMapelName}
+                    onChange={(e) => {
+                      setNewMapelName(e.target.value);
+                      if (addMapelError) setAddMapelError("");
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleAddMapel();
+                      }
+                    }}
+                    placeholder="Nama mapel baru..."
+                    maxLength={60}
+                    autoFocus
+                    className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-panel border border-line text-xs text-ink placeholder:text-muted focus:outline-none focus:border-amber-brand"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleAddMapel()}
+                    className="h-8 px-3 rounded-lg bg-amber-brand text-obsidian text-[11px] font-extrabold whitespace-nowrap shrink-0 hover:brightness-105 transition"
+                  >
+                    Simpan
+                  </button>
+                </div>
+                {addMapelError && (
+                  <p className="text-[11px] text-rose-300 font-medium">{addMapelError}</p>
+                )}
+                <div className="flex flex-wrap gap-1">
+                  {SUGGESTED_CUSTOM_MAPELS.filter(
+                    (s) => !allMapelOptions.some((n) => n.toLowerCase() === s.toLowerCase())
+                  )
+                    .slice(0, 5)
+                    .map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => handleAddMapel(s)}
+                        className="h-6 px-2 rounded-md bg-panel border border-line hover:border-amber-brand/60 text-[10px] text-ink hover:text-amber-200 transition whitespace-nowrap"
+                      >
+                        + {s}
+                      </button>
+                    ))}
+                </div>
+              </div>
+            )}
             {mapelSelect === "Muatan Lokal / Lainnya" && (
               <input
                 type="text"
@@ -307,10 +461,15 @@ export const MateriStudioSection: React.FC<MateriStudioSectionProps> = ({
         </div>
 
         {/* Mode Konten: Sederhana vs Lengkap */}
-        <div className="space-y-2">
-          <span className="text-xs font-semibold text-ink block">
-            Mode Isi Materi Presentasi
-          </span>
+        <div className="space-y-3 pt-4 border-t border-line/70">
+          <div className="flex items-center gap-3">
+            <span className="w-7 h-7 rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-300 text-xs font-extrabold grid place-items-center tabular-nums">
+              02
+            </span>
+            <span className="font-lentera font-bold text-base text-white">
+              Pilih Mode Isi &amp; Topik Pelajaran
+            </span>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {(
               [
@@ -426,12 +585,21 @@ export const MateriStudioSection: React.FC<MateriStudioSectionProps> = ({
         </div>
 
         {/* Avatar Guru + Catatan + Model AI */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-2 border-t border-line">
-          <div className="lg:col-span-5 space-y-2">
-            <span className="text-xs font-semibold text-ink block">
-              Pilih Avatar Guru Presenter
+        <div className="space-y-4 pt-4 border-t border-line/70">
+          <div className="flex items-center gap-3">
+            <span className="w-7 h-7 rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-300 text-xs font-extrabold grid place-items-center tabular-nums">
+              03
             </span>
-            <div className="grid grid-cols-2 gap-3">
+            <span className="font-lentera font-bold text-base text-white">
+              Avatar Guru Presenter &amp; Pengaturan AI
+            </span>
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="lg:col-span-5 space-y-2">
+              <span className="text-xs font-semibold text-ink block">
+                Pilih Avatar Guru Presenter
+              </span>
+              <div className="grid grid-cols-2 gap-3">
               {(
                 [
                   { id: "bu_guru", label: "Bu Guru", desc: "Ramah & komunikatif" },
@@ -513,6 +681,7 @@ export const MateriStudioSection: React.FC<MateriStudioSectionProps> = ({
                 </>
               )}
             </button>
+            </div>
           </div>
         </div>
       </section>
@@ -538,7 +707,7 @@ export const MateriStudioSection: React.FC<MateriStudioSectionProps> = ({
               onClick={() => setShowAllLabs((v) => !v)}
               className="h-8 px-3 rounded-full bg-panel border border-line hover:border-amber-brand/60 text-[11px] font-semibold text-ink transition whitespace-nowrap"
             >
-              {showAllLabs ? `Hanya Kelas ${params.kelas}` : `Lihat Semua (${CURATED_LABS.length})`}
+              {showAllLabs ? `Hanya Kelas ${params.kelas}` : `Lihat Semua (${scopedLabs.length})`}
             </button>
           )}
         </div>
