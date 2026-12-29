@@ -16,19 +16,22 @@ import {
 } from "lucide-react";
 import { MateriLabId } from "../types";
 import type { SportId } from "../pjok2/types/pjok";
-import type { CustomModelRecord } from "../utils/customModels";
+import { formatFileNameToTitle, type CustomModelRecord } from "../utils/customModels";
 import {
   deleteLocalMediaBlob,
+  detectPjokCaborFromText,
   extractYouTubeId,
   formatMediaBytes,
   getLocalMediaBlob,
   isSafeMediaUrl,
+  loadHiddenServerModelNames,
   loadPjokCaborMedia,
   PJOK_CABOR_LIST,
   PjokCaborId,
   PjokCaborMediaItem,
   PjokMediaKind,
   putLocalMediaBlob,
+  saveHiddenServerModelNames,
   savePjokCaborMedia,
 } from "../utils/pjokMediaStore";
 import { LabResourcesPanel } from "./LabResourcesPanel";
@@ -90,8 +93,13 @@ export const PjokCaborLabSection: React.FC<PjokCaborLabSectionProps> = ({
   getAuthToken,
   onNotify,
 }) => {
-  const [items, setItems] = useState<PjokCaborMediaItem[]>(() => loadPjokCaborMedia());
+  const [localItems, setLocalItems] = useState<PjokCaborMediaItem[]>(() => loadPjokCaborMedia());
+  const [serverModels, setServerModels] = useState<CustomModelRecord[]>([]);
+  const [hiddenServerNames, setHiddenServerNames] = useState<string[]>(() =>
+    loadHiddenServerModelNames()
+  );
   const [activeCabor, setActiveCabor] = useState<PjokCaborId>("bola_voli");
+  const userSelectedCaborRef = useRef(false);
   const [kindFilter, setKindFilter] = useState<"all" | PjokMediaKind>("all");
 
   // Built-in elementary simulations (collapsed by default unless user opens one)
@@ -126,6 +134,82 @@ export const PjokCaborLabSection: React.FC<PjokCaborLabSectionProps> = ({
       setActiveBaseLab(initialBaseLab);
     }
   }, [initialBaseLab]);
+
+  // Auto-discover PJOK .glb models stored permanently in public/models/ via /api/models
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/models")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { ok?: boolean; models?: CustomModelRecord[] } | null) => {
+        if (cancelled || !data?.ok || !Array.isArray(data.models)) return;
+        setServerModels(data.models);
+      })
+      .catch(() => {
+        // Ignore network errors cleanly; local items still work
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const items = useMemo<PjokCaborMediaItem[]>(() => {
+    const localFileNames = new Set(
+      localItems.map((it) => (it.fileName || "").trim().toLowerCase()).filter(Boolean)
+    );
+    const localUrls = new Set(
+      localItems.map((it) => (it.url || "").trim()).filter(Boolean)
+    );
+    const hiddenSet = new Set(hiddenServerNames.map((n) => n.toLowerCase()));
+
+    const syncedFromServer: PjokCaborMediaItem[] = [];
+    for (const mdl of serverModels) {
+      const lowerFile = (mdl.fileName || "").trim().toLowerCase();
+      if (!lowerFile.endsWith(".glb")) continue;
+      if (hiddenSet.has(lowerFile)) continue;
+      if (localFileNames.has(lowerFile)) continue;
+      if (mdl.url && localUrls.has(mdl.url.trim())) continue;
+
+      const detectedCabor = detectPjokCaborFromText(
+        `${mdl.fileName || ""} ${mdl.title || ""} ${mdl.topic || ""}`
+      );
+      if (!detectedCabor) continue;
+
+      const resolvedTitle =
+        !mdl.title || mdl.title === "Model 3D Olahraga & Permainan PJOK"
+          ? formatFileNameToTitle(mdl.fileName)
+          : mdl.title;
+
+      syncedFromServer.push({
+        id: `srv_${mdl.id}`,
+        cabor: detectedCabor,
+        kind: "glb",
+        source: mdl.source === "link" ? "link" : "upload_server",
+        title: resolvedTitle,
+        description: mdl.description || "",
+        fileName: mdl.fileName,
+        url: mdl.url,
+        sizeBytes: mdl.sizeBytes,
+        createdAt: mdl.createdAt || new Date().toISOString(),
+        topic: mdl.topic,
+        kelasList: mdl.kelasList,
+        funFact: mdl.funFact,
+        parts: mdl.parts,
+        autoSynced: true,
+      });
+    }
+
+    return [...localItems, ...syncedFromServer];
+  }, [localItems, serverModels, hiddenServerNames]);
+
+  // On initial load, if Bola Voli is empty and another cabor has synced models (e.g. Bola Basket), jump to it once
+  useEffect(() => {
+    if (userSelectedCaborRef.current) return;
+    if (items.some((i) => i.cabor === activeCabor)) return;
+    const firstWithMedia = PJOK_CABOR_LIST.find((c) => items.some((i) => i.cabor === c.id));
+    if (firstWithMedia && firstWithMedia.id !== activeCabor) {
+      setActiveCabor(firstWithMedia.id);
+    }
+  }, [items, activeCabor]);
 
   // Clean up any active object URL when viewer changes or unmounts
   useEffect(() => {
@@ -272,9 +356,10 @@ export const PjokCaborLabSection: React.FC<PjokCaborLabSectionProps> = ({
         url: cleanUrl,
         createdAt: new Date().toISOString(),
       };
-      const next = [record, ...items];
-      setItems(next);
+      const next = [record, ...localItems];
+      setLocalItems(next);
       savePjokCaborMedia(next);
+      userSelectedCaborRef.current = true;
       setActiveCabor(draftCabor);
       setAddOpen(false);
       onNotify(`Materi "${title}" ditambahkan.`, "success");
@@ -354,9 +439,10 @@ export const PjokCaborLabSection: React.FC<PjokCaborLabSectionProps> = ({
           sizeBytes: draftFile.size,
           createdAt: new Date().toISOString(),
         };
-        const next = [record, ...items];
-        setItems(next);
+        const next = [record, ...localItems];
+        setLocalItems(next);
         savePjokCaborMedia(next);
+        userSelectedCaborRef.current = true;
         setActiveCabor(draftCabor);
         setAddOpen(false);
         onNotify(
@@ -391,9 +477,10 @@ export const PjokCaborLabSection: React.FC<PjokCaborLabSectionProps> = ({
           sizeBytes: draftFile.size,
           createdAt: new Date().toISOString(),
         };
-        const next = [record, ...items];
-        setItems(next);
+        const next = [record, ...localItems];
+        setLocalItems(next);
         savePjokCaborMedia(next);
+        userSelectedCaborRef.current = true;
         setActiveCabor(draftCabor);
         setAddOpen(false);
         onNotify(`Video "${title}" disimpan di perangkat ini.`, "success");
@@ -408,8 +495,19 @@ export const PjokCaborLabSection: React.FC<PjokCaborLabSectionProps> = ({
   };
 
   const handleDeleteItem = async (item: PjokCaborMediaItem) => {
-    const next = items.filter((i) => i.id !== item.id);
-    setItems(next);
+    if (item.autoSynced) {
+      const lowerName = item.fileName.toLowerCase();
+      const nextHidden = Array.from(new Set([...hiddenServerNames, lowerName]));
+      setHiddenServerNames(nextHidden);
+      saveHiddenServerModelNames(nextHidden);
+      if (viewerItem?.id === item.id) {
+        setViewerItem(null);
+      }
+      onNotify(`"${item.title}" disembunyikan dari Lab PJOK (file tetap aman di server).`, "info");
+      return;
+    }
+    const next = localItems.filter((i) => i.id !== item.id);
+    setLocalItems(next);
     savePjokCaborMedia(next);
     if (viewerItem?.id === item.id) {
       setViewerItem(null);
@@ -429,8 +527,14 @@ export const PjokCaborLabSection: React.FC<PjokCaborLabSectionProps> = ({
       url: viewerUrl,
       source: viewerItem.source === "link" ? "link" : "upload",
       mapel: "PJOK",
-      kelasList: [],
+      topic: viewerItem.topic || activeCaborMeta.label,
+      kelasList:
+        viewerItem.kelasList && viewerItem.kelasList.length > 0
+          ? viewerItem.kelasList
+          : [4, 5, 6],
       description: viewerItem.description || `Model 3D ${activeCaborMeta.label}`,
+      ...(viewerItem.funFact ? { funFact: viewerItem.funFact } : {}),
+      ...(viewerItem.parts && viewerItem.parts.length > 0 ? { parts: viewerItem.parts } : {}),
       sizeBytes: viewerItem.sizeBytes,
       createdAt: viewerItem.createdAt,
     };
@@ -452,7 +556,10 @@ export const PjokCaborLabSection: React.FC<PjokCaborLabSectionProps> = ({
             <button
               key={cabor.id}
               type="button"
-              onClick={() => setActiveCabor(cabor.id)}
+              onClick={() => {
+                userSelectedCaborRef.current = true;
+                setActiveCabor(cabor.id);
+              }}
               className={`text-left rounded-2xl border p-5 transition duration-200 flex flex-col justify-between gap-3 ${
                 active
                   ? `${cabor.activeBgCls} ${cabor.activeBorderCls} shadow-lg`
@@ -1027,6 +1134,7 @@ export const PjokCaborLabSection: React.FC<PjokCaborLabSectionProps> = ({
               ) : viewerItem.kind === "glb" && viewerModelRecord ? (
                 <GlbModelViewer
                   model={viewerModelRecord}
+                  sidePanel
                   getAuthToken={getAuthToken}
                   onNotify={onNotify}
                 />
@@ -1052,7 +1160,7 @@ export const PjokCaborLabSection: React.FC<PjokCaborLabSectionProps> = ({
                 </div>
               ) : null}
 
-              {viewerItem.description && (
+              {viewerItem.kind !== "glb" && viewerItem.description && (
                 <p className="mt-4 text-xs sm:text-sm text-slate-300 leading-relaxed">
                   {viewerItem.description}
                 </p>

@@ -38,6 +38,7 @@ const ALLOWED_TAGS = new Set([
   "BR",
   "IMG",
   "A",
+  "SPAN",
 ]);
 
 const DROP_ENTIRELY = new Set([
@@ -108,6 +109,20 @@ export function sanitizeDocHtml(rawHtml: string): string {
           el.setAttribute("target", "_blank");
           el.setAttribute("rel", "noopener noreferrer");
         }
+        walk(el);
+        continue;
+      }
+
+      if (el.tagName === "SPAN") {
+        const cls = (el.getAttribute("class") || "").trim();
+        const dir = (el.getAttribute("dir") || "").trim().toLowerCase();
+        const lang = (el.getAttribute("lang") || "").trim().toLowerCase();
+        for (const attr of Array.from(el.attributes)) {
+          el.removeAttribute(attr.name);
+        }
+        if (cls === "arabic-text") el.setAttribute("class", "arabic-text");
+        if (dir === "rtl") el.setAttribute("dir", "rtl");
+        if (lang === "ar") el.setAttribute("lang", "ar");
         walk(el);
         continue;
       }

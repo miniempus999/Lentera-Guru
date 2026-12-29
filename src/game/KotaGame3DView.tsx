@@ -42,7 +42,7 @@ function buildGameFrameSrc(): string {
 
   params.set("from", "lentera");
   params.set("embed", "1");
-  return `/aes-class.html?${params.toString()}${hash}`;
+  return `/lentera-kelas.html?${params.toString()}${hash}`;
 }
 
 function normalizeKey(text: string): string {

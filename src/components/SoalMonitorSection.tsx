@@ -17,6 +17,7 @@ import {
   resetCbtLiveSession,
 } from "../utils/cbt";
 import { copyTextSafe } from "../utils/sanitize";
+import { SplitFlapText } from "./SplitFlapText";
 
 interface SoalMonitorSectionProps {
   cbtSettings: CbtSettings | null;
@@ -124,11 +125,9 @@ export const SoalMonitorSection: React.FC<SoalMonitorSectionProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           {cbtSettings?.token && (
-            <div className="h-10 px-4 rounded-full bg-[#07182b] border border-sky-brand/40 text-xs inline-flex items-center gap-2">
-              <span className="text-muted">Token Aktif:</span>
-              <span className="font-mono font-extrabold text-lime-brand tracking-widest">
-                {cbtSettings.token}
-              </span>
+            <div className="h-11 px-3 rounded-xl bg-[#07182b] border border-sky-brand/40 text-xs inline-flex items-center gap-2.5">
+              <span className="text-muted font-semibold whitespace-nowrap">Token:</span>
+              <SplitFlapText text={cbtSettings.token} size="sm" />
             </div>
           )}
           <label className="h-10 px-3.5 rounded-full bg-panel border border-line text-xs text-ink inline-flex items-center gap-2 cursor-pointer select-none">

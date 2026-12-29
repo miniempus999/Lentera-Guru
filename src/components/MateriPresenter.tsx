@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ArabicText } from "./ArabicText";
 import {
   BookOpen,
   CheckCircle2,
@@ -27,7 +28,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { MateriPackage, MateriSlideKind } from "../types";
+import { MateriAvatarStyle, MateriPackage, MateriSlideKind } from "../types";
 import {
   detectRecommendedLab,
   getCuratedLabMeta,
@@ -38,6 +39,12 @@ import {
 } from "../utils/materi";
 import { isAllowedSimEmbedUrl } from "../utils/phetCatalog";
 import { svgToSafeDataUrl } from "../utils/svgSanitize";
+import {
+  getTeacherAvatarMeta,
+  isPjokMapelText,
+  normalizeAvatarStyle,
+} from "../utils/teacherAvatars";
+import { FloatingTeacherPresenter } from "./FloatingTeacherPresenter";
 import { AvatarPose, TeacherAvatar } from "./TeacherAvatar";
 import { Pjok2Host } from "./Pjok2Host";
 import { AnimatedFlowDiagram } from "./labs/AnimatedFlowDiagram";
@@ -221,10 +228,10 @@ function base64ToBlobUrl(base64: string, mimeType: string): string {
   return URL.createObjectURL(blob);
 }
 
-function pickBestIndonesianVoice(avatarStyle: "bu_guru" | "pak_guru"): SpeechSynthesisVoice | null {
+function pickBestIndonesianVoice(avatarStyle: MateriAvatarStyle): SpeechSynthesisVoice | null {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
   const voices = window.speechSynthesis.getVoices();
-  const isPak = avatarStyle === "pak_guru";
+  const isMale = avatarStyle !== "bu_guru";
   const scored = voices
     .filter((v) => v.lang.toLowerCase().startsWith("id"))
     .map((v) => {
@@ -233,8 +240,8 @@ function pickBestIndonesianVoice(avatarStyle: "bu_guru" | "pak_guru"): SpeechSyn
       if (v.lang.toLowerCase() === "id-id") score += 20;
       if (name.includes("online") || name.includes("natural")) score += 30;
       if (name.includes("google bahasa indonesia")) score += 25;
-      if (isPak && (name.includes("ardi") || name.includes("male") || name.includes("pria"))) score += 18;
-      if (!isPak && (name.includes("gadis") || name.includes("damayanti") || name.includes("female"))) score += 18;
+      if (isMale && (name.includes("ardi") || name.includes("male") || name.includes("pria"))) score += 18;
+      if (!isMale && (name.includes("gadis") || name.includes("damayanti") || name.includes("female"))) score += 18;
       return { voice: v, score };
     })
     .sort((a, b) => b.score - a.score);
@@ -288,7 +295,23 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
 
   const slide = pkg.slides[slideIdx];
   const total = pkg.slides.length;
-  const avatarStyle = pkg.params.avatarStyle === "pak_guru" ? "pak_guru" : "bu_guru";
+  const [avatarStyle, setAvatarStyle] = useState<MateriAvatarStyle>(() =>
+    pkg.params.avatarStyle
+      ? normalizeAvatarStyle(pkg.params.avatarStyle)
+      : isPjokMapelText(pkg.params.mapel)
+        ? "guru_pjok"
+        : "bu_guru"
+  );
+
+  useEffect(() => {
+    setAvatarStyle(
+      pkg.params.avatarStyle
+        ? normalizeAvatarStyle(pkg.params.avatarStyle)
+        : isPjokMapelText(pkg.params.mapel)
+          ? "guru_pjok"
+          : "bu_guru"
+    );
+  }, [pkg.id, pkg.params.avatarStyle, pkg.params.mapel]);
 
   const stopSpeech = useCallback(() => {
     speechSessionRef.current += 1;
@@ -350,7 +373,7 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
         const utter = new SpeechSynthesisUtterance(nextSentence);
         utter.lang = "id-ID";
         utter.rate = Math.max(0.75, Math.min(1.2, speechRate * 0.92));
-        utter.pitch = avatarStyle === "pak_guru" ? 0.92 : 1.04;
+        utter.pitch = avatarStyle === "bu_guru" ? 1.04 : avatarStyle === "guru_pjok" ? 0.96 : 0.92;
         if (bestVoice) utter.voice = bestVoice;
         utter.onstart = () => {
           if (mountedRef.current && speechSessionRef.current === sessionId) {
@@ -430,6 +453,7 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
       const clean = text.replace(/[*#_`~]+/g, "").replace(/\s+/g, " ").trim();
       if (!clean || !slide) return;
       stopSpeech();
+      setShowGuru(true);
       const sessionId = speechSessionRef.current;
       const cacheKey = `${slide.id}:${avatarStyle}:${hashText(clean)}`;
       const cachedUrl = audioCacheRef.current.get(cacheKey);
@@ -605,7 +629,8 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
   const hasRichVisual = Boolean(
     labMeta || animatedSvgUrl || simEmbedUrl || hasFlowSteps || videoEmbed || imageUrl
   );
-  const teacherName = avatarStyle === "pak_guru" ? "Pak Guru" : "Bu Guru";
+  const teacherMeta = getTeacherAvatarMeta(avatarStyle);
+  const teacherName = teacherMeta.label;
 
   const avatarPose: AvatarPose =
     isSpeaking && !isPaused
@@ -812,11 +837,11 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
                       </span>
                     </div>
                     <h2 className="font-lentera font-extrabold text-3xl sm:text-5xl lg:text-[52px] tracking-tight leading-[1.1] text-white drop-shadow-sm text-balance">
-                      {slide.title}
+                      <ArabicText text={slide.title} />
                     </h2>
                     {slide.highlight && (
                       <p className={`text-base sm:text-xl text-sky-100/95 leading-relaxed max-w-2xl ${showGuru ? "" : "mx-auto"}`}>
-                        {slide.highlight}
+                        <ArabicText text={slide.highlight} />
                       </p>
                     )}
                     <div className={`flex flex-wrap items-center gap-2.5 pt-1 text-xs sm:text-sm text-sky-100 font-semibold ${showGuru ? "" : "justify-center"}`}>
@@ -836,8 +861,8 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
                       <div className="rounded-[30px] bg-white/12 border border-white/25 p-5 backdrop-blur-md shadow-2xl">
                         <TeacherAvatar style={avatarStyle} pose="happy" size="md" />
                       </div>
-                      <span className="text-xs sm:text-sm font-bold text-amber-200">
-                        Halo anak-anak, siap belajar!
+                        <span className="text-xs sm:text-sm font-bold text-amber-200 text-center">
+                        {teacherMeta.greeting}
                       </span>
                     </div>
                   )}
@@ -857,7 +882,9 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
                       >
                         {i + 1}
                       </span>
-                      <span>{b}</span>
+                      <span>
+                        <ArabicText text={b} />
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -899,7 +926,7 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
                         : "text-2xl sm:text-4xl lg:text-[40px]"
                     }`}
                   >
-                    {slide.title}
+                    <ArabicText text={slide.title} />
                   </h2>
 
                   {slide.highlight && (
@@ -915,7 +942,9 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
                         <span className={`block text-[10px] font-extrabold uppercase tracking-wider ${theme.accentText}`}>
                           Poin Penting
                         </span>
-                        <span className="leading-snug block">{slide.highlight}</span>
+                        <span className="leading-snug block">
+                          <ArabicText text={slide.highlight} />
+                        </span>
                       </div>
                     </div>
                   )}
@@ -939,7 +968,9 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
                           >
                             {i + 1}
                           </span>
-                          <span className="leading-relaxed">{b}</span>
+                          <span className="leading-relaxed">
+                            <ArabicText text={b} />
+                          </span>
                         </li>
                       ))}
                     </ul>
@@ -952,11 +983,11 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
                         Tebak-Tebakan Kelas
                       </p>
                       <p className="text-sm sm:text-base font-bold text-slate-900">
-                        {slide.revealCard.question}
+                        <ArabicText text={slide.revealCard.question} />
                       </p>
                       {isRevealed ? (
                         <div className="rounded-xl bg-emerald-100 border border-emerald-300 px-3.5 py-2.5 text-sm font-bold text-emerald-900">
-                          {slide.revealCard.answer}
+                          <ArabicText text={slide.revealCard.answer} />
                         </div>
                       ) : (
                         <button
@@ -976,7 +1007,7 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
                   {slide.quiz && (
                     <div className="rounded-2xl bg-gradient-to-br from-indigo-50/70 via-white to-pink-50/60 border-2 border-indigo-200 p-4 sm:p-5 space-y-4 shadow-sm">
                       <p className="text-lg sm:text-xl font-extrabold text-[#0b1f3a] leading-snug">
-                        {slide.quiz.question}
+                        <ArabicText text={slide.quiz.question} />
                       </p>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         {slide.quiz.options.map((opt, idx) => {
@@ -1006,7 +1037,9 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
                               <span className="w-7 h-7 rounded-xl bg-white border border-slate-300 text-xs font-extrabold text-slate-800 grid place-items-center shrink-0">
                                 {String.fromCharCode(65 + idx)}
                               </span>
-                              <span className="flex-1">{opt}</span>
+                              <span className="flex-1">
+                                <ArabicText text={opt} />
+                              </span>
                               {quizAnswered && isRight && (
                                 <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
                               )}
@@ -1365,6 +1398,23 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
           </div>
         </div>
       </footer>
+
+      {/* Draggable & Resizable Transparent 3D Teacher Video Presenter */}
+      {showGuru && (
+        <FloatingTeacherPresenter
+          avatarStyle={avatarStyle}
+          isTalking={(isSpeaking || isLoadingAudio) && !isPaused}
+          onChangeAvatar={(next) => {
+            stopSpeech();
+            setAvatarStyle(next);
+          }}
+          onHide={() => setShowGuru(false)}
+          storageKey="lentera_slide_presenter_guru_v1"
+          defaultScale={1.0}
+          bottomClearance={102}
+          zIndexClass="z-40"
+        />
+      )}
     </div>
   );
 };

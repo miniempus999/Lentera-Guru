@@ -4,6 +4,7 @@ import { DOC_DEFINITIONS } from "../constants";
 import { GeneratedDoc, IdentityImages, SchoolIdentity, StampPosition } from "../types";
 import { buildInfoRows } from "../utils/export";
 import { safeImageDataUrl, sanitizeDocHtml } from "../utils/sanitize";
+import { wrapArabicHtml } from "../utils/arabic";
 
 interface DocumentPaperProps {
   docId: string;
@@ -30,7 +31,7 @@ export const DocumentPaper: React.FC<DocumentPaperProps> = ({
   const lastHtmlRef = useRef<string>("");
   const def = DOC_DEFINITIONS.find((d) => d.id === docId);
 
-  const safeHtml = docRecord.html ? sanitizeDocHtml(docRecord.html) : "";
+  const safeHtml = docRecord.html ? wrapArabicHtml(sanitizeDocHtml(docRecord.html)) : "";
 
   useEffect(() => {
     if (!bodyRef.current) return;
@@ -118,7 +119,7 @@ export const DocumentPaper: React.FC<DocumentPaperProps> = ({
           onInput={handleBlurOrInput}
           onBlur={() => {
             if (!bodyRef.current || !onEditHtml) return;
-            const clean = sanitizeDocHtml(bodyRef.current.innerHTML);
+            const clean = wrapArabicHtml(sanitizeDocHtml(bodyRef.current.innerHTML));
             if (bodyRef.current.innerHTML !== clean) {
               bodyRef.current.innerHTML = clean;
             }

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { ArabicText } from "./ArabicText";
 import { createPortal } from "react-dom";
 import {
   ChevronDown,
@@ -1071,11 +1072,11 @@ export const SoalQuestionEditor: React.FC<SoalQuestionEditorProps> = ({
                   </div>
                   {q.stimulus && (
                     <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3">
-                      {q.stimulus}
+                      <ArabicText text={q.stimulus} />
                     </p>
                   )}
                   <p className="text-sm font-semibold text-slate-900 whitespace-pre-line">
-                    {q.question}
+                    <ArabicText text={q.question} />
                   </p>
                   <SoalMediaStrip media={q.media} variant="light" />
                   {q.options && (
@@ -1097,7 +1098,9 @@ export const SoalQuestionEditor: React.FC<SoalQuestionEditorProps> = ({
                             <span className="font-mono font-bold">
                               {OPTION_LETTERS[optIdx] || optIdx + 1}.
                             </span>
-                            <span>{opt}</span>
+                            <span>
+                              <ArabicText text={opt} />
+                            </span>
                           </div>
                         );
                       })}

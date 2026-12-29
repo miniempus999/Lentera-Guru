@@ -489,7 +489,7 @@ export type MateriLabId =
 
 export type MateriSceneLayout = "process" | "cycle" | "timeline" | "compare";
 
-export type MateriAvatarStyle = "bu_guru" | "pak_guru";
+export type MateriAvatarStyle = "bu_guru" | "pak_guru" | "guru_pjok";
 
 export type MateriSlideKind =
   | "cover"

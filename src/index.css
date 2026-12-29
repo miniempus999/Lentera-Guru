@@ -355,6 +355,23 @@
   font-family: "Bricolage Grotesque", "Manrope", system-ui, sans-serif;
 }
 
+.arabic-text {
+  font-family: "Amiri", "Noto Naskh Arabic", "Traditional Arabic", "Scheherazade New", serif;
+  direction: rtl;
+  unicode-bidi: isolate;
+  font-size: 1.32em;
+  line-height: 2.1;
+  font-weight: 400;
+  letter-spacing: 0;
+  padding: 0 0.14em;
+}
+
+.paper-sheet .arabic-text,
+.doc-body .arabic-text {
+  font-size: 1.38em;
+  line-height: 2.15;
+}
+
 @keyframes lantern-sway {
   0%, 100% {
     transform: rotate(-3deg);
@@ -578,18 +595,44 @@
   animation: energy-travel 1.2s ease-in-out infinite;
 }
 
-@keyframes split-flap-flip {
+@keyframes split-flap-top-fold {
   0% {
-    opacity: 0.45;
-    transform: perspective(260px) rotateX(-78deg) translateY(-1px);
-  }
-  55% {
-    opacity: 1;
-    transform: perspective(260px) rotateX(14deg) translateY(0);
+    transform: perspective(360px) rotateX(0deg);
+    filter: brightness(1);
   }
   100% {
-    opacity: 1;
-    transform: perspective(260px) rotateX(0deg) translateY(0);
+    transform: perspective(360px) rotateX(-90deg);
+    filter: brightness(0.42);
+  }
+}
+
+@keyframes split-flap-bottom-unfold {
+  0% {
+    transform: perspective(360px) rotateX(90deg);
+    filter: brightness(0.55);
+  }
+  70% {
+    transform: perspective(360px) rotateX(-6deg);
+    filter: brightness(1.08);
+  }
+  100% {
+    transform: perspective(360px) rotateX(0deg);
+    filter: brightness(1);
+  }
+}
+
+@keyframes split-flap-settle {
+  0% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.16),
+      0 0 0 2px rgba(163, 230, 53, 0.55),
+      0 0 16px rgba(163, 230, 53, 0.32),
+      0 4px 12px rgba(0, 0, 0, 0.45);
+  }
+  100% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.12),
+      0 4px 12px rgba(0, 0, 0, 0.45);
   }
 }
 
@@ -597,9 +640,21 @@
   transform-style: preserve-3d;
 }
 
-.animate-split-flap {
-  transform-origin: center center;
-  animation: split-flap-flip 0.14s cubic-bezier(0.22, 1, 0.36, 1) both;
+.split-flap-top-flap {
+  transform-origin: center bottom;
+  backface-visibility: hidden;
+  animation: split-flap-top-fold 0.085s cubic-bezier(0.55, 0.055, 0.675, 0.19) forwards;
+}
+
+.split-flap-bottom-flap {
+  transform-origin: center top;
+  backface-visibility: hidden;
+  transform: perspective(360px) rotateX(90deg);
+  animation: split-flap-bottom-unfold 0.12s cubic-bezier(0.215, 0.61, 0.355, 1) 0.08s forwards;
+}
+
+.animate-split-flap-settle {
+  animation: split-flap-settle 0.45s ease-out both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -617,7 +672,9 @@
   .animate-avatar-blink,
   .animate-avatar-wave,
   .animate-energy-travel,
-  .animate-split-flap {
+  .split-flap-top-flap,
+  .split-flap-bottom-flap,
+  .animate-split-flap-settle {
     animation: none;
   }
 }

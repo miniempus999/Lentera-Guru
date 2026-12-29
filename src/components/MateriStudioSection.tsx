@@ -22,7 +22,6 @@ import {
   sdFaseOf,
 } from "../constants";
 import {
-  MateriAvatarStyle,
   MateriLabId,
   MateriPackage,
   MateriParams,
@@ -40,6 +39,11 @@ import {
   getCuratedLabMeta,
   isPhysicalMotionTopic,
 } from "../utils/materi";
+import {
+  getTeacherAvatarMeta,
+  isPjokMapelText,
+  TEACHER_AVATAR_LIST,
+} from "../utils/teacherAvatars";
 import { TeacherAvatar } from "./TeacherAvatar";
 
 interface MateriStudioSectionProps {
@@ -354,7 +358,11 @@ export const MateriStudioSection: React.FC<MateriStudioSectionProps> = ({
                 const val = e.target.value;
                 onChangeMapelSelect(val);
                 if (val !== "Muatan Lokal / Lainnya") {
-                  onChangeParams({ mapel: val });
+                  onChangeParams(
+                    isPjokMapelText(val)
+                      ? { mapel: val, avatarStyle: "guru_pjok" }
+                      : { mapel: val }
+                  );
                 }
               }}
               className="w-full h-10 px-3 rounded-xl bg-panel-alt border border-line text-sm text-ink focus:outline-none focus:border-amber-brand"
@@ -595,41 +603,56 @@ export const MateriStudioSection: React.FC<MateriStudioSectionProps> = ({
             </span>
           </div>
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div className="lg:col-span-5 space-y-2">
-              <span className="text-xs font-semibold text-ink block">
-                Pilih Avatar Guru Presenter
-              </span>
-              <div className="grid grid-cols-2 gap-3">
-              {(
-                [
-                  { id: "bu_guru", label: "Bu Guru", desc: "Ramah & komunikatif" },
-                  { id: "pak_guru", label: "Pak Guru", desc: "Ceria & jelas" },
-                ] as Array<{ id: MateriAvatarStyle; label: string; desc: string }>
-              ).map((av) => {
-                const active = params.avatarStyle === av.id;
-                return (
-                  <button
-                    key={av.id}
-                    type="button"
-                    onClick={() => onChangeParams({ avatarStyle: av.id })}
-                    className={`rounded-2xl p-3 border text-left flex items-center gap-3 transition ${
-                      active
-                        ? "bg-amber-brand/15 border-amber-brand"
-                        : "bg-panel-alt border-line hover:border-amber-brand/50"
-                    }`}
-                  >
-                    <TeacherAvatar style={av.id} pose={active ? "happy" : "idle"} size="sm" />
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-white">{av.label}</div>
-                      <div className="text-[11px] text-muted leading-tight mt-0.5">{av.desc}</div>
-                    </div>
-                  </button>
-                );
-              })}
+            <div className="lg:col-span-6 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-ink block">
+                  Pilih Avatar Guru Presenter
+                </span>
+                <span className="text-[10px] text-muted">
+                  Bisa digeser &amp; diubah ukurannya saat presentasi
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {TEACHER_AVATAR_LIST.map((av) => {
+                  const active = params.avatarStyle === av.id;
+                  return (
+                    <button
+                      key={av.id}
+                      type="button"
+                      onClick={() => onChangeParams({ avatarStyle: av.id })}
+                      className={`rounded-2xl p-2.5 border text-left flex items-center gap-2.5 transition min-w-0 ${
+                        active
+                          ? av.id === "guru_pjok"
+                            ? "bg-emerald-500/15 border-emerald-400"
+                            : "bg-amber-brand/15 border-amber-brand"
+                          : "bg-panel-alt border-line hover:border-amber-brand/50"
+                      }`}
+                    >
+                      <TeacherAvatar style={av.id} pose={active ? "happy" : "idle"} size="sm" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white leading-tight truncate">
+                          {av.label}
+                        </div>
+                        {av.badge && (
+                          <div
+                            className={`text-[10px] font-semibold mt-0.5 truncate ${
+                              av.id === "guru_pjok" ? "text-emerald-300" : "text-amber-300/90"
+                            }`}
+                          >
+                            {av.badge}
+                          </div>
+                        )}
+                        <div className="text-[10px] text-muted leading-tight mt-0.5 line-clamp-2">
+                          {av.desc}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
 
-          <div className="lg:col-span-4 space-y-2">
+          <div className="lg:col-span-3 space-y-2">
             <label htmlFor="materi-catatan" className="text-xs font-semibold text-ink block">
               Catatan Tambahan Guru (Opsional)
             </label>
@@ -945,7 +968,7 @@ export const MateriStudioSection: React.FC<MateriStudioSectionProps> = ({
                                         {pkg.params.detailMode === "sederhana" ? " · Sederhana" : " · Lengkap"}
                                       </span>
                                       <span className="truncate">
-                                        {pkg.params.avatarStyle === "pak_guru" ? "Pak Guru" : "Bu Guru"} · {pkg.createdAt}
+                                        {getTeacherAvatarMeta(pkg.params.avatarStyle).label} · {pkg.createdAt}
                                       </span>
                                     </div>
                                     <h5 className="font-lentera font-bold text-sm sm:text-[15px] text-white leading-snug line-clamp-2">

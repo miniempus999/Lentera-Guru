@@ -31,6 +31,7 @@ import {
   Wand2,
   X,
 } from "lucide-react";
+import { MateriAvatarStyle } from "../../types";
 import { getAllMapelNames, subscribeCustomMapels } from "../../utils/customMapel";
 import { CustomModelRecord, formatBytes } from "../../utils/customModels";
 import {
@@ -40,10 +41,14 @@ import {
   matchIndonesianPart,
   translateFallbackPartLabel,
 } from "../../utils/glbGlossary";
+import { isPjokMapelText } from "../../utils/teacherAvatars";
+import { FloatingTeacherPresenter } from "../FloatingTeacherPresenter";
 
 interface GlbModelViewerProps {
   model: CustomModelRecord;
   compact?: boolean;
+  /** Place the Indonesian explanation & step-by-step panel beside the 3D viewport on desktop */
+  sidePanel?: boolean;
   getAuthToken?: () => Promise<string | null>;
   onModelUpdated?: (updated: CustomModelRecord) => void;
   onNotify?: (msg: string, tone?: "success" | "error" | "info") => void;
@@ -266,6 +271,7 @@ function computeBrainColorAnchors(
 export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
   model,
   compact = false,
+  sidePanel = false,
   getAuthToken,
   onModelUpdated,
   onNotify,
@@ -285,6 +291,7 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
   const [rawNodeNames, setRawNodeNames] = useState<string[]>([]);
   const [selectedPartKey, setSelectedPartKey] = useState<string | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
+  const [animSpeed, setAnimSpeed] = useState(1);
   const [showNumberedList, setShowNumberedList] = useState(false);
   const [editingParts, setEditingParts] = useState(false);
   const [draftParts, setDraftParts] = useState<ModelPartInfo[]>([]);
@@ -324,14 +331,30 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
   const dragLatestAnchorRef = useRef<[number, number, number] | null>(null);
 
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isLoadingAudio, setIsLoadingAudio] = useState(false);
+  const [voiceStyle, setVoiceStyle] = useState<MateriAvatarStyle>(() =>
+    isPjokMapelText(model.mapel) ? "guru_pjok" : "bu_guru"
+  );
+  const [showFloatingGuru, setShowFloatingGuru] = useState(false);
+
+  useEffect(() => {
+    setVoiceStyle(isPjokMapelText(model.mapel) ? "guru_pjok" : "bu_guru");
+  }, [model.id, model.mapel]);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioCacheRef = useRef<Map<string, string>>(new Map());
+  const abortTtsRef = useRef<AbortController | null>(null);
+  const ttsSessionRef = useRef(0);
   const [speechSupported] = useState(
-    () => typeof window !== "undefined" && "speechSynthesis" in window
+    () =>
+      typeof window !== "undefined" &&
+      (Boolean(window.Audio) || "speechSynthesis" in window)
   );
 
   const autoRotateRef = useRef(autoRotate);
   const wireframeRef = useRef(wireframe);
   const lightBgRef = useRef(lightBg);
   const playingAnimRef = useRef(playingAnim);
+  const animSpeedRef = useRef(animSpeed);
   const activeClipRef = useRef(activeClipIdx);
   const selectedPartKeyRef = useRef<string | null>(selectedPartKey);
   const showPinsRef = useRef(showPins);
@@ -376,6 +399,10 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
   useEffect(() => {
     playingAnimRef.current = playingAnim;
   }, [playingAnim]);
+
+  useEffect(() => {
+    animSpeedRef.current = animSpeed;
+  }, [animSpeed]);
 
   useEffect(() => {
     activeClipRef.current = activeClipIdx;
@@ -423,9 +450,20 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
   }, [isFullscreen]);
 
   const stopSpeech = () => {
+    ttsSessionRef.current += 1;
+    if (abortTtsRef.current) {
+      abortTtsRef.current.abort();
+      abortTtsRef.current = null;
+    }
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+      audioRef.current = null;
+    }
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
+    setIsLoadingAudio(false);
     setIsSpeaking(false);
   };
 
@@ -433,11 +471,20 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
     stopSpeech();
     setSelectedPartKey(null);
     return () => {
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
+      stopSpeech();
     };
   }, [model.id]);
+
+  // Revoke cached AI TTS blob URLs on unmount
+  useEffect(() => {
+    const cache = audioCacheRef.current;
+    return () => {
+      for (const url of cache.values()) {
+        URL.revokeObjectURL(url);
+      }
+      cache.clear();
+    };
+  }, []);
 
   // Stop speech when switching active part so audio always matches visible text
   useEffect(() => {
@@ -1092,7 +1139,7 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
           currentClipShown = activeClipRef.current;
         }
         if (playingAnimRef.current) {
-          mixer.update(dt);
+          mixer.update(dt * animSpeedRef.current);
         }
       }
 
@@ -1569,25 +1616,145 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
     }
   };
 
-  const speakText = (text: string) => {
-    if (!speechSupported) return;
-    if (isSpeaking) {
-      stopSpeech();
+  const playBlobAudio = (blobUrl: string, sessionId: number) => {
+    const audio = new Audio(blobUrl);
+    audioRef.current = audio;
+    audio.playbackRate = 1.0;
+    audio.onplay = () => {
+      if (ttsSessionRef.current !== sessionId) return;
+      setIsLoadingAudio(false);
+      setIsSpeaking(true);
+    };
+    audio.onended = () => {
+      if (ttsSessionRef.current !== sessionId) return;
+      audioRef.current = null;
+      setIsLoadingAudio(false);
+      setIsSpeaking(false);
+    };
+    audio.onerror = () => {
+      if (ttsSessionRef.current !== sessionId) return;
+      audioRef.current = null;
+      setIsLoadingAudio(false);
+      setIsSpeaking(false);
+    };
+    audio.play().catch(() => {
+      if (ttsSessionRef.current !== sessionId) return;
+      audioRef.current = null;
+      setIsLoadingAudio(false);
+      setIsSpeaking(false);
+    });
+  };
+
+  const speakWithBrowserFallback = (text: string, sessionId: number) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      setIsLoadingAudio(false);
+      setIsSpeaking(false);
       return;
     }
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = "id-ID";
-    utter.rate = 0.88;
+    utter.rate = 0.92;
     const voices = window.speechSynthesis.getVoices();
-    const idVoice =
-      voices.find((v) => v.lang.toLowerCase() === "id-id") ||
-      voices.find((v) => v.lang.toLowerCase().startsWith("id"));
-    if (idVoice) utter.voice = idVoice;
-    utter.onstart = () => setIsSpeaking(true);
-    utter.onend = () => setIsSpeaking(false);
-    utter.onerror = () => setIsSpeaking(false);
+    const idVoices = voices.filter((v) => v.lang.toLowerCase().startsWith("id"));
+    const isMale = voiceStyle !== "bu_guru";
+    const preferredVoice =
+      idVoices.find((v) =>
+        isMale
+          ? /ardi|male|pria/i.test(v.name)
+          : /gadis|damayanti|female/i.test(v.name)
+      ) ||
+      idVoices.find((v) => /google|natural|online|microsoft/i.test(v.name)) ||
+      idVoices.find((v) => v.lang.toLowerCase() === "id-id") ||
+      idVoices[0];
+    if (preferredVoice) utter.voice = preferredVoice;
+    utter.pitch = voiceStyle === "bu_guru" ? 1.04 : voiceStyle === "guru_pjok" ? 0.96 : 0.92;
+    utter.onstart = () => {
+      if (ttsSessionRef.current !== sessionId) return;
+      setIsLoadingAudio(false);
+      setIsSpeaking(true);
+    };
+    utter.onend = () => {
+      if (ttsSessionRef.current !== sessionId) return;
+      setIsLoadingAudio(false);
+      setIsSpeaking(false);
+    };
+    utter.onerror = () => {
+      if (ttsSessionRef.current !== sessionId) return;
+      setIsLoadingAudio(false);
+      setIsSpeaking(false);
+    };
     window.speechSynthesis.cancel();
     window.speechSynthesis.speak(utter);
+  };
+
+  const speakText = async (text: string) => {
+    if (!speechSupported) return;
+    if (isSpeaking || isLoadingAudio) {
+      stopSpeech();
+      return;
+    }
+    const clean = text.replace(/[*#_`~]+/g, "").replace(/\s+/g, " ").trim();
+    if (!clean) return;
+
+    stopSpeech();
+    const sessionId = ttsSessionRef.current;
+    const cacheKey = `${voiceStyle}:${clean}`;
+    const cachedUrl = audioCacheRef.current.get(cacheKey);
+    if (cachedUrl) {
+      playBlobAudio(cachedUrl, sessionId);
+      return;
+    }
+
+    // Use natural Indonesian neural teacher voice via /api/tts when available
+    if (getAuthToken) {
+      setIsLoadingAudio(true);
+      try {
+        const token = await getAuthToken();
+        if (ttsSessionRef.current !== sessionId) return;
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        if (token) headers.Authorization = `Bearer ${token}`;
+
+        const controller = new AbortController();
+        abortTtsRef.current = controller;
+        const res = await fetch("/api/tts", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ text: clean.slice(0, 2400), avatarStyle: voiceStyle }),
+          signal: controller.signal,
+        });
+        abortTtsRef.current = null;
+        if (ttsSessionRef.current !== sessionId) return;
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+        const data = (await res.json()) as {
+          ok?: boolean;
+          audioBase64?: string;
+          mimeType?: string;
+        };
+        if (!data.ok || !data.audioBase64) throw new Error("Audio kosong");
+
+        const binary = atob(data.audioBase64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        const blobUrl = URL.createObjectURL(
+          new Blob([bytes], { type: data.mimeType || "audio/wav" })
+        );
+        audioCacheRef.current.set(cacheKey, blobUrl);
+        playBlobAudio(blobUrl, sessionId);
+        return;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        if (ttsSessionRef.current !== sessionId) return;
+        onNotify?.(
+          "Suara AI sementara belum terhubung — memakai suara cadangan perangkat.",
+          "info"
+        );
+      }
+    }
+
+    speakWithBrowserFallback(clean, sessionId);
   };
 
   const handleGenerateAiIndonesian = async () => {
@@ -1677,18 +1844,26 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
       className={
         isFullscreen
           ? "fixed inset-0 z-50 bg-[#050b16] p-3 sm:p-5 lg:p-6 overflow-y-auto space-y-4"
-          : "space-y-4"
+          : sidePanel
+            ? "flex flex-col lg:flex-row lg:items-start gap-4"
+            : "space-y-4"
       }
     >
       {/* Unified unobstructed 3D viewport + clean docked toolbar below */}
-      <div className="overflow-hidden rounded-3xl border border-slate-700/60 bg-[#0b1426]">
+      <div
+        className={`overflow-hidden rounded-3xl border border-slate-700/60 bg-[#0b1426] ${
+          sidePanel && !isFullscreen ? "lg:flex-1 lg:min-w-0" : ""
+        }`}
+      >
         <div
           className={`relative w-full ${
             isFullscreen
               ? "h-[58vh] sm:h-[64vh] min-h-[360px]"
-              : compact
-                ? "h-[300px] sm:h-[380px]"
-                : "h-[340px] sm:h-[460px] lg:h-[520px]"
+              : sidePanel
+                ? "h-[340px] sm:h-[430px] lg:h-[520px]"
+                : compact
+                  ? "h-[300px] sm:h-[380px]"
+                  : "h-[340px] sm:h-[460px] lg:h-[520px]"
           }`}
         >
           <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
@@ -1889,6 +2064,30 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
                   {playingAnim ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                   <span>Animasi</span>
                 </button>
+                <div
+                  className="inline-flex items-center h-9 rounded-xl bg-slate-800/90 border border-slate-600/80 p-0.5 tabular-nums"
+                  role="group"
+                  aria-label="Kecepatan animasi"
+                  title="Atur kecepatan gerakan animasi"
+                >
+                  {[0.25, 0.5, 1, 1.5, 2].map((spd) => {
+                    const active = animSpeed === spd;
+                    return (
+                      <button
+                        key={spd}
+                        type="button"
+                        onClick={() => setAnimSpeed(spd)}
+                        className={`h-full px-2 rounded-lg text-[11px] font-bold transition whitespace-nowrap ${
+                          active
+                            ? "bg-lime-400 text-[#07101d]"
+                            : "text-slate-200 hover:bg-white/10 hover:text-white"
+                        }`}
+                      >
+                        {spd}×
+                      </button>
+                    );
+                  })}
+                </div>
                 {clips.length > 1 && (
                   <select
                     aria-label="Pilih animasi model"
@@ -1989,15 +2188,34 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
       </div>
 
       {/* Spacious Indonesian Explanation & Interactive Parts Panel */}
-      <div className="rounded-3xl bg-[#07101f] border border-sky-400/25 p-4 sm:p-6 lg:p-7 text-white space-y-5">
-        <div className="flex flex-col gap-3.5 pb-4 border-b border-white/10">
-          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+      <div
+        className={`rounded-3xl bg-[#07101f] border border-sky-400/25 p-4 sm:p-6 text-white space-y-4 ${
+          sidePanel && !isFullscreen
+            ? "lg:w-[360px] xl:w-[400px] lg:shrink-0 lg:max-h-[585px] lg:overflow-y-auto"
+            : "lg:p-7 space-y-5"
+        }`}
+      >
+        <div className="flex flex-col gap-3 pb-4 border-b border-white/10">
+          <div
+            className={`flex flex-col justify-between gap-3 ${
+              sidePanel && !isFullscreen ? "" : "sm:flex-row sm:items-start"
+            }`}
+          >
             <div className="space-y-1.5 min-w-0">
               <div className="text-xs font-semibold text-sky-300 tabular-nums">
-                {model.topic ? `${model.topic} · ` : `${model.mapel} · `}Kelas {model.kelasList.join(", ")} SD
+                {model.topic ? `${model.topic}` : `${model.mapel}`}
+                {model.kelasList && model.kelasList.length > 0
+                  ? ` · Kelas ${model.kelasList.join(", ")} SD`
+                  : ""}
                 {model.sizeBytes ? ` · ${formatBytes(model.sizeBytes)}` : ""}
               </div>
-              <h3 className="font-lentera font-extrabold text-xl sm:text-2xl lg:text-3xl text-white leading-tight flex flex-wrap items-center gap-2.5">
+              <h3
+                className={`font-lentera font-extrabold text-white leading-tight flex flex-wrap items-center gap-2 ${
+                  sidePanel && !isFullscreen
+                    ? "text-lg sm:text-xl"
+                    : "text-xl sm:text-2xl lg:text-3xl gap-2.5"
+                }`}
+              >
                 {activePartNumber !== null && (
                   <span className="inline-flex items-center justify-center min-w-[32px] h-8 px-2.5 rounded-full bg-sky-400 text-[#051020] text-sm sm:text-base font-extrabold tabular-nums">
                     {activePartNumber}
@@ -2051,36 +2269,94 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
               )}
 
               {speechSupported && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (activePart) {
-                      speakText(
-                        `Bagian ${activePartNumber}. ${activePart.label}. ${activePart.summary} ${
-                          activePart.funFact ? `Tahukah kamu? ${activePart.funFact}` : ""
-                        }`
-                      );
-                    } else {
-                      speakText(
-                        `${model.title}. ${model.description} ${
-                          model.funFact ? `Tahukah kamu? ${model.funFact}` : ""
-                        }`
-                      );
-                    }
-                  }}
-                  className={`h-10 px-4 sm:px-5 rounded-full text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition ${
-                    isSpeaking
-                      ? "bg-rose-500 hover:bg-rose-600 text-white"
-                      : "bg-[#38bdf8] hover:brightness-105 text-[#051020]"
-                  }`}
-                >
-                  {isSpeaking ? (
-                    <Square className="w-3.5 h-3.5" />
-                  ) : (
-                    <Volume2 className="w-4 h-4" />
+                <div className="inline-flex flex-wrap items-center gap-1.5">
+                  {getAuthToken && (
+                    <div
+                      className="inline-flex items-center h-10 rounded-full bg-white/10 border border-white/15 p-0.5 text-[11px] font-bold"
+                      role="group"
+                      aria-label="Pilih suara guru"
+                    >
+                      {(
+                        [
+                          { id: "bu_guru", label: "Bu Guru" },
+                          { id: "pak_guru", label: "Pak Guru" },
+                          { id: "guru_pjok", label: "PJOK" },
+                        ] as Array<{ id: MateriAvatarStyle; label: string }>
+                      ).map((v) => (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() => {
+                            stopSpeech();
+                            setVoiceStyle(v.id);
+                          }}
+                          className={`h-full px-2.5 rounded-full transition whitespace-nowrap ${
+                            voiceStyle === v.id
+                              ? v.id === "guru_pjok"
+                                ? "bg-emerald-400 text-[#051020]"
+                                : "bg-white text-[#051020]"
+                              : "text-slate-200 hover:text-white"
+                          }`}
+                        >
+                          {v.label}
+                        </button>
+                      ))}
+                    </div>
                   )}
-                  <span>{isSpeaking ? "Hentikan" : "Bacakan"}</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowFloatingGuru((v) => !v)}
+                    title={showFloatingGuru ? "Sembunyikan karakter guru" : "Tampilkan karakter guru (bisa digeser & diubah ukurannya)"}
+                    className={`h-10 px-3 rounded-full text-xs font-bold inline-flex items-center gap-1.5 border transition whitespace-nowrap ${
+                      showFloatingGuru
+                        ? "bg-amber-400 border-amber-300 text-[#051020]"
+                        : "bg-white/10 border-white/15 text-slate-100 hover:bg-white/20"
+                    }`}
+                  >
+                    <span>{showFloatingGuru ? "Guru: Aktif" : "Karakter Guru"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!isSpeaking && !isLoadingAudio) {
+                        setShowFloatingGuru(true);
+                      }
+                      if (activePart) {
+                        void speakText(
+                          `Bagian ${activePartNumber}. ${activePart.label}. ${activePart.summary} ${
+                            activePart.funFact ? `Tahukah kamu? ${activePart.funFact}` : ""
+                          }`
+                        );
+                      } else {
+                        void speakText(
+                          `${model.title}. ${model.description} ${
+                            model.funFact ? `Tahukah kamu? ${model.funFact}` : ""
+                          }`
+                        );
+                      }
+                    }}
+                    className={`h-10 px-4 sm:px-5 rounded-full text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition whitespace-nowrap ${
+                      isSpeaking || isLoadingAudio
+                        ? "bg-rose-500 hover:bg-rose-600 text-white"
+                        : "bg-[#38bdf8] hover:brightness-105 text-[#051020]"
+                    }`}
+                  >
+                    {isLoadingAudio ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : isSpeaking ? (
+                      <Square className="w-3.5 h-3.5" />
+                    ) : (
+                      <Volume2 className="w-4 h-4" />
+                    )}
+                    <span>
+                      {isLoadingAudio
+                        ? "Menyiapkan..."
+                        : isSpeaking
+                          ? "Hentikan"
+                          : "Bacakan"}
+                    </span>
+                  </button>
+                </div>
               )}
             </div>
           </div>
@@ -2525,8 +2801,8 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
               })}
             </div>
 
-            {showNumberedList && (
-              <ol className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+            {(showNumberedList || (sidePanel && !isFullscreen)) && (
+              <ol className={`grid grid-cols-1 gap-2.5 pt-1 ${sidePanel && !isFullscreen ? "" : "md:grid-cols-2 gap-3"}`}>
                 {detectedParts.map((part, idx) => {
                   const active = selectedPartKey === part.key;
                   return (
@@ -2572,6 +2848,23 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
           </div>
         )}
       </div>
+
+      {/* Draggable & Resizable Floating Teacher Video Presenter inside Lab 3D */}
+      {showFloatingGuru && (
+        <FloatingTeacherPresenter
+          avatarStyle={voiceStyle}
+          isTalking={isSpeaking || isLoadingAudio}
+          onChangeAvatar={(next) => {
+            stopSpeech();
+            setVoiceStyle(next);
+          }}
+          onHide={() => setShowFloatingGuru(false)}
+          storageKey="lentera_lab3d_presenter_guru_v1"
+          defaultScale={0.85}
+          bottomClearance={48}
+          zIndexClass="z-[70]"
+        />
+      )}
     </div>
   );
 };

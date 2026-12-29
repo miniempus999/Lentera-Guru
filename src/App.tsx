@@ -2694,6 +2694,13 @@ export default function App() {
               teacherName={identity.guru || googleUser.displayName}
               getAuthToken={getAuthToken}
               onChangeSubView={(view: PjokSubView) => {
+                if (view === "slide") {
+                  setMateriParams((prev) => ({
+                    ...prev,
+                    mapel: PJOK_MAPEL_LABEL,
+                    avatarStyle: "guru_pjok",
+                  }));
+                }
                 goSection(
                   view === "lab"
                     ? "pjok_lab"
@@ -2749,6 +2756,7 @@ export default function App() {
                   fase: sdFaseOf(topic.kelas),
                   mapel: PJOK_MAPEL_LABEL,
                   topik: topic.title,
+                  avatarStyle: "guru_pjok",
                 }));
                 setPjokSlideEditorOpen(false);
                 goSection("pjok_slide");

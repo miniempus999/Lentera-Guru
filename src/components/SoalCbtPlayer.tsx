@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArabicText } from "./ArabicText";
 import {
   ArrowLeft,
   ArrowRight,
@@ -1390,14 +1391,14 @@ export const SoalCbtPlayer: React.FC<SoalCbtPlayerProps> = ({
                     <span>Bacaan / Stimulus</span>
                   </div>
                   <p className={`text-slate-800 whitespace-pre-line ${textSizeCls}`}>
-                    {currentQ.stimulus}
+                    <ArabicText text={currentQ.stimulus} />
                   </p>
                 </div>
               )}
 
               <div className="p-5 sm:p-7 space-y-5">
                 <p className={`font-semibold text-slate-900 whitespace-pre-line ${textSizeCls}`}>
-                  {currentQ.question}
+                  <ArabicText text={currentQ.question} />
                 </p>
 
                 <SoalMediaStrip media={currentQ.media} variant="light" />
@@ -1431,7 +1432,9 @@ export const SoalCbtPlayer: React.FC<SoalCbtPlayerProps> = ({
                             >
                               {OPTION_LETTERS[displayIdx] || displayIdx + 1}
                             </span>
-                            <span className={`flex-1 ${textSizeCls}`}>{opt}</span>
+                            <span className={`flex-1 ${textSizeCls}`}>
+                              <ArabicText text={opt} />
+                            </span>
                             {selected && (
                               <span className="w-6 h-6 rounded-full bg-[#0b5ed7] text-white grid place-items-center shrink-0 mt-1">
                                 <Check className="w-3.5 h-3.5" />
@@ -1480,7 +1483,7 @@ export const SoalCbtPlayer: React.FC<SoalCbtPlayerProps> = ({
                               <strong className="mr-1.5">
                                 {OPTION_LETTERS[displayIdx] || displayIdx + 1}.
                               </strong>
-                              {opt}
+                              <ArabicText text={opt} />
                             </span>
                           </button>
                         );

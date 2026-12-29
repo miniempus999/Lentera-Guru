@@ -8,6 +8,7 @@ import {
   MateriSlideKind,
 } from "../types";
 import { safeImageDataUrl, safeHttpsUrl } from "./sanitize";
+import { getArabicInstruction } from "./arabic";
 import { extractYouTubeId } from "./soalMedia";
 
 export interface CuratedLabMeta {
@@ -450,11 +451,17 @@ export function buildMateriPrompts(params: MateriParams): { system: string; prom
   const totalSlides = Math.max(4, Math.min(12, params.slideCount || (isSimple ? 5 : 8)));
   const quizTarget = isSimple ? 1 : totalSlides >= 10 ? 3 : totalSlides >= 7 ? 2 : 1;
 
-  const system = isSimple
-    ? `Anda adalah guru SD kreatif sekaligus desainer presentasi kelas yang merangkum pelajaran menjadi slide RINGKAS, MENARIK, CERIA, dan MUDAH DIBACA dari bangku belakang.
+  const arabicGuide = getArabicInstruction(params.mapel, params.topik);
+  const system = [
+    isSimple
+      ? `Anda adalah guru SD kreatif sekaligus desainer presentasi kelas yang merangkum pelajaran menjadi slide RINGKAS, MENARIK, CERIA, dan MUDAH DIBACA dari bangku belakang.
 Keluarkan HANYA objek JSON valid tanpa teks pengantar/penutup di luar JSON.`
-    : `Anda adalah desainer presentasi pembelajaran SD (Kurikulum Merdeka & Deep Learning) sekaligus penulis naskah guru presenter yang kreatif, hangat, visual, dan akurat secara ilmiah.
-Keluarkan HANYA objek JSON valid tanpa teks pengantar/penutup di luar JSON.`;
+      : `Anda adalah desainer presentasi pembelajaran SD (Kurikulum Merdeka & Deep Learning) sekaligus penulis naskah guru presenter yang kreatif, hangat, visual, dan akurat secara ilmiah.
+Keluarkan HANYA objek JSON valid tanpa teks pengantar/penutup di luar JSON.`,
+    arabicGuide,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 
   const prompt = isSimple
     ? `Susun materi ajar interaktif versi SEDERHANA berbentuk slide presentasi kelas SD yang RINGKAS, MENARIK, padat, ramah anak, dan siap ditayangkan di proyektor kelas.

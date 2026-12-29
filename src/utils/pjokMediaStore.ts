@@ -1,4 +1,5 @@
 import type { SportId } from "../pjok2/types/pjok";
+import type { ModelPartInfo } from "./glbGlossary";
 
 export type PjokCaborId = "bola_voli" | "sepak_bola" | "bola_basket";
 export type PjokMediaKind = "glb" | "mp4";
@@ -60,12 +61,66 @@ export interface PjokCaborMediaItem {
   url: string;
   sizeBytes?: number;
   createdAt: string;
+  topic?: string;
+  kelasList?: number[];
+  funFact?: string;
+  parts?: ModelPartInfo[];
+  /** True when discovered automatically from /api/models (public/models/) */
+  autoSynced?: boolean;
 }
 
 const META_STORAGE_KEY = "lentera_pjok_cabor_media_v1";
+const HIDDEN_SERVER_KEY = "lentera_pjok_hidden_server_models_v1";
 const IDB_NAME = "lentera_pjok_media_db";
 const IDB_VERSION = 1;
 const IDB_STORE = "blobs";
+
+export function detectPjokCaborFromText(text: string): PjokCaborId | null {
+  const lower = text.toLowerCase();
+  if (
+    /\bbasket\b|basketball|drib(?:el|ble)|lay.?up|chest.?pass|bounce.?pass|overhead.?pass|shooting.?basket|slam.?dunk/.test(
+      lower
+    )
+  ) {
+    return "bola_basket";
+  }
+  if (
+    /\bvoli\b|volley|volleyball|smash|spike|passing.?bawah|passing.?atas|servis.?voli|blocking.?voli/.test(
+      lower
+    )
+  ) {
+    return "bola_voli";
+  }
+  if (
+    /sepak.?bola|soccer|football|futsal|kiper|goalkeep|penalti|sundul|heading|tendang.?bola/.test(
+      lower
+    )
+  ) {
+    return "sepak_bola";
+  }
+  return null;
+}
+
+export function loadHiddenServerModelNames(): string[] {
+  try {
+    const raw = window.localStorage.getItem(HIDDEN_SERVER_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveHiddenServerModelNames(names: string[]): void {
+  try {
+    window.localStorage.setItem(HIDDEN_SERVER_KEY, JSON.stringify(names));
+  } catch {
+    // Ignore storage quota errors safely
+  }
+}
 
 export function loadPjokCaborMedia(): PjokCaborMediaItem[] {
   try {

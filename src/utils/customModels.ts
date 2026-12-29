@@ -288,7 +288,7 @@ const KEYWORD_RULES: KeywordRule[] = [
     },
   },
   {
-    pattern: /soccer|football|sepak|basket|volley|voli|badminton|kasti|silat|sport|olahraga|ball|bola/,
+    pattern: /soccer|football|futsal|sepak|basket|drib(?:el|ble)|volley|voli|badminton|kasti|silat|sport|olahraga|ball|bola|chest.?pass|bounce.?pass|overhead.?pass|lay.?up/,
     meta: {
       title: "Model 3D Olahraga & Permainan PJOK",
       mapel: "PJOK",
@@ -379,6 +379,12 @@ export function suggestModelMeta(fileName: string): SuggestedModelMeta {
   const lower = fileName.toLowerCase();
   for (const rule of KEYWORD_RULES) {
     if (rule.pattern.test(lower)) {
+      if (rule.meta.mapel === "PJOK" && rule.meta.title === "Model 3D Olahraga & Permainan PJOK") {
+        return {
+          ...rule.meta,
+          title: formatFileNameToTitle(fileName),
+        };
+      }
       return rule.meta;
     }
   }

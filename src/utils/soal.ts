@@ -7,6 +7,7 @@ import {
   SoalQuestionType,
 } from "../types";
 import { escapeHtml, safeHttpsUrl, safeImageDataUrl, sanitizeDocHtml } from "./sanitize";
+import { getArabicInstruction, wrapArabicHtml } from "./arabic";
 import { getMediaSafeHref } from "./soalMedia";
 
 const OPTION_LETTERS = ["A", "B", "C", "D", "E"];
@@ -56,7 +57,10 @@ export function buildSoalPrompts(
     '- Untuk "uraian": options kosong [], answer adalah pokok-pokok jawaban/rubrik ringkas string.',
     'Khusus tipe TKA atau soal penalaran, sertakan "stimulus" singkat (teks bacaan/cerita kontekstual 2-4 kalimat atau data sederhana) agar mirip format CBT TKA/ANBK.',
     'Untuk kelas 1-2 (Fase A), gunakan kalimat sederhana, konkret, dan ramah anak. Untuk kelas 3-4 (Fase B) dan 5-6 (Fase C), tingkatkan konteks dan penalaran sesuai fase.',
-  ].join("\n");
+    getArabicInstruction(p.mapel, p.materi),
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   const breakdown = [
     p.countPg > 0 ? `${p.countPg} soal "pg" (Pilihan Ganda tunggal, bobot 1-2)` : "",
@@ -369,7 +373,7 @@ export function buildNaskahSoalHtml(pkg: SoalPackage): string {
     }
   }
 
-  return sanitizeDocHtml(parts.join("\n"));
+  return wrapArabicHtml(sanitizeDocHtml(parts.join("\n")));
 }
 
 export function buildKisiKisiHtml(pkg: SoalPackage): string {
@@ -389,13 +393,13 @@ export function buildKisiKisiHtml(pkg: SoalPackage): string {
 
   const totalPoints = pkg.questions.reduce((acc, q) => acc + q.points, 0);
 
-  return sanitizeDocHtml(`<h3>Kisi-Kisi Penulisan Soal</h3>
+  return wrapArabicHtml(sanitizeDocHtml(`<h3>Kisi-Kisi Penulisan Soal</h3>
 <p>Mata Pelajaran: <b>${escapeHtml(pkg.params.mapel)}</b> · Kelas ${pkg.params.kelas} (Fase ${pkg.params.fase}) · Bentuk Asesmen: <b>${escapeHtml(getExamMeta(pkg.params.examType).label)}</b>.</p>
 <table>
 <thead><tr><th>No</th><th>Materi Pokok</th><th>Indikator Soal</th><th>Level</th><th>Bentuk Soal</th><th>No. Soal</th><th>Bobot</th></tr></thead>
 <tbody>${rows}</tbody>
 </table>
-<p><b>Jumlah Soal:</b> ${pkg.questions.length} butir · <b>Total Skor Maksimal:</b> ${totalPoints}</p>`);
+<p><b>Jumlah Soal:</b> ${pkg.questions.length} butir · <b>Total Skor Maksimal:</b> ${totalPoints}</p>`));
 }
 
 export function buildKunciPenskoranHtml(pkg: SoalPackage): string {
@@ -413,7 +417,7 @@ export function buildKunciPenskoranHtml(pkg: SoalPackage): string {
 
   const totalPoints = pkg.questions.reduce((acc, q) => acc + q.points, 0);
 
-  return sanitizeDocHtml(`<h3>Kunci Jawaban &amp; Pembahasan</h3>
+  return wrapArabicHtml(sanitizeDocHtml(`<h3>Kunci Jawaban &amp; Pembahasan</h3>
 <table>
 <thead><tr><th>No</th><th>Bentuk</th><th>Kunci Jawaban</th><th>Pembahasan Singkat</th><th>Skor</th></tr></thead>
 <tbody>${rows}</tbody>
@@ -425,7 +429,7 @@ export function buildKunciPenskoranHtml(pkg: SoalPackage): string {
 <li>Setiap soal <b>Pilihan Ganda</b> dan <b>Benar/Salah</b> dinilai penuh sesuai bobot bila jawaban tepat.</li>
 <li>Soal <b>PG Kompleks</b> dinilai penuh apabila seluruh pilihan tepat dipilih tanpa memilih opsi salah.</li>
 <li>Soal <b>Isian Singkat</b> dan <b>Uraian</b> dinilai berdasarkan kesesuaian pokok jawaban dengan kunci/rubrik.</li>
-</ul>`);
+</ul>`));
 }
 
 export function getSoalDocTitle(pkg: SoalPackage, tab: "naskah" | "kisi" | "kunci"): string {

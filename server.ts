@@ -4125,7 +4125,9 @@ app.post("/api/tts", requireAuthorizedUser, async (req, res) => {
     .replace(/[*#_`~]+/g, "")
     .replace(/\s+/g, " ")
     .trim();
-  const avatarStyle = req.body?.avatarStyle === "pak_guru" ? "pak_guru" : "bu_guru";
+  const rawAvatar = req.body?.avatarStyle;
+  const avatarStyle =
+    rawAvatar === "pak_guru" || rawAvatar === "guru_pjok" ? rawAvatar : "bu_guru";
 
   if (!rawText || rawText.length > MAX_TTS_TEXT_LENGTH) {
     res.status(400).json({
@@ -4144,11 +4146,13 @@ app.post("/api/tts", requireAuthorizedUser, async (req, res) => {
     return;
   }
 
-  const voice = avatarStyle === "pak_guru" ? "Charon" : "Kore";
+  const voice = avatarStyle === "bu_guru" ? "Kore" : "Charon";
   const style =
-    avatarStyle === "pak_guru"
-      ? "Warm, friendly, cheerful, articulate Indonesian male elementary school teacher explaining clearly to young students at a calm pace"
-      : "Warm, gentle, cheerful, articulate Indonesian female elementary school teacher explaining clearly to young students at a calm pace";
+    avatarStyle === "guru_pjok"
+      ? "Energetic, warm, encouraging, cheerful, articulate Indonesian male elementary school PE sports teacher coaching students clearly at a steady friendly pace"
+      : avatarStyle === "pak_guru"
+        ? "Warm, friendly, cheerful, articulate Indonesian male elementary school teacher explaining clearly to young students at a calm pace"
+        : "Warm, gentle, cheerful, articulate Indonesian female elementary school teacher explaining clearly to young students at a calm pace";
 
   const invokeTts = async (includeLanguage: boolean) => {
     return audioClient.interactions.create({

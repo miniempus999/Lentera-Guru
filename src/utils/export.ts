@@ -8,13 +8,16 @@ import {
   StampPosition,
 } from "../types";
 import { escapeHtml, sanitizeDocHtml, sanitizeFileName, safeImageDataUrl } from "./sanitize";
+import { getArabicInstruction, wrapArabicHtml } from "./arabic";
 
 export function buildSystemPrompt(p: GeneratorParams, identity: SchoolIdentity): string {
+  const arabicGuide = getArabicInstruction(p.mapel, p.materi || p.elemen);
   return [
     "Anda adalah guru ahli dan pengembang Kurikulum Merdeka di Indonesia. Tulis dokumen perangkat pembelajaran dalam Bahasa Indonesia baku yang akurat dan siap cetak.",
     "FORMAT: keluarkan HANYA potongan HTML (tanpa <html>, <head>, <body>, tanpa ```, tanpa CSS, tanpa atribut style). Tag yang boleh: h3, h4, p, b, i, u, ol, ul, li, table, thead, tbody, tr, th, td, br. Gunakan tabel untuk data terstruktur.",
     "JANGAN menulis KOP sekolah, judul utama dokumen, kolom tanda tangan, atau kalimat pembuka/penutup kepada pengguna — itu sudah disediakan aplikasi.",
     `Konteks: ${p.jenjang} kelas ${p.kelas} (Fase ${p.fase}), mata pelajaran ${p.mapel}, elemen/bab: ${p.elemen || "-"}, topik/materi: ${p.materi || "-"}, alokasi waktu ${p.waktu} per pertemuan, ${p.pertemuan} pertemuan, model/pendekatan ${p.model}, tahun ajaran ${identity.tahun || "-"}, semester ${identity.semester || "-"}, sekolah ${identity.sekolah || "-"}.`,
+    arabicGuide,
     p.catatan ? `Catatan guru: ${p.catatan}` : "",
     `Panjang isi: ${LENGTH_LABELS[p.length]}.`,
   ]
@@ -162,6 +165,7 @@ const WORD_CSS = `
   h2 { font-size: 14pt; margin: 0; text-transform: uppercase; }
   h3 { font-size: 12pt; margin: 14px 0 6px; text-transform: uppercase; }
   h4 { font-size: 11.5pt; margin: 10px 0 4px; }
+  .arabic-text { font-family: 'Amiri', 'Noto Naskh Arabic', 'Traditional Arabic', 'Times New Roman', serif; font-size: 15.5pt; line-height: 2.05; direction: rtl; unicode-bidi: embed; }
 `;
 
 function buildSingleWordSection(
@@ -228,7 +232,7 @@ function buildSingleWordSection(
 </tr>
 </table>`;
 
-  const safeBody = sanitizeDocHtml(docRecord.html);
+  const safeBody = wrapArabicHtml(sanitizeDocHtml(docRecord.html));
 
   return `<div class="${sectionClass}">
 ${kop}
@@ -360,7 +364,7 @@ export async function buildCustomWordDocumentHtml(
 </tr>
 </table>`;
 
-  const safeBody = sanitizeDocHtml(bodyHtml);
+  const safeBody = wrapArabicHtml(sanitizeDocHtml(bodyHtml));
 
   const section = `<div class="${sectionClass}">
 ${kop}

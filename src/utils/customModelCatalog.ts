@@ -16,6 +16,210 @@ export interface CuratedModelEntry {
  */
 export const CURATED_MODEL_CATALOG: Record<string, CuratedModelEntry> = {
   // =========================================================================
+  // MODEL 3D PJOK — BOLA BASKET (LAPANGAN)
+  // =========================================================================
+  "bounce pass basket lapangan.glb": {
+    title: "Bounce Pass Basket di Lapangan",
+    topic: "Bola Basket",
+    mapel: "PJOK",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D teknik operan pantul (bounce pass) bola basket di lapangan. Bola dipantulkan sekitar dua pertiga jarak menuju rekan satu tim setinggi pinggang atau dada agar sulit dihadang lawan.",
+    funFact:
+      "Bounce pass sangat efektif digunakan saat lawan memiliki postur tubuh tinggi dan menjaga ketat di depan dada kita.",
+    parts: [
+      {
+        key: "bp_posisi_awal",
+        label: "Posisi Awal & Pegangan Bola",
+        role: "Tahap 1",
+        summary:
+          "Berdiri dengan kaki dibuka selebar bahu, lutut sedikit ditekuk, badan condong ke depan, dan pegang bola di depan dada menggunakan dua tangan dengan jari-jari terbuka.",
+      },
+      {
+        key: "bp_langkah_dorong",
+        label: "Langkah Kaki & Dorongan Bola",
+        role: "Tahap 2",
+        summary:
+          "Langkahkan satu kaki ke arah rekan tim untuk menjaga keseimbangan, lalu dorong bola menyerong ke bawah dengan kedua tangan lurus.",
+      },
+      {
+        key: "bp_titik_pantul",
+        label: "Titik Pantul ke Lantai",
+        role: "Tahap 3",
+        summary:
+          "Arahkan pantulan bola sekitar dua pertiga jarak menuju penerima agar bola memantul naik tepat di depan pinggang atau dada rekan satu tim.",
+      },
+      {
+        key: "bp_gerak_lanjut",
+        label: "Sikap Akhir (Follow Through)",
+        role: "Tahap 4",
+        summary:
+          "Setelah bola lepas, biarkan kedua lengan lurus ke bawah-depan dengan telapak tangan menghadap ke luar, lalu segera bersiap menerima umpan kembali.",
+      },
+    ],
+  },
+  "chest pass basket lapangan.glb": {
+    title: "Chest Pass Basket di Lapangan",
+    topic: "Bola Basket",
+    mapel: "PJOK",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D teknik operan setinggi dada (chest pass) bola basket di lapangan. Dua tangan mendorong bola lurus ke arah dada rekan tim sambil melangkahkan satu kaki ke depan untuk menambah tenaga.",
+    funFact:
+      "Chest pass adalah jenis operan paling cepat dan paling sering digunakan untuk jarak dekat hingga menengah dalam permainan basket.",
+    parts: [
+      {
+        key: "cp_posisi_awal",
+        label: "Posisi Siap di Depan Dada",
+        role: "Tahap 1",
+        summary:
+          "Pegang bola di depan dada dengan kedua tangan, siku rileks di dekat badan, kaki dibuka selebar bahu, dan pandangan fokus ke rekan penerima.",
+      },
+      {
+        key: "cp_langkah_tenaga",
+        label: "Langkahkan Satu Kaki",
+        role: "Tahap 2",
+        summary:
+          "Langkahkan salah satu kaki ke depan menuju arah operan sambil memindahkan berat badan agar dorongan bola lebih kuat dan akurat.",
+      },
+      {
+        key: "cp_dorong_lurus",
+        label: "Dorong Lurus Setinggi Dada",
+        role: "Tahap 3",
+        summary:
+          "Luruskan kedua lengan ke depan sejajar dada dan lepaskan bola dengan lecutan ibu jari serta pergelangan tangan agar bola meluncur lurus dan cepat.",
+      },
+      {
+        key: "cp_sikap_akhir",
+        label: "Sikap Akhir (Follow Through)",
+        role: "Tahap 4",
+        summary:
+          "Kedua lengan lurus mengarah ke sasaran dengan telapak tangan sedikit menghadap keluar dan ibu jari menunjuk ke bawah.",
+      },
+    ],
+  },
+  "dribel basket lapangan.glb": {
+    title: "Dribel Basket di Lapangan",
+    topic: "Bola Basket",
+    mapel: "PJOK",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D teknik menggiring bola (dribbling) basket di lapangan. Bola dipantulkan ke lantai menggunakan bantalan jari tangan—bukan telapak tangan—dengan posisi lutut sedikit ditekuk agar tetap seimbang.",
+    funFact:
+      "Saat menggiring bola, pandangan mata diusahakan tetap ke depan mengamati rekan dan lawan, bukan menunduk terus ke arah bola.",
+    parts: [
+      {
+        key: "dr_sikap_rendah",
+        label: "Sikap Tubuh Rendah & Seimbang",
+        role: "Tahap 1",
+        summary:
+          "Tekuk kedua lutut dan condongkan badan sedikit ke depan agar pusat keseimbangan tubuh rendah sehingga bola lebih mudah dikendalikan dan dilindungi.",
+      },
+      {
+        key: "dr_bantalan_jari",
+        label: "Pantulkan dengan Bantalan Jari",
+        role: "Tahap 2",
+        summary:
+          "Dorong bola ke lantai menggunakan bantalan ujung jari tangan (bukan dipukul dengan telapak tangan) dengan gerakan pergelangan tangan yang luwes.",
+      },
+      {
+        key: "dr_tinggi_pantulan",
+        label: "Tinggi Pantulan Setinggi Pinggang",
+        role: "Tahap 3",
+        summary:
+          "Jaga tinggi pantulan bola sekitar pinggang (atau lebih rendah saat dijaga lawan) di sisi samping depan tubuh agar tidak mudah direbut.",
+      },
+      {
+        key: "dr_pandangan_depan",
+        label: "Pandangan ke Depan & Tangan Pelindung",
+        role: "Tahap 4",
+        summary:
+          "Arahkan pandangan ke lapangan untuk melihat rekan dan ring basket. Gunakan lengan yang bebas untuk menjaga jarak aman dari lawan tanpa mendorong.",
+      },
+    ],
+  },
+  "overhead pass basket lapangan.glb": {
+    title: "Overhead Pass Basket di Lapangan",
+    topic: "Bola Basket",
+    mapel: "PJOK",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D teknik operan dari atas kepala (overhead pass) bola basket di lapangan. Kedua tangan memegang bola di atas kepala lalu mengayunkannya ke depan melewati penjagaan lawan.",
+    funFact:
+      "Overhead pass sangat berguna untuk mengoper bola jarak jauh, misalnya saat memulai serangan balik cepat (fast break).",
+    parts: [
+      {
+        key: "op_posisi_bola",
+        label: "Pegang Bola di Atas Kepala",
+        role: "Tahap 1",
+        summary:
+          "Angkat bola menggunakan kedua tangan di atas dahi/kepala (jangan terlalu jauh ke belakang), siku sedikit ditekuk, dan kaki dalam posisi kuda-kuda seimbang.",
+      },
+      {
+        key: "op_langkah_depan",
+        label: "Langkah Kaki ke Depan",
+        role: "Tahap 2",
+        summary:
+          "Langkahkan satu kaki ke arah rekan penerima untuk memberi momentum tambahan dan menjaga tubuh tidak jatuh ke belakang saat melempar.",
+      },
+      {
+        key: "op_ayun_lecut",
+        label: "Ayunkan & Lepaskan Bola",
+        role: "Tahap 3",
+        summary:
+          "Ayunkan kedua lengan ke depan sambil melecutkan pergelangan tangan agar bola melambung mendatar di atas jangkauan tangan lawan menuju dada rekan.",
+      },
+      {
+        key: "op_sikap_akhir",
+        label: "Sikap Akhir & Kesiapan",
+        role: "Tahap 4",
+        summary:
+          "Lengan lurus mengarah ke sasaran dengan telapak tangan menghadap ke depan-bawah, lalu segera bergerak membuka ruang untuk menerima bola kembali.",
+      },
+    ],
+  },
+  "shooting basket lapangan.glb": {
+    title: "Shooting Basket di Lapangan",
+    topic: "Bola Basket",
+    mapel: "PJOK",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D teknik menembak bola (shooting) ke ring basket di lapangan. Perhatikan posisi kaki selebar bahu, tekukan lutut, arah siku ke ring, serta gerakan lecutan pergelangan tangan saat melepaskan bola.",
+    funFact:
+      "Putaran bola ke belakang (backspin) saat shooting membuat bola lebih mudah memantul lembut masuk ke dalam ring.",
+    parts: [
+      {
+        key: "sh_keseimbangan",
+        label: "Kaki Seimbang & Arah Ring (Balance)",
+        role: "Tahap 1",
+        summary:
+          "Buka kaki selebar bahu dengan kaki tangan penembak sedikit di depan, lutut ditekuk, dan arahkan tubuh serta pandangan tepat ke arah ring basket.",
+      },
+      {
+        key: "sh_siku_posisi",
+        label: "Posisi Siku & Tangan Penopang (Elbow)",
+        role: "Tahap 2",
+        summary:
+          "Letakkan bola di atas bantalan jari tangan penembak membentuk huruf L di siku (lurus menghadap ring), sedangkan tangan satunya menopang lembut di samping bola.",
+      },
+      {
+        key: "sh_dorong_naik",
+        label: "Tolakan Lutut & Lengan ke Atas",
+        role: "Tahap 3",
+        summary:
+          "Luruskan lutut dan pinggul bersamaan dengan mengangkat lengan penembak lurus ke atas membentuk lintasan lengkung (parabola) menuju ring.",
+      },
+      {
+        key: "sh_follow_through",
+        label: "Lecutan Pergelangan (Follow Through)",
+        role: "Tahap 4",
+        summary:
+          "Lepaskan bola dengan lecutan pergelangan tangan hingga telapak menekuk ke bawah seperti 'memasukkan tangan ke toples' agar bola berputar ke belakang.",
+      },
+    ],
+  },
+
+  // =========================================================================
   // KOLEKSI TERBARU (BERWARNA & TERKURASI)
   // =========================================================================
   "turbin_angin.glb": {

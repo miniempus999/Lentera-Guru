@@ -218,32 +218,32 @@ export const PjokSlideSection: React.FC<PjokSlideSectionProps> = ({
 
           {/* Teacher avatar */}
           <div className="space-y-1.5">
-            <span className="text-xs font-semibold text-ink block">Karakter Guru</span>
-            <div className="grid grid-cols-2 gap-2">
+            <span className="text-xs font-semibold text-ink block">Karakter Guru Presenter</span>
+            <div className="grid grid-cols-3 gap-1.5">
               {(
                 [
+                  { id: "guru_pjok", label: "Guru PJOK" },
                   { id: "bu_guru", label: "Bu Guru" },
                   { id: "pak_guru", label: "Pak Guru" },
                 ] as Array<{ id: MateriAvatarStyle; label: string }>
-              ).map((av) => (
-                <button
-                  key={av.id}
-                  type="button"
-                  onClick={() => onChangeParams({ avatarStyle: av.id })}
-                  className={`h-10 px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-2 transition ${
-                    params.avatarStyle === av.id
-                      ? "bg-emerald-400/15 border-emerald-400/60 text-emerald-200"
-                      : "bg-panel-alt border-line text-muted hover:text-white"
-                  }`}
-                >
-                  <span className="w-7 h-7 overflow-hidden rounded-full shrink-0 relative grid place-items-center">
-                    <span className="scale-[0.35] origin-center">
-                      <TeacherAvatar style={av.id} pose="happy" size="sm" />
-                    </span>
-                  </span>
-                  <span>{av.label}</span>
-                </button>
-              ))}
+              ).map((av) => {
+                const active = params.avatarStyle === av.id;
+                return (
+                  <button
+                    key={av.id}
+                    type="button"
+                    onClick={() => onChangeParams({ avatarStyle: av.id })}
+                    className={`h-12 px-2 rounded-xl border text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition min-w-0 ${
+                      active
+                        ? "bg-emerald-400/15 border-emerald-400/60 text-emerald-200"
+                        : "bg-panel-alt border-line text-muted hover:text-white"
+                    }`}
+                  >
+                    <TeacherAvatar style={av.id} pose={active ? "happy" : "idle"} size="xs" />
+                    <span className="truncate">{av.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
