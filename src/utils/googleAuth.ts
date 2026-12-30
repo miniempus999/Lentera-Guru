@@ -151,8 +151,7 @@ export function initGoogleAuth(
       if (cachedAccessToken) {
         onAuthSuccess(user, cachedAccessToken);
       } else if (!isSigningIn) {
-        cachedAccessToken = null;
-        onAuthFailure();
+        onAuthSuccess(user, "");
       }
     } else {
       cachedAccessToken = null;

@@ -765,55 +765,28 @@ export const PjokWorkspaceSection: React.FC<PjokWorkspaceSectionProps> = ({
             <div className="absolute inset-0 bg-gradient-to-r from-[#07111e] via-[#081525]/92 via-44% to-[#07111e]/10" />
             <div className="absolute inset-0 bg-gradient-to-t from-[#07111e]/85 via-transparent to-[#07111e]/25" />
 
-            {/* Top-left KKG PJOK crest brand + Guru PJOK 3D badge stacked cleanly above title */}
-            <div className="relative z-10 flex flex-col items-start gap-3.5">
-              <div className="inline-flex items-center gap-3.5">
-                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white p-0.5 shadow-lg overflow-hidden ring-2 ring-white/30 shrink-0">
-                  <img
-                    src={KKG_LOGO_URL}
-                    alt="Logo KKG PJOK Kec. Sukomoro"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-contain rounded-full"
-                  />
+            {/* Top-left KKG PJOK crest brand */}
+            <div className="relative z-10 inline-flex items-center gap-3.5">
+              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white p-0.5 shadow-lg overflow-hidden ring-2 ring-white/30 shrink-0">
+                <img
+                  src={KKG_LOGO_URL}
+                  alt="Logo KKG PJOK Kec. Sukomoro"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-contain rounded-full"
+                />
+              </div>
+              <div className="text-left leading-tight drop-shadow-[0_1px_8px_rgba(0,0,0,0.65)]">
+                <div className="text-sm sm:text-base font-extrabold tracking-wide text-white">
+                  KKG PJOK Kec. Sukomoro
                 </div>
-                <div className="text-left leading-tight drop-shadow-[0_1px_8px_rgba(0,0,0,0.65)]">
-                  <div className="text-sm sm:text-base font-extrabold tracking-wide text-white">
-                    KKG PJOK Kec. Sukomoro
-                  </div>
-                  <div className="text-xs sm:text-[13px] font-medium text-emerald-300">
-                    Media Pembelajaran PJOK Terpadu
-                  </div>
+                <div className="text-xs sm:text-[13px] font-medium text-emerald-300">
+                  Media Pembelajaran PJOK Terpadu
                 </div>
               </div>
-
-              <button
-                type="button"
-                onClick={() => setShowPjokGuru((v) => !v)}
-                title={
-                  showPjokGuru
-                    ? "Sembunyikan karakter 3D Guru PJOK"
-                    : "Klik untuk memunculkan karakter 3D Guru PJOK"
-                }
-                className={`inline-flex items-center gap-2.5 pl-1.5 pr-4 py-1.5 rounded-2xl border backdrop-blur-md shadow-xl transition ${
-                  showPjokGuru
-                    ? "bg-emerald-500/30 border-emerald-300 text-white"
-                    : "bg-[#07111e]/80 border-white/25 hover:border-emerald-400 text-white"
-                }`}
-              >
-                <TeacherAvatar style="guru_pjok" pose="happy" size="xs" />
-                <div className="text-left leading-tight">
-                  <div className="text-xs sm:text-[13px] font-extrabold text-white">
-                    Guru PJOK
-                  </div>
-                  <div className="text-[11px] font-semibold text-emerald-300">
-                    {showPjokGuru ? "Karakter Aktif" : "Karakter 3D"}
-                  </div>
-                </div>
-              </button>
             </div>
 
-            {/* Bottom-left focal headline & 2 clear actions */}
-            <div className="relative z-10 max-w-lg pt-5 space-y-4">
+            {/* Bottom-left focal headline & 3 clear actions */}
+            <div className="relative z-10 max-w-xl pt-5 space-y-4">
               <div className="space-y-2">
                 <h1 className="font-lentera font-bold text-3xl sm:text-4xl text-white tracking-tight text-balance leading-[1.1]">
                   Ruang Guru PJOK
@@ -839,6 +812,30 @@ export const PjokWorkspaceSection: React.FC<PjokWorkspaceSectionProps> = ({
                 >
                   <Activity className="w-4 h-4 text-emerald-300" />
                   <span>Lab 3D &amp; Video</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPjokGuru((v) => !v)}
+                  title={
+                    showPjokGuru
+                      ? "Sembunyikan karakter 3D Guru PJOK"
+                      : "Klik untuk memunculkan karakter 3D Guru PJOK"
+                  }
+                  className={`h-11 pl-1.5 pr-4 rounded-xl border backdrop-blur-md text-sm font-semibold inline-flex items-center gap-2.5 transition whitespace-nowrap ${
+                    showPjokGuru
+                      ? "bg-emerald-500/25 border-emerald-300 text-white shadow-lg shadow-emerald-500/15"
+                      : "bg-white/10 hover:bg-white/18 border-white/20 hover:border-emerald-400 text-white"
+                  }`}
+                >
+                  <span className="w-8 h-8 rounded-lg bg-gradient-to-b from-white to-slate-200 border border-white/60 overflow-hidden shrink-0 flex items-center justify-center">
+                    <img
+                      src="/assets/aistudio/Guru_PJOK_3f9901b9.jpeg"
+                      alt="Guru PJOK"
+                      draggable={false}
+                      className="w-full h-full object-contain object-top scale-[1.45] translate-y-[18%] select-none"
+                    />
+                  </span>
+                  <span>{showPjokGuru ? "Karakter Aktif" : "Karakter 3D"}</span>
                 </button>
               </div>
             </div>
@@ -1818,6 +1815,7 @@ export const PjokWorkspaceSection: React.FC<PjokWorkspaceSectionProps> = ({
           defaultScale={0.95}
           bottomClearance={36}
           zIndexClass="z-50"
+          autoPlayOnShow
         />
       )}
     </div>

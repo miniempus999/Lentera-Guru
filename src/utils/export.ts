@@ -16,7 +16,7 @@ export function buildSystemPrompt(p: GeneratorParams, identity: SchoolIdentity):
     "Anda adalah guru ahli dan pengembang Kurikulum Merdeka di Indonesia. Tulis dokumen perangkat pembelajaran dalam Bahasa Indonesia baku yang akurat dan siap cetak.",
     "FORMAT: keluarkan HANYA potongan HTML (tanpa <html>, <head>, <body>, tanpa ```, tanpa CSS, tanpa atribut style). Tag yang boleh: h3, h4, p, b, i, u, ol, ul, li, table, thead, tbody, tr, th, td, br. Gunakan tabel untuk data terstruktur.",
     "JANGAN menulis KOP sekolah, judul utama dokumen, kolom tanda tangan, atau kalimat pembuka/penutup kepada pengguna — itu sudah disediakan aplikasi.",
-    `Konteks: ${p.jenjang} kelas ${p.kelas} (Fase ${p.fase}), mata pelajaran ${p.mapel}, elemen/bab: ${p.elemen || "-"}, topik/materi: ${p.materi || "-"}, alokasi waktu ${p.waktu} per pertemuan, ${p.pertemuan} pertemuan, model/pendekatan ${p.model}, tahun ajaran ${identity.tahun || "-"}, semester ${identity.semester || "-"}, sekolah ${identity.sekolah || "-"}.`,
+    `Konteks: ${p.jenjang} kelas ${p.kelas} (Fase ${p.fase}), mata pelajaran ${p.mapel}, elemen/bab: ${p.elemen || "-"}, topik/materi: ${p.materi || "-"}${p.subTema?.trim() ? `, sub tema: ${p.subTema.trim()}` : ""}, alokasi waktu ${p.waktu} per pertemuan, ${p.pertemuan} pertemuan, model/pendekatan ${p.model}, tahun ajaran ${identity.tahun || "-"}, semester ${identity.semester || "-"}, sekolah ${identity.sekolah || "-"}.`,
     arabicGuide,
     p.catatan ? `Catatan guru: ${p.catatan}` : "",
     `Panjang isi: ${LENGTH_LABELS[p.length]}.`,
@@ -65,6 +65,7 @@ export function buildInfoRows(p: GeneratorParams, identity: SchoolIdentity): Arr
     ["Tahun Ajaran", identity.tahun],
     ["Elemen / Bab", p.elemen],
     ["Topik / Materi", p.materi],
+    ["Sub Tema", p.subTema || ""],
     ["Alokasi Waktu", `${p.waktu} × ${p.pertemuan} pertemuan`],
     ["Penyusun", identity.guru],
   ];

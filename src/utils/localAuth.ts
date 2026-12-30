@@ -13,7 +13,11 @@ export async function loginWithUsernamePassword(
 ): Promise<{ token: string; user: GoogleUserProfile }> {
   const res = await fetch("/api/auth/login", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Requested-With": "fetch",
+    },
     body: JSON.stringify({ username: username.trim(), password }),
   });
   const data = await res.json();
@@ -36,11 +40,47 @@ export async function loginWithUsernamePassword(
   };
 }
 
+export async function restoreLocalSession(): Promise<{
+  token: string;
+  user: GoogleUserProfile;
+} | null> {
+  try {
+    const res = await fetch("/api/auth/me", {
+      method: "GET",
+      credentials: "include",
+      headers: { "X-Requested-With": "fetch" },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data?.ok || !data.token || !data.user) return null;
+    return {
+      token: String(data.token),
+      user: {
+        uid: String(data.user.uid),
+        email: "",
+        username: String(data.user.username),
+        displayName: String(data.user.displayName || data.user.username),
+        photoURL: "",
+        role: parseRole(data.user.role),
+        schoolId: typeof data.user.schoolId === "string" ? data.user.schoolId : undefined,
+        schoolName: typeof data.user.schoolName === "string" ? data.user.schoolName : undefined,
+        provider: "local",
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function logoutLocalSession(token: string): Promise<void> {
-  if (!token) return;
+  const headers: Record<string, string> = { "X-Requested-With": "fetch" };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
   await fetch("/api/auth/logout", {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
+    credentials: "include",
+    headers,
   }).catch(() => {});
 }
 

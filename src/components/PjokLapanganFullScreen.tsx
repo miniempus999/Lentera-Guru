@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { ArrowLeft, Maximize2, Minimize2 } from "lucide-react";
 import type { SportId } from "../pjok2/types/pjok";
+import type { MateriAvatarStyle } from "../types";
+import { sportAudio } from "../pjok2/lib/sportAudioEngine";
 import { Pjok2Host } from "./Pjok2Host";
+import { FloatingTeacherPresenter } from "./FloatingTeacherPresenter";
 
 const KKG_LOGO_URL = "/assets/aistudio/WhatsApp_Image_2026-01-13_at_21.44.46_f2458d4e.jpeg";
 
@@ -31,10 +34,30 @@ export const PjokLapanganFullScreen: React.FC<PjokLapanganFullScreenProps> = ({
 }) => {
   const [activeSport, setActiveSport] = useState<SportId>(initialSport);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showPjokGuru, setShowPjokGuru] = useState(false);
+  const [isGuruTalking, setIsGuruTalking] = useState(false);
+  const [guruAvatarStyle, setGuruAvatarStyle] = useState<MateriAvatarStyle>("guru_pjok");
 
   useEffect(() => {
     setActiveSport(initialSport);
   }, [initialSport]);
+
+  useEffect(() => {
+    sportAudio.setAuthTokenProvider(getAuthToken ?? null);
+    sportAudio.setAvatarStyle(guruAvatarStyle);
+  }, [getAuthToken, guruAvatarStyle]);
+
+  useEffect(() => {
+    const unsub = sportAudio.subscribeSpeaking((speaking) => {
+      setIsGuruTalking(speaking);
+      if (speaking) {
+        setShowPjokGuru(true);
+      }
+    });
+    return () => {
+      unsub();
+    };
+  }, []);
 
   useEffect(() => {
     const onFsChange = () => {
@@ -92,8 +115,8 @@ export const PjokLapanganFullScreen: React.FC<PjokLapanganFullScreenProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
-          <div className="hidden sm:flex items-center gap-2.5 pr-1">
+        <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+          <div className="hidden sm:flex items-center gap-2.5 pr-0.5">
             <div className="text-right leading-tight">
               <div className="text-xs sm:text-[13px] font-extrabold tracking-wide text-white">
                 KKG PJOK
@@ -109,6 +132,33 @@ export const PjokLapanganFullScreen: React.FC<PjokLapanganFullScreenProps> = ({
               />
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setShowPjokGuru((v) => !v)}
+            title={
+              showPjokGuru
+                ? "Sembunyikan karakter 3D Guru PJOK"
+                : "Tampilkan karakter 3D Guru PJOK"
+            }
+            className={`h-9 pl-1 pr-3 rounded-lg border text-xs font-bold inline-flex items-center gap-2 transition whitespace-nowrap shrink-0 ${
+              showPjokGuru
+                ? "bg-emerald-500/25 border-emerald-300 text-white"
+                : "bg-white/[0.08] hover:bg-white/[0.14] border-white/15 hover:border-emerald-400 text-white"
+            }`}
+          >
+            <span className="w-7 h-7 rounded-md bg-gradient-to-b from-white to-slate-200 border border-white/60 overflow-hidden shrink-0 flex items-center justify-center">
+              <img
+                src="/assets/aistudio/Guru_PJOK_3f9901b9.jpeg"
+                alt="Guru PJOK"
+                draggable={false}
+                className="w-full h-full object-contain object-top scale-[1.45] translate-y-[18%] select-none"
+              />
+            </span>
+            <span className="hidden sm:inline">
+              {showPjokGuru ? "Karakter Aktif" : "Karakter 3D"}
+            </span>
+          </button>
 
           <button
             type="button"
@@ -140,6 +190,23 @@ export const PjokLapanganFullScreen: React.FC<PjokLapanganFullScreenProps> = ({
           onNotify={onNotify}
         />
       </main>
+
+      {showPjokGuru && (
+        <FloatingTeacherPresenter
+          avatarStyle={guruAvatarStyle}
+          isTalking={isGuruTalking}
+          onChangeAvatar={(next) => {
+            sportAudio.stopSpeech();
+            setGuruAvatarStyle(next);
+            sportAudio.setAvatarStyle(next);
+          }}
+          onHide={() => setShowPjokGuru(false)}
+          storageKey="lentera_pjok_lapangan_guru_v1"
+          defaultScale={0.95}
+          bottomClearance={36}
+          zIndexClass="z-50"
+        />
+      )}
     </div>
   );
 };

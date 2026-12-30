@@ -409,6 +409,9 @@ export const ChromaKeyVideoAvatar: React.FC<ChromaKeyVideoAvatarProps> = ({
     const onSeeked = () => {
       if (cancelled) return;
       renderCurrentFrame();
+      if (playingRef.current && video.paused) {
+        video.play().catch(() => {});
+      }
       if (!video.paused && !video.ended) {
         scheduleNextFrame();
       }

@@ -66,6 +66,10 @@ import { SoalStudentsSection } from "./components/SoalStudentsSection";
 import { KepsekSubView, KepsekWorkspaceSection } from "./components/KepsekWorkspaceSection";
 import { PjokNilaiTab, PjokWorkspaceSection } from "./components/PjokWorkspaceSection";
 import { PjokLapanganFullScreen } from "./components/PjokLapanganFullScreen";
+import {
+  clearLegacyPjokIntroFlag,
+  PjokIntroOverlay,
+} from "./components/PjokIntroOverlay";
 import type { SportId } from "./pjok2/types/pjok";
 import { StudentPortal } from "./components/StudentPortal";
 import { SuperAdminSection } from "./components/SuperAdminSection";
@@ -118,7 +122,11 @@ import {
   signOutGoogle,
 } from "./utils/googleAuth";
 import { DriveAuthError, uploadDocumentToDrive } from "./utils/googleDrive";
-import { loginWithUsernamePassword, logoutLocalSession } from "./utils/localAuth";
+import {
+  loginWithUsernamePassword,
+  logoutLocalSession,
+  restoreLocalSession,
+} from "./utils/localAuth";
 import {
   copyTextSafe,
   safeImageDataUrl,
@@ -174,6 +182,100 @@ function safeLoadJson<T>(key: string, fallback: T): T {
   }
 }
 
+const LAST_SECTION_KEY = "lentera_last_section_v1";
+const LAST_PJOK_SPORT_KEY = "lentera_last_pjok_sport_v1";
+
+const PERSISTABLE_SECTIONS = new Set<AppSection>([
+  "dashboard",
+  "identitas",
+  "generator",
+  "hasil",
+  "draft",
+  "drive",
+  "admin",
+  "soal",
+  "soal_hasil",
+  "soal_siswa",
+  "soal_ujian",
+  "soal_pantau",
+  "soal_rekap",
+  "soal_arsip",
+  "materi",
+  "materi_edit",
+  "materi_lab",
+  "game",
+  "denah",
+  "pjok",
+  "pjok_lapangan",
+  "pjok_lab",
+  "pjok_slide",
+  "pjok_postur",
+  "pjok_timer",
+  "pjok_nilai",
+  "kepsek",
+  "kepsek_excel",
+  "kepsek_arsip",
+  "refleksi",
+  "refleksi_arsip",
+]);
+
+function normalizeSectionForStorage(sec: AppSection): AppSection {
+  if (sec === "materi_present") return "materi";
+  if (sec === "soal_cbt") return "soal_ujian";
+  return PERSISTABLE_SECTIONS.has(sec) ? sec : "dashboard";
+}
+
+function loadSavedSection(): AppSection {
+  try {
+    const raw = localStorage.getItem(LAST_SECTION_KEY) as AppSection | null;
+    if (raw && PERSISTABLE_SECTIONS.has(raw)) {
+      return raw;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return "dashboard";
+}
+
+function saveLastSection(sec: AppSection): void {
+  try {
+    localStorage.setItem(LAST_SECTION_KEY, normalizeSectionForStorage(sec));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+const VALID_PJOK_SPORTS = new Set<SportId>([
+  "bola_voli",
+  "sepak_bola",
+  "bola_basket",
+  "bulu_tangkis",
+  "atletik",
+  "senam_lantai",
+]);
+
+function loadSavedPjokSport(): SportId {
+  try {
+    const raw = localStorage.getItem(LAST_PJOK_SPORT_KEY) as SportId | null;
+    if (raw && VALID_PJOK_SPORTS.has(raw)) return raw;
+  } catch {
+    // Ignore storage errors
+  }
+  return "bola_voli";
+}
+
+function isPjokSection(sec: AppSection): boolean {
+  return (
+    sec === "pjok" ||
+    sec === "pjok_lapangan" ||
+    sec === "pjok_lab" ||
+    sec === "pjok_slide" ||
+    sec === "pjok_postur" ||
+    sec === "pjok_timer" ||
+    sec === "pjok_nilai"
+  );
+}
+
 export default function App() {
   // Auth state (Google Drive token & local session token strictly kept in JS/React memory)
   const [authChecking, setAuthChecking] = useState(true);
@@ -211,14 +313,30 @@ export default function App() {
     groqReady: false,
   });
 
-  // Navigation & mobile drawer
-  const [section, setSection] = useState<AppSection>("dashboard");
+  // Navigation & mobile drawer (persisted across page refresh)
+  const [section, setSection] = useState<AppSection>(() => loadSavedSection());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [pjokLapanganSport, setPjokLapanganSport] = useState<SportId>("bola_voli");
+  const [pjokLapanganSport, setPjokLapanganSport] = useState<SportId>(() => loadSavedPjokSport());
   const [pjokLapanganReturn, setPjokLapanganReturn] = useState<AppSection>("pjok");
   const [pjokSlideEditorOpen, setPjokSlideEditorOpen] = useState(false);
   const [pjokNilaiTab, setPjokNilaiTab] = useState<PjokNilaiTab>("rubrik");
   const [pjokSoalResultOpen, setPjokSoalResultOpen] = useState(false);
+  const [pjokIntroSeen, setPjokIntroSeen] = useState<boolean>(false);
+  const prevSectionRef = useRef<AppSection>(section);
+
+  const handlePjokIntroDone = useCallback(() => {
+    clearLegacyPjokIntroFlag();
+    setPjokIntroSeen(true);
+  }, []);
+
+  // Replay intro whenever entering Khusus PJOK from another workspace (not when switching sub-views inside PJOK)
+  useEffect(() => {
+    const prev = prevSectionRef.current;
+    prevSectionRef.current = section;
+    if (isPjokSection(section) && !isPjokSection(prev)) {
+      setPjokIntroSeen(false);
+    }
+  }, [section]);
 
   // Identity, images, stamp tuner
   const [identity, setIdentity] = useState<SchoolIdentity>(DEFAULT_IDENTITY);
@@ -232,6 +350,7 @@ export default function App() {
   const [mapelLain, setMapelLain] = useState("");
   const [elemen, setElemen] = useState("");
   const [materi, setMateri] = useState("");
+  const [subTema, setSubTema] = useState("");
   const [waktu, setWaktu] = useState("2 x 35 menit");
   const [pertemuan, setPertemuan] = useState("2");
   const [model, setModel] = useState(LEARNING_MODELS[0]);
@@ -580,35 +699,90 @@ export default function App() {
         notify("Gagal memuat status server AI.", "error");
       });
 
+    let cancelled = false;
+    let localRestoreDone = false;
+    let firebaseAuthDone = false;
+    let localRestored = false;
+
+    const finishAuthCheckIfReady = () => {
+      if (cancelled) return;
+      if (localRestoreDone && (firebaseAuthDone || localRestored)) {
+        setAuthChecking(false);
+      }
+    };
+
+    void restoreLocalSession().then((restored) => {
+      if (cancelled) return;
+      localRestoreDone = true;
+      if (restored) {
+        localRestored = true;
+        authProviderRef.current = "local";
+        setAccessToken("");
+        setLocalToken(restored.token);
+        setGoogleUser(restored.user);
+      }
+      finishAuthCheckIfReady();
+    });
+
     const unsubscribe = initGoogleAuth(
       (user, freshToken) => {
-        if (authProviderRef.current === "local") {
-          setAccessToken(freshToken);
-          setAuthChecking(false);
+        if (cancelled) return;
+        firebaseAuthDone = true;
+        if (authProviderRef.current === "local" || localRestored) {
+          if (freshToken) setAccessToken(freshToken);
+          finishAuthCheckIfReady();
           return;
         }
         void verifyAndApplyUser(user, freshToken).finally(() => {
-          setAuthChecking(false);
+          finishAuthCheckIfReady();
         });
       },
       () => {
-        if (authProviderRef.current !== "local") {
+        if (cancelled) return;
+        firebaseAuthDone = true;
+        if (authProviderRef.current !== "local" && !localRestored) {
           setGoogleUser(null);
           setAccessToken("");
         }
-        setAuthChecking(false);
+        finishAuthCheckIfReady();
       }
     );
 
     return () => {
+      cancelled = true;
       unsubscribe();
     };
   }, [verifyAndApplyUser, notify]);
 
+  // Persist active section & PJOK court sport across page refreshes
+  useEffect(() => {
+    saveLastSection(section);
+  }, [section]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LAST_PJOK_SPORT_KEY, pjokLapanganSport);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [pjokLapanganSport]);
+
+  // Redirect away from admin section if restored user does not have admin privileges
+  useEffect(() => {
+    if (
+      googleUser &&
+      section === "admin" &&
+      googleUser.role !== "superadmin" &&
+      googleUser.role !== "admin_sekolah"
+    ) {
+      setSection("dashboard");
+    }
+  }, [googleUser, section]);
+
   // Load CBT settings on demand when entering Bank Soal workspace
   useEffect(() => {
     const active = Boolean(
-      googleUser && (googleUser.provider === "local" ? localToken : accessToken)
+      googleUser && (googleUser.provider === "local" ? localToken : true)
     );
     const inSoal =
       section === "soal" ||
@@ -757,9 +931,7 @@ export default function App() {
 
   const handleSignOut = async () => {
     abortRef.current?.abort();
-    if (localToken) {
-      await logoutLocalSession(localToken);
-    }
+    await logoutLocalSession(localToken);
     await signOutGoogle().catch(() => {});
     setAccessToken("");
     setLocalToken("");
@@ -767,6 +939,9 @@ export default function App() {
     setDriveLinks(null);
     setMobileMenuOpen(false);
     setAuthNotice("");
+    setPjokIntroSeen(false);
+    clearLegacyPjokIntroFlag();
+    saveLastSection("dashboard");
     notify("Anda telah keluar dari aplikasi.", "info");
   };
 
@@ -805,6 +980,7 @@ export default function App() {
       mapel,
       elemen: elemen.trim(),
       materi: materi.trim(),
+      subTema: subTema.trim(),
       waktu: waktu.trim() || "2 x 35 menit",
       pertemuan,
       model,
@@ -1045,6 +1221,7 @@ export default function App() {
         mapelLain,
         elemen,
         materi,
+        subTema,
         waktu,
         pertemuan,
         model,
@@ -1082,6 +1259,7 @@ export default function App() {
       setMapelLain(draft.formSnapshot.mapelLain);
       setElemen(draft.formSnapshot.elemen);
       setMateri(draft.formSnapshot.materi);
+      setSubTema(draft.formSnapshot.subTema || "");
       setWaktu(draft.formSnapshot.waktu);
       setPertemuan(draft.formSnapshot.pertemuan);
       setModel(draft.formSnapshot.model);
@@ -1973,7 +2151,7 @@ export default function App() {
   }
 
   const hasActiveSession = Boolean(
-    googleUser && (googleUser.provider === "local" ? localToken : accessToken)
+    googleUser && (googleUser.provider === "local" ? localToken : true)
   );
 
   if (!hasActiveSession || !googleUser) {
@@ -2172,6 +2350,7 @@ export default function App() {
           onBack={() => goSection(pjokLapanganReturn === "pjok_lapangan" ? "pjok" : pjokLapanganReturn)}
           onNotify={notify}
         />
+        {!pjokIntroSeen && <PjokIntroOverlay onDone={handlePjokIntroDone} />}
         <ToastStack toasts={toasts} />
       </>
     );
@@ -2937,6 +3116,7 @@ export default function App() {
               mapelLain={mapelLain}
               elemen={elemen}
               materi={materi}
+              subTema={subTema}
               waktu={waktu}
               pertemuan={pertemuan}
               model={model}
@@ -2956,6 +3136,7 @@ export default function App() {
                 if (field === "mapelLain") setMapelLain(String(value));
                 if (field === "elemen") setElemen(String(value));
                 if (field === "materi") setMateri(String(value));
+                if (field === "subTema") setSubTema(String(value));
                 if (field === "waktu") setWaktu(String(value));
                 if (field === "pertemuan") setPertemuan(String(value));
                 if (field === "model") setModel(String(value));
@@ -3842,6 +4023,10 @@ export default function App() {
           })
         )}
       </div>
+
+      {isPjokSection(section) && !pjokIntroSeen && (
+        <PjokIntroOverlay onDone={handlePjokIntroDone} />
+      )}
 
       <ToastStack toasts={toasts} />
     </div>

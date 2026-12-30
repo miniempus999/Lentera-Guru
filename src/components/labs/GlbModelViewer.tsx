@@ -1697,6 +1697,7 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
     if (!clean) return;
 
     stopSpeech();
+    setShowFloatingGuru(true);
     const sessionId = ttsSessionRef.current;
     const cacheKey = `${voiceStyle}:${clean}`;
     const cachedUrl = audioCacheRef.current.get(cacheKey);

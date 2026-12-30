@@ -22,6 +22,8 @@ export type SportSlug =
   | 'sepak_bola'
   | 'bola_basket';
 
+export type SportAvatarStyle = 'bu_guru' | 'pak_guru' | 'guru_pjok';
+
 const BEAT_WORDS = ['Satu', 'Dua', 'Tiga', 'Empat', 'Lima', 'Enam', 'Tujuh', 'Delapan'];
 
 class SportAudioEngine {
@@ -48,6 +50,11 @@ class SportAudioEngine {
   private utteranceSeq = 0;
   private safetyTimer: number | null = null;
   private speakingListeners = new Set<(speaking: boolean) => void>();
+  private authTokenProvider: (() => Promise<string | null>) | null = null;
+  private avatarStyle: SportAvatarStyle = 'guru_pjok';
+  private audioCache = new Map<string, string>();
+  private activeAudio: HTMLAudioElement | null = null;
+  private abortFetch: AbortController | null = null;
 
   private notifySpeaking(): void {
     const val = this.isSpeaking;
@@ -72,6 +79,18 @@ class SportAudioEngine {
     if (!enabled) {
       this.phaseGraceUntil = 0;
     }
+  }
+
+  setAuthTokenProvider(provider: (() => Promise<string | null>) | null): void {
+    this.authTokenProvider = provider;
+  }
+
+  setAvatarStyle(style: SportAvatarStyle): void {
+    this.avatarStyle = style;
+  }
+
+  getAvatarStyle(): SportAvatarStyle {
+    return this.avatarStyle;
   }
 
   /** Arms a brief grace window when a 3D phase flips so React can start speech before the next phase runs away. */
@@ -158,13 +177,137 @@ class SportAudioEngine {
     }
   }
 
-  /** Speaks Indonesian text using the browser's built-in SpeechSynthesis. */
+  private speakWithBrowserFallback(
+    clean: string,
+    seq: number,
+    options?: { rate?: number; pitch?: number },
+  ): void {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      if (this.utteranceSeq === seq) {
+        this.clearSafetyTimer();
+        this.isSpeaking = false;
+        this.notifySpeaking();
+      }
+      return;
+    }
+    const estMs = Math.min(11500, Math.max(2600, Math.round(clean.length * 82)));
+    const finish = () => {
+      if (this.utteranceSeq !== seq) return;
+      this.clearSafetyTimer();
+      this.isSpeaking = false;
+      this.notifySpeaking();
+    };
+    this.clearSafetyTimer();
+    this.holdMaxUntil = Date.now() + estMs;
+    this.safetyTimer = window.setTimeout(finish, estMs + 150);
+
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(clean);
+      u.lang = 'id-ID';
+      u.rate = options?.rate ?? 0.98;
+      const isMale = this.avatarStyle !== 'bu_guru';
+      u.pitch =
+        options?.pitch ??
+        (this.avatarStyle === 'bu_guru' ? 1.04 : this.avatarStyle === 'guru_pjok' ? 0.96 : 0.92);
+
+      const voices = window.speechSynthesis.getVoices();
+      const idVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('id'));
+      const idVoice =
+        idVoices.find((v) =>
+          isMale
+            ? /ardi|male|pria/i.test(v.name)
+            : /gadis|damayanti|female/i.test(v.name),
+        ) ||
+        idVoices.find((v) => /google|natural|online|microsoft/i.test(v.name)) ||
+        idVoices.find((v) => v.lang.toLowerCase() === 'id-id') ||
+        idVoices[0];
+      if (idVoice) u.voice = idVoice;
+
+      u.onstart = () => {
+        if (this.utteranceSeq !== seq) return;
+        this.isSpeaking = true;
+        this.speakStartedAt = Date.now();
+        this.holdMaxUntil = Date.now() + estMs;
+        this.notifySpeaking();
+      };
+      u.onend = finish;
+      u.onerror = finish;
+
+      window.speechSynthesis.speak(u);
+    } catch {
+      finish();
+    }
+  }
+
+  private playCachedBlob(
+    blobUrl: string,
+    seq: number,
+    options?: { rate?: number },
+  ): void {
+    const finish = () => {
+      if (this.utteranceSeq !== seq) return;
+      if (this.activeAudio) {
+        this.activeAudio = null;
+      }
+      this.clearSafetyTimer();
+      this.isSpeaking = false;
+      this.notifySpeaking();
+    };
+
+    try {
+      const audio = new Audio(blobUrl);
+      const rate = options?.rate ?? 1.0;
+      audio.playbackRate = Math.max(0.75, Math.min(1.25, rate));
+      this.activeAudio = audio;
+
+      audio.onloadedmetadata = () => {
+        if (this.utteranceSeq !== seq) return;
+        if (Number.isFinite(audio.duration) && audio.duration > 0) {
+          const ms = Math.ceil((audio.duration / audio.playbackRate) * 1000) + 450;
+          this.clearSafetyTimer();
+          this.holdMaxUntil = Date.now() + ms;
+          this.safetyTimer = window.setTimeout(finish, ms + 250);
+        }
+      };
+      audio.onplay = () => {
+        if (this.utteranceSeq !== seq) return;
+        this.isSpeaking = true;
+        this.speakStartedAt = Date.now();
+        if (Number.isFinite(audio.duration) && audio.duration > 0) {
+          const ms = Math.ceil((audio.duration / audio.playbackRate) * 1000) + 450;
+          this.clearSafetyTimer();
+          this.holdMaxUntil = Date.now() + ms;
+          this.safetyTimer = window.setTimeout(finish, ms + 250);
+        }
+        this.notifySpeaking();
+      };
+      audio.onended = finish;
+      audio.onerror = finish;
+
+      audio.play().catch(() => {
+        if (this.utteranceSeq === seq) {
+          this.activeAudio = null;
+          finish();
+        }
+      });
+    } catch {
+      finish();
+    }
+  }
+
+  /** Speaks Indonesian text using the same natural Gemini AI teacher voice (/api/tts) as Slide Presenter. */
   speak(
     text: string,
-    options?: { force?: boolean; rate?: number; pitch?: number; syncHold?: boolean },
+    options?: {
+      force?: boolean;
+      rate?: number;
+      pitch?: number;
+      syncHold?: boolean;
+      skipAiTts?: boolean;
+    },
   ): void {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    const clean = text.trim();
+    const clean = text.replace(/[*#_`~]+/g, '').replace(/\s+/g, ' ').trim();
     if (!clean) return;
 
     const now = Date.now();
@@ -173,11 +316,14 @@ class SportAudioEngine {
       return;
     }
 
+    // Stop any previous audio or in-flight request cleanly
+    this.cancelActiveMedia();
+
     this.lastSpoken = clean;
     this.lastSpokenAt = now;
     const seq = ++this.utteranceSeq;
     const wantHold = Boolean(options?.syncHold);
-    const estMs = Math.min(11500, Math.max(2600, Math.round(clean.length * 82)));
+    const estMs = Math.min(18000, Math.max(4500, Math.round(clean.length * 105)));
 
     this.clearSafetyTimer();
     this.syncHoldEnabled = wantHold;
@@ -192,40 +338,96 @@ class SportAudioEngine {
       this.isSpeaking = false;
       this.notifySpeaking();
     };
+    this.safetyTimer = window.setTimeout(finish, estMs + 500);
 
-    this.safetyTimer = window.setTimeout(finish, estMs + 150);
-
-    try {
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(clean);
-      u.lang = 'id-ID';
-      u.rate = options?.rate ?? 1.06;
-      u.pitch = options?.pitch ?? 1.0;
-
-      const voices = window.speechSynthesis.getVoices();
-      const idVoice =
-        voices.find((v) => v.lang.toLowerCase() === 'id-id') ||
-        voices.find((v) => v.lang.toLowerCase().startsWith('id'));
-      if (idVoice) u.voice = idVoice;
-
-      u.onstart = () => {
-        if (this.utteranceSeq !== seq) return;
-        this.isSpeaking = true;
-        this.speakStartedAt = Date.now();
-        this.holdMaxUntil = Date.now() + estMs;
-      };
-      u.onend = finish;
-      u.onerror = finish;
-
-      window.speechSynthesis.speak(u);
-    } catch {
-      finish();
+    // Fast path for rapid 1-8 rhythm beat counting
+    if (options?.skipAiTts) {
+      this.speakWithBrowserFallback(clean, seq, options);
+      return;
     }
+
+    const cacheKey = `${this.avatarStyle}:${clean}`;
+    const cachedUrl = this.audioCache.get(cacheKey);
+    if (cachedUrl) {
+      this.playCachedBlob(cachedUrl, seq, options);
+      return;
+    }
+
+    if (!this.authTokenProvider) {
+      this.speakWithBrowserFallback(clean, seq, options);
+      return;
+    }
+
+    void (async () => {
+      try {
+        const token = await this.authTokenProvider?.();
+        if (this.utteranceSeq !== seq) return;
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (token) headers.Authorization = `Bearer ${token}`;
+
+        const controller = new AbortController();
+        this.abortFetch = controller;
+        const res = await fetch('/api/tts', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            text: clean.slice(0, 2400),
+            avatarStyle: this.avatarStyle,
+          }),
+          signal: controller.signal,
+        });
+        if (this.abortFetch === controller) this.abortFetch = null;
+        if (this.utteranceSeq !== seq) return;
+        if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
+
+        const data = (await res.json()) as {
+          ok?: boolean;
+          audioBase64?: string;
+          mimeType?: string;
+        };
+        if (!data.ok || !data.audioBase64) throw new Error('Audio kosong');
+
+        const binary = atob(data.audioBase64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        const blobUrl = URL.createObjectURL(
+          new Blob([bytes], { type: data.mimeType || 'audio/wav' }),
+        );
+        if (this.audioCache.size > 60) {
+          const oldestKey = this.audioCache.keys().next().value;
+          if (oldestKey) {
+            const oldUrl = this.audioCache.get(oldestKey);
+            if (oldUrl) URL.revokeObjectURL(oldUrl);
+            this.audioCache.delete(oldestKey);
+          }
+        }
+        this.audioCache.set(cacheKey, blobUrl);
+        if (this.utteranceSeq !== seq) return;
+        this.playCachedBlob(blobUrl, seq, options);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (this.utteranceSeq !== seq) return;
+        this.speakWithBrowserFallback(clean, seq, options);
+      }
+    })();
   }
 
-  stopSpeech(): void {
-    this.utteranceSeq += 1;
-    this.releaseHold();
+  private cancelActiveMedia(): void {
+    if (this.abortFetch) {
+      this.abortFetch.abort();
+      this.abortFetch = null;
+    }
+    if (this.activeAudio) {
+      try {
+        this.activeAudio.pause();
+        this.activeAudio.currentTime = 0;
+      } catch {
+        // noop
+      }
+      this.activeAudio = null;
+    }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -233,6 +435,12 @@ class SportAudioEngine {
         // noop
       }
     }
+  }
+
+  stopSpeech(): void {
+    this.utteranceSeq += 1;
+    this.cancelActiveMedia();
+    this.releaseHold();
   }
 
   /** Plays realistic offline-synthesized sport SFX. */
@@ -462,7 +670,12 @@ class SportAudioEngine {
       this.playSfx(beatNum === 1 ? 'beat_accent' : 'beat');
       this.rhythmListener?.(beatNum);
       if (this.rhythmVoice && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        this.speak(BEAT_WORDS[beatNum - 1], { force: true, rate: 1.18, pitch: beatNum === 1 ? 1.08 : 1.0 });
+        this.speak(BEAT_WORDS[beatNum - 1], {
+          force: true,
+          rate: 1.18,
+          pitch: beatNum === 1 ? 1.08 : 1.0,
+          skipAiTts: true,
+        });
       }
       this.rhythmBeat += 1;
     };

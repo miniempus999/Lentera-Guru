@@ -183,6 +183,7 @@ export interface GeneratorParams {
   mapel: string;
   elemen: string;
   materi: string;
+  subTema?: string;
   waktu: string;
   pertemuan: string;
   model: string;
@@ -227,6 +228,7 @@ export interface DraftRecord {
     mapelLain: string;
     elemen: string;
     materi: string;
+    subTema?: string;
     waktu: string;
     pertemuan: string;
     model: string;

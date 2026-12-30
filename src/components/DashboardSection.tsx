@@ -20,6 +20,8 @@ import {
   SchoolIdentity,
 } from "../types";
 import { safeImageDataUrl } from "../utils/sanitize";
+import kepalaSekolahTileImg from "../assets/images/kepala_sekolah_tile_clean_1798567112601.jpg";
+import refleksiMapelTileImg from "../assets/images/refleksi_mapel_tile_1798567095682.jpg";
 
 interface DashboardSectionProps {
   user: GoogleUserProfile;
@@ -59,6 +61,7 @@ interface ManagementTile {
   hoverBorderCls: string;
   image?: string;
   imageAlt?: string;
+  imagePosCls?: string;
   logo?: string;
 }
 
@@ -183,10 +186,13 @@ export const DashboardSection: React.FC<DashboardSectionProps> = ({
             meta: "21 AI · 18 Excel",
             cta: "Buka",
             active: true,
+            image: kepalaSekolahTileImg,
+            imageAlt: "Ruang kerja kepala sekolah modern dengan lampu meja kuning hangat di senja hari",
+            imagePosCls: "object-[78%_55%]",
             icon: <Building2 className="w-5 h-5" />,
-            iconCls: "bg-amber-400/12 text-amber-300 border border-amber-400/25",
+            iconCls: "bg-amber-400/18 text-amber-300 border border-amber-300/35 backdrop-blur-md",
             accentTextCls: "text-amber-300",
-            hoverBorderCls: "hover:border-amber-400/45",
+            hoverBorderCls: "hover:border-amber-400/55",
           },
         ]
       : []),
@@ -197,10 +203,13 @@ export const DashboardSection: React.FC<DashboardSectionProps> = ({
       meta: "Jurnal · Excel & Word",
       cta: "Buka",
       active: true,
+      image: refleksiMapelTileImg,
+      imageAlt: "Meja jurnal refleksi guru dengan buku terbuka, pena, dan lampu meja hangat",
+      imagePosCls: "object-[78%_55%]",
       icon: <NotebookPen className="w-5 h-5" />,
-      iconCls: "bg-amber-400/12 text-amber-300 border border-amber-400/25",
+      iconCls: "bg-amber-400/18 text-amber-300 border border-amber-300/35 backdrop-blur-md",
       accentTextCls: "text-amber-300",
-      hoverBorderCls: "hover:border-amber-400/45",
+      hoverBorderCls: "hover:border-amber-400/55",
     },
   ];
 
@@ -570,12 +579,14 @@ export const DashboardSection: React.FC<DashboardSectionProps> = ({
                   src={tile.image}
                   alt={tile.imageAlt || tile.title}
                   referrerPolicy="no-referrer"
-                  className="absolute inset-0 w-full h-full object-cover object-[76%_20%] transition-transform duration-300 group-hover:scale-[1.04]"
+                  className={`absolute inset-0 w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04] ${
+                    tile.imagePosCls || "object-[76%_20%]"
+                  }`}
                 />
                 <div className="absolute inset-0 bg-gradient-to-r from-[#07111e] via-[#081525]/88 via-50% to-[#07111e]/20" />
                 <div className="absolute inset-0 bg-gradient-to-t from-[#07111e]/80 via-transparent to-transparent" />
 
-                {tile.logo && (
+                {tile.logo ? (
                   <div className="relative z-10 self-start w-12 h-12 rounded-full bg-white p-0.5 shadow-lg overflow-hidden ring-2 ring-white/25 mb-2">
                     <img
                       src={tile.logo}
@@ -583,6 +594,12 @@ export const DashboardSection: React.FC<DashboardSectionProps> = ({
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-contain rounded-full"
                     />
+                  </div>
+                ) : (
+                  <div
+                    className={`relative z-10 self-start w-11 h-11 rounded-xl grid place-items-center shadow-lg mb-2 ${tile.iconCls}`}
+                  >
+                    {tile.icon}
                   </div>
                 )}
 

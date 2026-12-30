@@ -31,6 +31,7 @@ interface GeneratorSectionProps {
   mapelLain: string;
   elemen: string;
   materi: string;
+  subTema: string;
   waktu: string;
   pertemuan: string;
   model: string;
@@ -65,6 +66,7 @@ export const GeneratorSection: React.FC<GeneratorSectionProps> = ({
   mapelLain,
   elemen,
   materi,
+  subTema,
   waktu,
   pertemuan,
   model,
@@ -215,6 +217,19 @@ export const GeneratorSection: React.FC<GeneratorSectionProps> = ({
               value={materi}
               onChange={(e) => onChangeField("materi", e.target.value)}
               placeholder="Contoh: Pecahan senilai"
+              className={inputCls}
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="g_sub_tema" className={labelCls}>
+              Sub Tema <span className="font-normal text-muted/70">(opsional)</span>
+            </label>
+            <input
+              id="g_sub_tema"
+              value={subTema}
+              onChange={(e) => onChangeField("subTema", e.target.value)}
+              placeholder="Contoh: Membandingkan pecahan sederhana"
               className={inputCls}
             />
           </div>

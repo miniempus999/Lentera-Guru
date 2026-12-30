@@ -2078,6 +2078,64 @@ app.delete("/api/models/:id", requireAuthorizedUser, (req, res) => {
   res.json({ ok: true, message: `Model "${target.title}" dihapus.` });
 });
 
+const LOCAL_SESSION_COOKIE = "pa_local_session";
+
+function readCookie(req: express.Request, name: string): string {
+  const raw = req.headers.cookie;
+  if (!raw) return "";
+  for (const part of raw.split(";")) {
+    const eqIdx = part.indexOf("=");
+    if (eqIdx === -1) continue;
+    const key = part.slice(0, eqIdx).trim();
+    if (key !== name) continue;
+    const val = part.slice(eqIdx + 1).trim();
+    try {
+      return decodeURIComponent(val);
+    } catch {
+      return "";
+    }
+  }
+  return "";
+}
+
+function getExpectedHost(req: express.Request): string {
+  const fwd = req.headers["x-forwarded-host"];
+  const rawHost = Array.isArray(fwd) ? fwd[0] : fwd || req.headers.host || "";
+  return String(rawHost).split(",")[0].trim().toLowerCase();
+}
+
+function isOriginMatchingHost(req: express.Request): boolean {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  const expectedHost = getExpectedHost(req);
+  if (!expectedHost) return false;
+  try {
+    return new URL(origin).host.toLowerCase() === expectedHost;
+  } catch {
+    return false;
+  }
+}
+
+function isSameOriginOrCustomHeader(req: express.Request): boolean {
+  if (!isOriginMatchingHost(req)) return false;
+  return Boolean(req.headers.origin || req.headers["x-requested-with"]);
+}
+
+function setLocalSessionCookie(res: express.Response, token: string): void {
+  const maxAgeSec = Math.floor(SESSION_TTL_MS / 1000);
+  res.append(
+    "Set-Cookie",
+    `${LOCAL_SESSION_COOKIE}=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=None; Partitioned; Path=/; Max-Age=${maxAgeSec}`
+  );
+}
+
+function clearLocalSessionCookie(res: express.Response): void {
+  res.append(
+    "Set-Cookie",
+    `${LOCAL_SESSION_COOKIE}=; HttpOnly; Secure; SameSite=None; Partitioned; Path=/; Max-Age=0`
+  );
+}
+
 // Username & Password login (for accounts created by SuperAdmin)
 app.post("/api/auth/login", (req, res) => {
   const username = String(req.body?.username || "").trim().toLowerCase();
@@ -2131,6 +2189,7 @@ app.post("/api/auth/login", (req, res) => {
     username: user.username,
     expiresAt: Date.now() + SESSION_TTL_MS,
   });
+  setLocalSessionCookie(res, token);
 
   res.json({
     ok: true,
@@ -2149,14 +2208,80 @@ app.post("/api/auth/login", (req, res) => {
   });
 });
 
+// Restore an active local username/password session on page refresh via HttpOnly cookie or Bearer header
+app.get("/api/auth/me", (req, res) => {
+  if (!isOriginMatchingHost(req)) {
+    res.status(403).json({ ok: false, error: "Origin permintaan tidak diizinkan." });
+    return;
+  }
+  const authHeader = req.headers.authorization || "";
+  const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  const cookieToken = readCookie(req, LOCAL_SESSION_COOKIE);
+  const token = bearerToken.startsWith("pa_loc_") ? bearerToken : cookieToken;
+
+  if (!token || !token.startsWith("pa_loc_")) {
+    clearLocalSessionCookie(res);
+    res.status(401).json({ ok: false, error: "Sesi login tidak ditemukan." });
+    return;
+  }
+
+  const session = localSessions.get(token);
+  if (!session || session.expiresAt <= Date.now()) {
+    if (session) localSessions.delete(token);
+    clearLocalSessionCookie(res);
+    res.status(401).json({ ok: false, error: "Sesi login telah berakhir." });
+    return;
+  }
+
+  const users = loadLocalUsers();
+  const record = users.find((u) => u.username === session.username);
+  if (!record || !record.active) {
+    localSessions.delete(token);
+    clearLocalSessionCookie(res);
+    res.status(403).json({
+      ok: false,
+      error: !record
+        ? "Akun Anda telah dihapus oleh SuperAdmin."
+        : "Akses akun Anda sedang dinonaktifkan oleh SuperAdmin.",
+    });
+    return;
+  }
+
+  res.json({
+    ok: true,
+    token,
+    user: {
+      uid: `local:${record.username}`,
+      username: record.username,
+      email: "",
+      displayName: record.nama,
+      photoURL: "",
+      role: record.role,
+      schoolId: record.schoolId || "",
+      schoolName: record.schoolName || "",
+      provider: "local",
+    },
+  });
+});
+
 app.post("/api/auth/logout", (req, res) => {
   const authHeader = req.headers.authorization || "";
-  if (authHeader.startsWith("Bearer ")) {
+  const hasBearer = authHeader.startsWith("Bearer ");
+  if (!hasBearer && !isSameOriginOrCustomHeader(req)) {
+    res.status(403).json({ ok: false, error: "Origin permintaan tidak diizinkan." });
+    return;
+  }
+  if (hasBearer) {
     const token = authHeader.slice(7).trim();
     if (token.startsWith("pa_loc_")) {
       localSessions.delete(token);
     }
   }
+  const cookieToken = readCookie(req, LOCAL_SESSION_COOKIE);
+  if (cookieToken && cookieToken.startsWith("pa_loc_")) {
+    localSessions.delete(cookieToken);
+  }
+  clearLocalSessionCookie(res);
   res.json({ ok: true });
 });
 

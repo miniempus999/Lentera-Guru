@@ -36,6 +36,7 @@ import {
   isSoccerTechnique,
 } from "../pjok2/lib/volleyballRules";
 import { AudioCoach } from "../pjok2/lib/audioFeedback";
+import { sportAudio } from "../pjok2/lib/sportAudioEngine";
 import type { BallEvent } from "../pjok2/lib/volleyballPhysics";
 import {
   computeGrade,
@@ -222,6 +223,10 @@ export const Pjok2Host: React.FC<Pjok2HostProps> = ({
   useEffect(() => {
     testResultsRef.current = testResults;
   }, [testResults]);
+
+  useEffect(() => {
+    sportAudio.setAuthTokenProvider(getAuthToken ?? null);
+  }, [getAuthToken]);
 
   useEffect(() => {
     return () => {

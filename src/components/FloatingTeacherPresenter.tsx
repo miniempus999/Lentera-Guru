@@ -93,6 +93,8 @@ interface FloatingTeacherPresenterProps {
   bottomClearance?: number;
   /** Optional z-index class */
   zIndexClass?: string;
+  /** When true, character starts animating immediately even without speech (e.g. hero preview) */
+  autoPlayOnShow?: boolean;
 }
 
 export const FloatingTeacherPresenter: React.FC<FloatingTeacherPresenterProps> = ({
@@ -106,10 +108,11 @@ export const FloatingTeacherPresenter: React.FC<FloatingTeacherPresenterProps> =
   containerRef,
   bottomClearance = 98,
   zIndexClass = "z-40",
+  autoPlayOnShow = false,
 }) => {
   const meta = getTeacherAvatarMeta(avatarStyle);
   const [controlsPinned, setControlsPinned] = useState(false);
-  const [manualAnimate, setManualAnimate] = useState(false);
+  const [manualAnimate, setManualAnimate] = useState(autoPlayOnShow);
   const [isDragging, setIsDragging] = useState(false);
   const [isResizing, setIsResizing] = useState(false);
 
