@@ -14,6 +14,10 @@ import {
   type ModelPartInfo,
   matchIndonesianPart,
 } from "./src/utils/glbGlossary.ts";
+import {
+  initServerFirestore,
+  syncLocalStoreToFirestore,
+} from "./serverFirestore.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -105,6 +109,19 @@ const CBT_SETTINGS_FILE = path.join(DATA_DIR, "cbt_settings.json");
 const CBT_PACKETS_FILE = path.join(DATA_DIR, "cbt_packets.json");
 const CBT_LIVE_FILE = path.join(DATA_DIR, "cbt_live.json");
 const CUSTOM_MODELS_FILE = path.join(DATA_DIR, "custom_models.json");
+const BRAND_SETTINGS_FILE = path.join(DATA_DIR, "brand_settings.json");
+const BRAND_LOADING_SETTINGS_FILE = path.join(DATA_DIR, "brand_loading_settings.json");
+const DEFAULT_BRAND_LOGO_URL = "/assets/aistudio/logo-lentera-persegi-ukir_82680b5e.png";
+const DEFAULT_LOADING_VIDEO_URL = "/assets/aistudio/loading-kucing_dabe81b8.mp4";
+const MAX_BRAND_LOGO_BYTES = 2 * 1024 * 1024;
+const MAX_LOADING_VIDEO_BYTES = 5 * 1024 * 1024;
+const BRAND_LOGO_EXTENSIONS = ["png", "jpg", "webp"] as const;
+type BrandLogoExt = (typeof BRAND_LOGO_EXTENSIONS)[number];
+const BRAND_LOGO_MIME_BY_EXT: Record<BrandLogoExt, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  webp: "image/webp",
+};
 const MODELS_DIR = path.resolve(__dirname, "public", "models");
 const MAX_GLB_BYTES = 35 * 1024 * 1024;
 const ALLOWED_MODEL_MAPELS = new Set([
@@ -376,6 +393,7 @@ function saveLocalUsers(users: LocalUserStored[]): void {
   const tmpFile = `${LOCAL_USERS_FILE}.tmp`;
   fs.writeFileSync(tmpFile, JSON.stringify(users, null, 2), { encoding: "utf-8", mode: 0o600 });
   fs.renameSync(tmpFile, LOCAL_USERS_FILE);
+  syncLocalStoreToFirestore(LOCAL_USERS_FILE, users);
 }
 
 function hashPassword(password: string, existingSalt?: string): { salt: string; hash: string } {
@@ -420,6 +438,7 @@ function saveSchools(schools: SchoolStored[]): void {
   const tmpFile = `${SCHOOLS_FILE}.tmp`;
   fs.writeFileSync(tmpFile, JSON.stringify(schools, null, 2), { encoding: "utf-8", mode: 0o600 });
   fs.renameSync(tmpFile, SCHOOLS_FILE);
+  syncLocalStoreToFirestore(SCHOOLS_FILE, schools);
 }
 
 interface SchoolSharedProfileStored {
@@ -502,6 +521,7 @@ function saveSchoolProfiles(items: SchoolSharedProfileStored[]): void {
   const tmpFile = `${SCHOOL_PROFILES_FILE}.tmp`;
   fs.writeFileSync(tmpFile, JSON.stringify(items, null, 2), { encoding: "utf-8", mode: 0o600 });
   fs.renameSync(tmpFile, SCHOOL_PROFILES_FILE);
+  syncLocalStoreToFirestore(SCHOOL_PROFILES_FILE, items);
 }
 
 function loadStaffProfiles(): StaffProfileStored[] {
@@ -520,6 +540,7 @@ function saveStaffProfiles(items: StaffProfileStored[]): void {
   const tmpFile = `${STAFF_PROFILES_FILE}.tmp`;
   fs.writeFileSync(tmpFile, JSON.stringify(items, null, 2), { encoding: "utf-8", mode: 0o600 });
   fs.renameSync(tmpFile, STAFF_PROFILES_FILE);
+  syncLocalStoreToFirestore(STAFF_PROFILES_FILE, items);
 }
 
 function staffRoleRank(role: UserRole): number {
@@ -577,6 +598,7 @@ function saveStudents(students: StudentStored[]): void {
   const tmpFile = `${STUDENTS_FILE}.tmp`;
   fs.writeFileSync(tmpFile, JSON.stringify(students, null, 2), { encoding: "utf-8", mode: 0o600 });
   fs.renameSync(tmpFile, STUDENTS_FILE);
+  syncLocalStoreToFirestore(STUDENTS_FILE, students);
 }
 
 function sanitizeStudent(s: StudentStored) {
@@ -625,6 +647,7 @@ function saveJsonArray<T>(filePath: string, items: T[]): void {
   const tmpFile = `${filePath}.tmp`;
   fs.writeFileSync(tmpFile, JSON.stringify(items, null, 2), { encoding: "utf-8", mode: 0o600 });
   fs.renameSync(tmpFile, filePath);
+  syncLocalStoreToFirestore(filePath, items);
 }
 
 function ensureOwnerCbtSettings(ownerKey: string): CbtSettingsStored {
@@ -996,11 +1019,30 @@ interface AuthCheckResult {
   user?: VerifiedUser;
 }
 
+const STAFF_SYNTHETIC_SUFFIX = "@guru.lentera.local";
+const STAFF_USERNAME_PATTERN = /^[a-z0-9][a-z0-9._\-]{2,39}$/;
+
+function decodeVerifiedTokenSignInProvider(idToken: string): string {
+  try {
+    const parts = idToken.split(".");
+    if (parts.length !== 3) return "";
+    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf-8")) as {
+      firebase?: { sign_in_provider?: unknown };
+    };
+    return typeof payload?.firebase?.sign_in_provider === "string"
+      ? payload.firebase.sign_in_provider
+      : "";
+  } catch {
+    return "";
+  }
+}
+
 async function verifyFirebaseIdToken(idToken: string): Promise<{
   uid: string;
   email: string;
   emailVerified: boolean;
   name: string;
+  signInProvider: string;
 } | null> {
   if (!FIREBASE_API_KEY || !idToken) return null;
   try {
@@ -1030,6 +1072,7 @@ async function verifyFirebaseIdToken(idToken: string): Promise<{
       email: u.email.trim().toLowerCase(),
       emailVerified: Boolean(u.emailVerified),
       name: u.displayName || u.email,
+      signInProvider: decodeVerifiedTokenSignInProvider(idToken),
     };
   } catch {
     return null;
@@ -1101,16 +1144,123 @@ async function verifyAuthorizedUser(req: express.Request): Promise<AuthCheckResu
     };
   }
 
-  // 2. Otherwise verify Firebase Auth ID Token (Google Sign-In)
+  // 2. Otherwise verify Firebase Auth ID Token (Google Sign-In or permanent username/password account)
   const decoded = await verifyFirebaseIdToken(token);
   if (!decoded) {
     return {
       ok: false,
       status: 401,
-      error: "Sesi akun Google tidak valid atau telah berakhir. Silakan masuk kembali.",
+      error: "Sesi akun tidak valid atau telah berakhir. Silakan masuk kembali.",
     };
   }
 
+  // 2a. Permanent username/password account mapped to @guru.lentera.local (zero IAM check via caller's ID token)
+  if (
+    decoded.signInProvider === "password" &&
+    decoded.email.endsWith(STAFF_SYNTHETIC_SUFFIX)
+  ) {
+    const username = decoded.email.slice(0, -STAFF_SYNTHETIC_SUFFIX.length);
+    if (!STAFF_USERNAME_PATTERN.test(username)) {
+      return {
+        ok: false,
+        status: 403,
+        error: "Format akun username tidak valid.",
+      };
+    }
+    if (!FIREBASE_PROJECT_ID || !FIRESTORE_DATABASE_ID) {
+      return {
+        ok: false,
+        status: 503,
+        error: "Database akun belum siap di server.",
+      };
+    }
+    try {
+      const staffUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+        FIREBASE_PROJECT_ID
+      )}/databases/${encodeURIComponent(
+        FIRESTORE_DATABASE_ID
+      )}/documents/staff_accounts/${encodeURIComponent(username)}`;
+
+      const fsRes = await fetch(staffUrl, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      if (fsRes.status === 404) {
+        return {
+          ok: false,
+          status: 403,
+          error: "Akun username ini telah dihapus oleh Admin Sekolah atau SuperAdmin.",
+        };
+      }
+      if (!fsRes.ok) {
+        return {
+          ok: false,
+          status: 403,
+          error: "Akses ditolak. Pastikan akun username masih terdaftar dan aktif.",
+        };
+      }
+
+      const docData = (await fsRes.json()) as {
+        fields?: {
+          authUid?: { stringValue?: string };
+          active?: { booleanValue?: boolean };
+          role?: { stringValue?: string };
+          nama?: { stringValue?: string };
+          schoolId?: { stringValue?: string };
+          schoolName?: { stringValue?: string };
+        };
+      };
+
+      const storedUid = (docData.fields?.authUid?.stringValue || "").trim();
+      if (storedUid && storedUid !== decoded.uid) {
+        return {
+          ok: false,
+          status: 403,
+          error: "Identitas akun tidak cocok.",
+        };
+      }
+      if (!docData.fields?.active?.booleanValue) {
+        return {
+          ok: false,
+          status: 403,
+          error: "Akses akun Anda sedang dinonaktifkan oleh Admin Sekolah atau SuperAdmin.",
+        };
+      }
+
+      const rawRole = docData.fields?.role?.stringValue;
+      const role: UserRole =
+        rawRole === "superadmin"
+          ? "superadmin"
+          : rawRole === "admin_sekolah"
+            ? "admin_sekolah"
+            : rawRole === "kepsek"
+              ? "kepsek"
+              : "guru";
+
+      return {
+        ok: true,
+        user: {
+          uid: decoded.uid,
+          email: "",
+          username,
+          name: docData.fields?.nama?.stringValue || username,
+          role,
+          schoolId: (docData.fields?.schoolId?.stringValue || "").trim(),
+          schoolName: (docData.fields?.schoolName?.stringValue || "").trim(),
+          provider: "local",
+          idToken: token,
+        },
+      };
+    } catch {
+      return {
+        ok: false,
+        status: 503,
+        error: "Gagal memverifikasi status akun username Anda. Coba lagi sebentar.",
+      };
+    }
+  }
+
+  // 2b. Google Sign-In strictly requires verified email
   if (!decoded.emailVerified) {
     return {
       ok: false,
@@ -1680,9 +1830,57 @@ function loadSyncedCustomModels(): CustomModelRecord[] {
     ["Energi, Listrik & Magnet", 4],
   ]);
 
-  // Large/remote IPAS models hosted in the user's public GitHub repo via CORS raw URL
+  // Large/remote 3D models hosted in the user's public GitHub repo via CORS raw URL
   const GITHUB_LARGE_MODELS: Array<{ fileName: string; sizeBytes: number }> = [
+    { fileName: "Gerhana_Matahari_Total.glb", sizeBytes: 503036 },
+    { fileName: "Sisterm pernafasan manusia.glb", sizeBytes: 6716748 },
     { fileName: "anatomi_ikan_serta_fungsinya.glb", sizeBytes: 16354696 },
+    { fileName: "anatomi_mata_eye_anatomy.glb", sizeBytes: 2299080 },
+    { fileName: "anatomi_telinga_ear_anatomy.glb", sizeBytes: 3442076 },
+    { fileName: "anatomy_of_a_flower.glb", sizeBytes: 1727468 },
+    { fileName: "angklung.glb", sizeBytes: 3585408 },
+    { fileName: "anklung_java.glb", sizeBytes: 87004 },
+    { fileName: "bangun_ruang_balok.glb", sizeBytes: 439340 },
+    { fileName: "beating-heart (1).glb", sizeBytes: 5505596 },
+    { fileName: "bounce pass basket lapangan.glb", sizeBytes: 1454116 },
+    { fileName: "brain_project.glb", sizeBytes: 3178164 },
+    { fileName: "chest pass basket lapangan.glb", sizeBytes: 1452516 },
+    { fileName: "dribel basket lapangan.glb", sizeBytes: 1236552 },
+    { fileName: "electric_circuit.glb", sizeBytes: 3014408 },
+    { fileName: "erupsi_gunung_berapi.glb", sizeBytes: 5021760 },
+    { fileName: "fase_bulan.glb", sizeBytes: 1166844 },
+    { fileName: "gamelan_jawa.glb", sizeBytes: 14875512 },
+    { fileName: "gerhana_bulan.glb", sizeBytes: 6277744 },
+    { fileName: "gerhana_bulan_total_by_agung_surya.glb", sizeBytes: 2136996 },
+    { fileName: "gigi_manusia_zick.glb", sizeBytes: 2374220 },
+    { fileName: "holy_kaaba_-_mecca_-_low_poly.glb", sizeBytes: 2917816 },
+    { fileName: "layers_of_the_earth.glb", sizeBytes: 4422084 },
+    { fileName: "life_cycle_of_a_butterfly.glb", sizeBytes: 4238340 },
+    { fileName: "life_cycle_of_a_frog.glb", sizeBytes: 5401004 },
+    { fileName: "limas_alas_segiempat.glb", sizeBytes: 550440 },
+    { fileName: "low-poly_3d_abacussempoa.glb", sizeBytes: 152588 },
+    { fileName: "magnets_attracting_field.glb", sizeBytes: 1040288 },
+    { fileName: "matematika.glb", sizeBytes: 70224 },
+    { fileName: "monumen_nasional__monas.glb", sizeBytes: 354680 },
+    { fileName: "mosque.glb", sizeBytes: 6873940 },
+    { fileName: "muslim_prayer_islam_salah.glb", sizeBytes: 9292348 },
+    { fileName: "organ_tubuh-sistem_pencernaan.glb", sizeBytes: 1926036 },
+    { fileName: "overhead pass basket lapangan.glb", sizeBytes: 1455376 },
+    { fileName: "paru-paru.glb", sizeBytes: 2629800 },
+    { fileName: "pizza.glb", sizeBytes: 14268584 },
+    { fileName: "retro_soroban_-_japanese_abacus.glb", sizeBytes: 352960 },
+    { fileName: "rumah_gadang_sumatra_barat_indonesia.glb", sizeBytes: 845360 },
+    { fileName: "sasando.glb", sizeBytes: 3403320 },
+    { fileName: "scales.glb", sizeBytes: 1289112 },
+    { fileName: "shooting basket lapangan.glb", sizeBytes: 1639212 },
+    { fileName: "skeleton.glb", sizeBytes: 8121632 },
+    { fileName: "struktur_lapisan_bumi.glb", sizeBytes: 3161528 },
+    { fileName: "tata_surya.glb", sizeBytes: 6788632 },
+    { fileName: "turbin_angin.glb", sizeBytes: 181320 },
+    { fileName: "water_cycle.glb", sizeBytes: 13555376 },
+    { fileName: "watermill.glb", sizeBytes: 13461424 },
+    { fileName: "wind_turbine.glb", sizeBytes: 5377028 },
+    { fileName: "ww1_vintage_compass.glb", sizeBytes: 4639296 },
   ];
   const activeGhFileSet = new Set(GITHUB_LARGE_MODELS.map((g) => g.fileName));
 
@@ -1995,6 +2193,8 @@ app.post("/api/models/link", requireAuthorizedUser, (req, res) => {
 
 // Edit model metadata (title, mapel, topic, kelas, description, funFact, parts)
 app.patch("/api/models/:id", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const ownerKey = getTeacherOwnerKey(authUser);
   const modelId = String(req.params.id || "").trim();
   const all = loadSyncedCustomModels();
   const idx = all.findIndex((m) => m.id === modelId);
@@ -2003,6 +2203,17 @@ app.patch("/api/models/:id", requireAuthorizedUser, (req, res) => {
     return;
   }
   const current = all[idx];
+  if (
+    current.createdBy &&
+    authUser.role !== "superadmin" &&
+    current.createdBy.trim().toLowerCase() !== ownerKey
+  ) {
+    res.status(403).json({
+      ok: false,
+      error: "Hanya pengunggah atau SuperAdmin yang dapat mengubah model ini.",
+    });
+    return;
+  }
   const mapel = normalizeModelMapel(req.body?.mapel, current.mapel);
   const hasPartsUpdate = req.body?.parts !== undefined;
   const nextParts = hasPartsUpdate ? sanitizeModelParts(req.body.parts) : current.parts;
@@ -2382,6 +2593,391 @@ app.delete("/api/admin/schools/:schoolId", requireSuperAdmin, (req, res) => {
   }
   saveSchools(next);
   res.json({ ok: true, message: `Sekolah "${schoolId}" berhasil dihapus.` });
+});
+
+interface BrandLogoSettings {
+  ext: BrandLogoExt;
+  mime: string;
+  updatedAt: string;
+  updatedAtMs: number;
+  updatedBy: string;
+}
+
+function resolveBrandLogoFile(ext: BrandLogoExt): string {
+  const filePath = path.resolve(DATA_DIR, `brand_logo.${ext}`);
+  if (!filePath.startsWith(DATA_DIR + path.sep)) {
+    throw new Error("Path logo tidak valid.");
+  }
+  return filePath;
+}
+
+function detectBrandImageType(buf: Buffer): { ext: BrandLogoExt; mime: string } | null {
+  if (buf.length < 12) return null;
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return { ext: "png", mime: "image/png" };
+  }
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return { ext: "jpg", mime: "image/jpeg" };
+  }
+  // WebP: RIFF....WEBP
+  if (
+    buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+    buf.subarray(8, 12).toString("ascii") === "WEBP"
+  ) {
+    return { ext: "webp", mime: "image/webp" };
+  }
+  return null;
+}
+
+function loadBrandLogoSettings(): BrandLogoSettings | null {
+  try {
+    if (!fs.existsSync(BRAND_SETTINGS_FILE)) return null;
+    const raw = JSON.parse(fs.readFileSync(BRAND_SETTINGS_FILE, "utf-8"));
+    const rawExt = typeof raw?.ext === "string" ? raw.ext : "";
+    const ext = BRAND_LOGO_EXTENSIONS.find((candidate) => candidate === rawExt);
+    if (!ext) return null;
+    const filePath = resolveBrandLogoFile(ext);
+    if (!fs.existsSync(filePath)) return null;
+    return {
+      ext,
+      mime: BRAND_LOGO_MIME_BY_EXT[ext],
+      updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : "",
+      updatedAtMs:
+        typeof raw.updatedAtMs === "number" && Number.isFinite(raw.updatedAtMs)
+          ? Math.floor(raw.updatedAtMs)
+          : Date.now(),
+      updatedBy: typeof raw.updatedBy === "string" ? raw.updatedBy : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+function removeBrandLogoFiles(keepExt?: BrandLogoExt): void {
+  for (const ext of BRAND_LOGO_EXTENSIONS) {
+    if (ext === keepExt) continue;
+    const filePath = resolveBrandLogoFile(ext);
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+  }
+}
+
+// Public: Fetch active application logo metadata
+app.get("/api/brand/logo", (_req, res) => {
+  const settings = loadBrandLogoSettings();
+  if (!settings) {
+    res.json({
+      ok: true,
+      hasCustomLogo: false,
+      logoUrl: DEFAULT_BRAND_LOGO_URL,
+      updatedAt: "",
+      updatedBy: "",
+    });
+    return;
+  }
+  res.json({
+    ok: true,
+    hasCustomLogo: true,
+    logoUrl: `/api/brand/logo/image?v=${settings.updatedAtMs}`,
+    updatedAt: settings.updatedAt,
+    updatedBy: settings.updatedBy,
+  });
+});
+
+// Public: Serve active custom logo image bytes (falls back to bundled logo)
+app.get("/api/brand/logo/image", (_req, res) => {
+  const settings = loadBrandLogoSettings();
+  if (!settings) {
+    res.redirect(302, DEFAULT_BRAND_LOGO_URL);
+    return;
+  }
+  const filePath = resolveBrandLogoFile(settings.ext);
+  res.setHeader("Content-Type", settings.mime);
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Cache-Control", "public, max-age=3600");
+  res.sendFile(filePath);
+});
+
+// SuperAdmin: Upload or replace the global application logo (PNG/JPG/WebP, max 2 MB)
+app.post("/api/admin/brand/logo", requireSuperAdmin, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const rawDataUrl = typeof req.body?.dataUrl === "string" ? req.body.dataUrl.trim() : "";
+  const match = rawDataUrl.match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!match) {
+    res.status(400).json({
+      ok: false,
+      error: "Format file tidak valid. Gunakan gambar PNG, JPG, atau WebP.",
+    });
+    return;
+  }
+
+  let buffer: Buffer;
+  try {
+    buffer = Buffer.from(match[2].replace(/\s+/g, ""), "base64");
+  } catch {
+    res.status(400).json({ ok: false, error: "Data gambar tidak dapat dibaca." });
+    return;
+  }
+
+  if (buffer.length === 0 || buffer.length > MAX_BRAND_LOGO_BYTES) {
+    res.status(400).json({
+      ok: false,
+      error: "Ukuran file logo maksimal 2 MB.",
+    });
+    return;
+  }
+
+  const detected = detectBrandImageType(buffer);
+  if (!detected) {
+    res.status(400).json({
+      ok: false,
+      error: "Isi file bukan gambar PNG, JPG, atau WebP yang valid.",
+    });
+    return;
+  }
+
+  try {
+    ensureDataDir();
+    const targetPath = resolveBrandLogoFile(detected.ext);
+    const tmpImgPath = `${targetPath}.tmp`;
+    fs.writeFileSync(tmpImgPath, buffer, { mode: 0o600 });
+    fs.renameSync(tmpImgPath, targetPath);
+    removeBrandLogoFiles(detected.ext);
+
+    const nowMs = Date.now();
+    const settings: BrandLogoSettings = {
+      ext: detected.ext,
+      mime: detected.mime,
+      updatedAt: new Date(nowMs).toISOString(),
+      updatedAtMs: nowMs,
+      updatedBy: authUser.email || authUser.username || authUser.uid,
+    };
+    const tmpMetaPath = `${BRAND_SETTINGS_FILE}.tmp`;
+    fs.writeFileSync(tmpMetaPath, JSON.stringify(settings, null, 2), {
+      encoding: "utf-8",
+      mode: 0o600,
+    });
+    fs.renameSync(tmpMetaPath, BRAND_SETTINGS_FILE);
+
+    res.json({
+      ok: true,
+      hasCustomLogo: true,
+      logoUrl: `/api/brand/logo/image?v=${settings.updatedAtMs}`,
+      updatedAt: settings.updatedAt,
+      updatedBy: settings.updatedBy,
+      message: "Logo aplikasi berhasil diperbarui.",
+    });
+  } catch {
+    res.status(500).json({
+      ok: false,
+      error: "Gagal menyimpan file logo di server.",
+    });
+  }
+});
+
+// SuperAdmin: Reset the application logo back to the built-in default crest
+app.delete("/api/admin/brand/logo", requireSuperAdmin, (_req, res) => {
+  try {
+    removeBrandLogoFiles();
+    if (fs.existsSync(BRAND_SETTINGS_FILE)) {
+      fs.unlinkSync(BRAND_SETTINGS_FILE);
+    }
+    res.json({
+      ok: true,
+      hasCustomLogo: false,
+      logoUrl: DEFAULT_BRAND_LOGO_URL,
+      updatedAt: "",
+      updatedBy: "",
+      message: "Logo dikembalikan ke logo bawaan.",
+    });
+  } catch {
+    res.status(500).json({
+      ok: false,
+      error: "Gagal mengembalikan logo bawaan.",
+    });
+  }
+});
+
+interface BrandLoadingVideoSettings {
+  updatedAt: string;
+  updatedAtMs: number;
+  updatedBy: string;
+}
+
+function resolveBrandLoadingVideoFile(): string {
+  const filePath = path.resolve(DATA_DIR, "brand_loading.mp4");
+  if (!filePath.startsWith(DATA_DIR + path.sep)) {
+    throw new Error("Path video tidak valid.");
+  }
+  return filePath;
+}
+
+function isValidMp4Buffer(buf: Buffer): boolean {
+  // Standard ISO Base Media File Format header: box size (4 bytes) + "ftyp" (bytes 4..8)
+  if (buf.length < 16) return false;
+  return buf.subarray(4, 8).toString("ascii") === "ftyp";
+}
+
+function loadBrandLoadingVideoSettings(): BrandLoadingVideoSettings | null {
+  try {
+    if (!fs.existsSync(BRAND_LOADING_SETTINGS_FILE)) return null;
+    const filePath = resolveBrandLoadingVideoFile();
+    if (!fs.existsSync(filePath)) return null;
+    const raw = JSON.parse(fs.readFileSync(BRAND_LOADING_SETTINGS_FILE, "utf-8"));
+    return {
+      updatedAt: typeof raw?.updatedAt === "string" ? raw.updatedAt : "",
+      updatedAtMs:
+        typeof raw?.updatedAtMs === "number" && Number.isFinite(raw.updatedAtMs)
+          ? Math.floor(raw.updatedAtMs)
+          : Date.now(),
+      updatedBy: typeof raw?.updatedBy === "string" ? raw.updatedBy : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+// Public: Fetch active Game Interaktif loading video metadata
+app.get("/api/brand/loading-video", (_req, res) => {
+  const settings = loadBrandLoadingVideoSettings();
+  if (!settings) {
+    res.json({
+      ok: true,
+      hasCustomVideo: false,
+      videoUrl: DEFAULT_LOADING_VIDEO_URL,
+      updatedAt: "",
+      updatedBy: "",
+    });
+    return;
+  }
+  res.json({
+    ok: true,
+    hasCustomVideo: true,
+    videoUrl: `/api/brand/loading-video/file?v=${settings.updatedAtMs}`,
+    updatedAt: settings.updatedAt,
+    updatedBy: settings.updatedBy,
+  });
+});
+
+// Public: Stream active custom MP4 loading video (supports Range requests via sendFile)
+app.get("/api/brand/loading-video/file", (_req, res) => {
+  const settings = loadBrandLoadingVideoSettings();
+  if (!settings) {
+    res.redirect(302, DEFAULT_LOADING_VIDEO_URL);
+    return;
+  }
+  const filePath = resolveBrandLoadingVideoFile();
+  res.setHeader("Content-Type", "video/mp4");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Cache-Control", "public, max-age=3600");
+  res.sendFile(filePath);
+});
+
+// SuperAdmin: Upload or replace the Game Interaktif MP4 loading video (max 5 MB)
+app.post("/api/admin/brand/loading-video", requireSuperAdmin, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const rawDataUrl = typeof req.body?.dataUrl === "string" ? req.body.dataUrl.trim() : "";
+  const match = rawDataUrl.match(/^data:video\/mp4;base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!match) {
+    res.status(400).json({
+      ok: false,
+      error: "Format file tidak valid. Gunakan video MP4.",
+    });
+    return;
+  }
+
+  let buffer: Buffer;
+  try {
+    buffer = Buffer.from(match[1].replace(/\s+/g, ""), "base64");
+  } catch {
+    res.status(400).json({ ok: false, error: "Data video tidak dapat dibaca." });
+    return;
+  }
+
+  if (buffer.length === 0 || buffer.length > MAX_LOADING_VIDEO_BYTES) {
+    res.status(400).json({
+      ok: false,
+      error: "Ukuran video MP4 maksimal 5 MB.",
+    });
+    return;
+  }
+
+  if (!isValidMp4Buffer(buffer)) {
+    res.status(400).json({
+      ok: false,
+      error: "Isi file bukan video MP4 yang valid.",
+    });
+    return;
+  }
+
+  try {
+    ensureDataDir();
+    const targetPath = resolveBrandLoadingVideoFile();
+    const tmpPath = `${targetPath}.tmp`;
+    fs.writeFileSync(tmpPath, buffer, { mode: 0o600 });
+    fs.renameSync(tmpPath, targetPath);
+
+    const nowMs = Date.now();
+    const settings: BrandLoadingVideoSettings = {
+      updatedAt: new Date(nowMs).toISOString(),
+      updatedAtMs: nowMs,
+      updatedBy: authUser.email || authUser.username || authUser.uid,
+    };
+    const tmpMetaPath = `${BRAND_LOADING_SETTINGS_FILE}.tmp`;
+    fs.writeFileSync(tmpMetaPath, JSON.stringify(settings, null, 2), {
+      encoding: "utf-8",
+      mode: 0o600,
+    });
+    fs.renameSync(tmpMetaPath, BRAND_LOADING_SETTINGS_FILE);
+
+    res.json({
+      ok: true,
+      hasCustomVideo: true,
+      videoUrl: `/api/brand/loading-video/file?v=${settings.updatedAtMs}`,
+      updatedAt: settings.updatedAt,
+      updatedBy: settings.updatedBy,
+      message: "Video loading MP4 berhasil diperbarui.",
+    });
+  } catch {
+    res.status(500).json({
+      ok: false,
+      error: "Gagal menyimpan file video loading di server.",
+    });
+  }
+});
+
+// SuperAdmin: Reset Game Interaktif loading video back to default cat animation
+app.delete("/api/admin/brand/loading-video", requireSuperAdmin, (_req, res) => {
+  try {
+    const filePath = resolveBrandLoadingVideoFile();
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    if (fs.existsSync(BRAND_LOADING_SETTINGS_FILE)) fs.unlinkSync(BRAND_LOADING_SETTINGS_FILE);
+    res.json({
+      ok: true,
+      hasCustomVideo: false,
+      videoUrl: DEFAULT_LOADING_VIDEO_URL,
+      updatedAt: "",
+      updatedBy: "",
+      message: "Video loading dikembalikan ke bawaan.",
+    });
+  } catch {
+    res.status(500).json({
+      ok: false,
+      error: "Gagal mengembalikan video loading bawaan.",
+    });
+  }
 });
 
 // SuperAdmin / Admin Sekolah: List local username/password accounts
@@ -4344,6 +4940,7 @@ app.post("/api/tts", requireAuthorizedUser, async (req, res) => {
 });
 
 async function startServer() {
+  await initServerFirestore(DATA_DIR);
   const isProd = process.env.NODE_ENV === "production";
 
   if (!isProd) {

@@ -193,8 +193,13 @@ export interface AccessCheckResult {
   schoolId?: string;
   schoolName?: string;
   displayName: string;
+  username?: string;
+  provider?: "google" | "local";
   reason?: string;
 }
+
+const STAFF_SYNTHETIC_SUFFIX = "@guru.lentera.local";
+const STAFF_USERNAME_RE = /^[a-z0-9][a-z0-9._\-]{2,39}$/;
 
 export async function checkUserAccess(user: User): Promise<AccessCheckResult> {
   const email = (user.email || "").trim().toLowerCase();
@@ -203,8 +208,76 @@ export async function checkUserAccess(user: User): Promise<AccessCheckResult> {
       allowed: false,
       role: "guru",
       displayName: user.displayName || "",
-      reason: "Akun Google tidak memiliki alamat email yang valid.",
+      reason: "Akun tidak memiliki identitas login yang valid.",
     };
+  }
+
+  // Firebase Auth Email/Password username account (mapped to @guru.lentera.local)
+  if (email.endsWith(STAFF_SYNTHETIC_SUFFIX)) {
+    const username = email.slice(0, -STAFF_SYNTHETIC_SUFFIX.length);
+    if (!STAFF_USERNAME_RE.test(username)) {
+      return {
+        allowed: false,
+        role: "guru",
+        displayName: user.displayName || "",
+        reason: "Format akun username tidak valid.",
+      };
+    }
+    const staffPath = `staff_accounts/${username}`;
+    try {
+      const snap = await getDoc(doc(db, "staff_accounts", username));
+      if (!snap.exists()) {
+        return {
+          allowed: false,
+          role: "guru",
+          displayName: username,
+          reason: "Akun username ini telah dihapus oleh Admin Sekolah atau SuperAdmin.",
+        };
+      }
+      const data = snap.data() as {
+        authUid?: string;
+        active?: boolean;
+        role?: string;
+        schoolId?: string;
+        schoolName?: string;
+        nama?: string;
+      };
+      if (data.authUid && data.authUid !== user.uid) {
+        return {
+          allowed: false,
+          role: "guru",
+          displayName: username,
+          reason: "Identitas akun tidak cocok. Hubungi Admin Sekolah Anda.",
+        };
+      }
+      if (!data.active) {
+        return {
+          allowed: false,
+          role: "guru",
+          displayName: data.nama || username,
+          reason: "Akses akun Anda sedang dinonaktifkan oleh Admin Sekolah atau SuperAdmin.",
+        };
+      }
+      const role: UserRole =
+        data.role === "superadmin"
+          ? "superadmin"
+          : data.role === "admin_sekolah"
+            ? "admin_sekolah"
+            : data.role === "kepsek"
+              ? "kepsek"
+              : "guru";
+      return {
+        allowed: true,
+        role,
+        schoolId: typeof data.schoolId === "string" ? data.schoolId.trim() : undefined,
+        schoolName: typeof data.schoolName === "string" ? data.schoolName.trim() : undefined,
+        displayName: data.nama || username,
+        username,
+        provider: "local",
+      };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, staffPath);
+    }
   }
 
   if (!user.emailVerified) {
@@ -221,6 +294,7 @@ export async function checkUserAccess(user: User): Promise<AccessCheckResult> {
       allowed: true,
       role: "superadmin",
       displayName: user.displayName || "SuperAdmin",
+      provider: "google",
     };
   }
 
@@ -269,6 +343,7 @@ export async function checkUserAccess(user: User): Promise<AccessCheckResult> {
       schoolId: typeof data.schoolId === "string" ? data.schoolId.trim() : undefined,
       schoolName: typeof data.schoolName === "string" ? data.schoolName.trim() : undefined,
       displayName: data.nama || user.displayName || email,
+      provider: "google",
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);

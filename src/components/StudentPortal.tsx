@@ -24,12 +24,15 @@ import {
   unlockStudentExamWithPin,
 } from "../utils/cbt";
 import { SoalCbtPlayer } from "./SoalCbtPlayer";
+import { useBrandLogo } from "../utils/brandLogo";
 
 interface StudentPortalProps {
   onBackToTeacherLogin: () => void;
 }
 
 export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToTeacherLogin }) => {
+  const { logoUrl } = useBrandLogo();
+  const [logoImgFailed, setLogoImgFailed] = useState(false);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [examToken, setExamToken] = useState("");
@@ -187,8 +190,17 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ onBackToTeacherLog
 
           <div className="relative space-y-5">
             <div className="inline-flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-2xl bg-white/15 border border-white/25 grid place-items-center">
-                <GraduationCap className="w-6 h-6 text-amber-300" />
+              <div className="w-11 h-11 rounded-2xl bg-[#21090c] border border-amber-300/60 grid place-items-center overflow-hidden shadow-md shrink-0">
+                {!logoImgFailed ? (
+                  <img
+                    src={logoUrl}
+                    alt="Logo LENTERA GURU"
+                    onError={() => setLogoImgFailed(true)}
+                    className="w-full h-full object-cover block"
+                  />
+                ) : (
+                  <GraduationCap className="w-6 h-6 text-amber-300" />
+                )}
               </div>
               <div>
                 <div className="font-lentera font-extrabold text-base tracking-tight leading-none">

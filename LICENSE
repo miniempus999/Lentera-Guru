@@ -1,0 +1,15 @@
+Hak Cipta (c) 2026 LENTERA GURU. Seluruh Hak Dilindungi (All Rights Reserved).
+
+Perangkat lunak, kode sumber, desain antarmuka, dokumentasi, dan seluruh konten
+asli dalam repositori ini adalah milik eksklusif pemilik/pengembang LENTERA GURU.
+
+TANPA izin tertulis terlebih dahulu dari pemilik hak cipta, dilarang keras untuk:
+1. Menyalin, menggandakan, atau mereproduksi sebagian maupun seluruh kode/aset.
+2. Memodifikasi, mengadaptasi, atau membuat karya turunan untuk tujuan lain.
+3. Mendistribusikan ulang, menerbitkan ulang, atau memperjualbelikan aplikasi ini.
+4. Menggunakan kembali kode sumber, struktur, atau materi asli untuk kepentingan komersial maupun pihak ketiga.
+
+Catatan Aset Pihak Ketiga:
+- Pustaka npm pihak ketiga tetap tunduk pada lisensi masing-masing (MIT, Apache-2.0, ISC, dll.).
+- Aset model 3D (.glb), gambar, audio, atau video pihak ketiga di folder public/ wajib
+  tetap mematuhi ketentuan lisensi dan atribusi dari pembuat aslinya.

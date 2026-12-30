@@ -26,6 +26,12 @@ service cloud.firestore {
         && request.auth.token.email_verified == true;
     }
 
+    function isPasswordUser() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.firebase.sign_in_provider == 'password';
+    }
+
     function authEmail() {
       return request.auth.token.email.lower();
     }
@@ -46,6 +52,17 @@ service cloud.firestore {
         && id.size() >= 5
         && id.size() <= 120
         && id.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function isValidUsernameId(id) {
+      return id is string
+        && id.size() >= 3
+        && id.size() <= 40
+        && id.matches('^[a-z0-9][a-z0-9._\\-]{2,39}$');
+    }
+
+    function usernameToEmail(username) {
+      return username + '@guru.lentera.local';
     }
 
     function isBootstrapSuperAdmin() {
@@ -125,6 +142,45 @@ service cloud.firestore {
         && data.updatedBy is string
         && data.updatedBy.size() >= 1
         && data.updatedBy.size() <= 128;
+    }
+
+    function isValidSchool(data) {
+      return data.keys().hasAll(['schoolId', 'schoolName', 'createdAt', 'updatedAt', 'createdBy'])
+        && data.keys().hasOnly(['schoolId', 'schoolName', 'createdAt', 'updatedAt', 'createdBy'])
+        && isValidSchoolId(data.schoolId)
+        && data.schoolName is string
+        && data.schoolName.size() >= 1
+        && data.schoolName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.createdBy is string
+        && data.createdBy.size() >= 1
+        && data.createdBy.size() <= 128;
+    }
+
+    function isValidStaffAccount(data) {
+      return data.keys().hasAll(['username', 'email', 'authUid', 'nama', 'role', 'active', 'createdAt', 'updatedAt', 'createdBy'])
+        && data.keys().hasOnly(['username', 'email', 'authUid', 'nama', 'role', 'schoolId', 'schoolName', 'active', 'createdAt', 'updatedAt', 'createdBy'])
+        && isValidUsernameId(data.username)
+        && data.email is string
+        && data.email.size() >= 22
+        && data.email.size() <= 64
+        && data.email.matches('^[a-z0-9][a-z0-9._\\-]{2,39}@guru\\.lentera\\.local$')
+        && data.authUid is string
+        && data.authUid.size() >= 1
+        && data.authUid.size() <= 128
+        && data.nama is string
+        && data.nama.size() >= 1
+        && data.nama.size() <= 120
+        && data.role in ['superadmin', 'admin_sekolah', 'kepsek', 'guru']
+        && (!('schoolId' in data) || data.schoolId == '' || isValidSchoolId(data.schoolId))
+        && (!('schoolName' in data) || (data.schoolName is string && data.schoolName.size() <= 120))
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.createdBy is string
+        && data.createdBy.size() >= 1
+        && data.createdBy.size() <= 128;
     }
 
     // --- Allowed Users (SuperAdmin manages all; Admin Sekolah manages 'kepsek' & 'guru' in their own schoolId) ---
@@ -223,6 +279,122 @@ service cloud.firestore {
         && isSuperAdmin();
 
       allow delete: if false;
+    }
+
+    // --- Schools Registry (SuperAdmin manages all; Admin Sekolah reads own school only) ---
+    match /schools/{schoolId} {
+      allow get: if isVerifiedUser()
+        && isValidSchoolId(schoolId)
+        && (
+          isSuperAdmin()
+          || (
+            isSchoolAdmin()
+            && schoolId == mySchoolId()
+          )
+        );
+
+      allow list: if isSuperAdmin()
+        || (
+          isSchoolAdmin()
+          && resource.data.schoolId == mySchoolId()
+        );
+
+      allow create: if isVerifiedUser()
+        && isValidSchoolId(schoolId)
+        && isValidSchool(incoming())
+        && incoming().schoolId == schoolId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isSuperAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidSchoolId(schoolId)
+        && isValidSchool(incoming())
+        && incoming().schoolId == existing().schoolId
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['schoolName', 'updatedAt'])
+        && isSuperAdmin();
+
+      allow delete: if isVerifiedUser()
+        && isValidSchoolId(schoolId)
+        && isSuperAdmin();
+    }
+
+    // --- Permanent Username/Password Staff Accounts (Firebase Auth + Firestore) ---
+    match /staff_accounts/{username} {
+      allow get: if isSignedIn()
+        && isValidUsernameId(username)
+        && (
+          (
+            isPasswordUser()
+            && authEmail() == usernameToEmail(username)
+            && resource.data.authUid == request.auth.uid
+          )
+          || isSuperAdmin()
+          || (
+            isSchoolAdmin()
+            && resource.data.schoolId == mySchoolId()
+          )
+        );
+
+      allow list: if isSuperAdmin()
+        || (
+          isSchoolAdmin()
+          && resource.data.schoolId == mySchoolId()
+        );
+
+      allow create: if isVerifiedUser()
+        && isValidUsernameId(username)
+        && isValidStaffAccount(incoming())
+        && incoming().username == username
+        && incoming().email == usernameToEmail(username)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (
+            isSchoolAdmin()
+            && incoming().role in ['guru', 'kepsek']
+            && incoming().keys().hasAll(['schoolId'])
+            && incoming().schoolId == mySchoolId()
+          )
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidUsernameId(username)
+        && isValidStaffAccount(incoming())
+        && incoming().username == existing().username
+        && incoming().email == existing().email
+        && incoming().authUid == existing().authUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nama', 'role', 'schoolId', 'schoolName', 'active', 'updatedAt'])
+        && (
+          isSuperAdmin()
+          || (
+            isSchoolAdmin()
+            && existing().role in ['guru', 'kepsek']
+            && incoming().role in ['guru', 'kepsek']
+            && existing().schoolId == mySchoolId()
+            && incoming().schoolId == mySchoolId()
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidUsernameId(username)
+        && (
+          isSuperAdmin()
+          || (
+            isSchoolAdmin()
+            && existing().role in ['guru', 'kepsek']
+            && existing().schoolId == mySchoolId()
+          )
+        );
     }
   }
 }

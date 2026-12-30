@@ -3,14 +3,18 @@ import {
   Building2,
   Copy,
   ExternalLink,
+  Film,
+  Image as ImageIcon,
   KeyRound,
   Loader2,
   Mail,
   Pencil,
   RefreshCw,
+  RotateCcw,
   Search,
   ShieldCheck,
   Trash2,
+  Upload,
   UserCheck,
   UserPlus,
   UserX,
@@ -47,7 +51,26 @@ import {
   upsertLocalUser,
   upsertSchool,
 } from "../utils/localAuth";
+import {
+  createStaffAccountFirestore,
+  deleteSchoolFirestore,
+  deleteStaffAccountFirestore,
+  listSchoolsFirestore,
+  listStaffAccountsFirestore,
+  updateStaffAccountFirestore,
+  upsertSchoolFirestore,
+} from "../utils/firebaseStaff";
 import { copyTextSafe, safeHttpsUrl } from "../utils/sanitize";
+import { LenteraBrand } from "./LenteraBrand";
+import {
+  ALLOWED_BRAND_LOGO_MIMES,
+  ALLOWED_LOADING_VIDEO_MIMES,
+  DEFAULT_BRAND_LOGO_URL,
+  DEFAULT_LOADING_VIDEO_URL,
+  MAX_BRAND_LOGO_BYTES,
+  MAX_LOADING_VIDEO_BYTES,
+  useBrandLogo,
+} from "../utils/brandLogo";
 
 interface SuperAdminSectionProps {
   currentEmail: string;
@@ -91,9 +114,32 @@ export const SuperAdminSection: React.FC<SuperAdminSectionProps> = ({
   const isSuper = currentRole === "superadmin";
   const ownSchoolId = currentSchoolId.trim().toLowerCase();
 
-  const [activeTab, setActiveTab] = useState<"schools" | "email" | "username">(
+  const {
+    logoUrl,
+    hasCustomLogo,
+    updatedAt: logoUpdatedAt,
+    updatedBy: logoUpdatedBy,
+    loadingVideoUrl,
+    hasCustomLoadingVideo,
+    loadingVideoUpdatedAt,
+    loadingVideoUpdatedBy,
+    uploadLogo,
+    resetLogo,
+    uploadLoadingVideo,
+    resetLoadingVideo,
+  } = useBrandLogo();
+  const [activeTab, setActiveTab] = useState<"schools" | "email" | "username" | "logo">(
     isSuper ? (authProvider === "google" ? "email" : "username") : authProvider === "google" ? "email" : "username"
   );
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [resettingLogo, setResettingLogo] = useState(false);
+  const [confirmResetLogo, setConfirmResetLogo] = useState(false);
+  const logoInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [resettingVideo, setResettingVideo] = useState(false);
+  const [confirmResetVideo, setConfirmResetVideo] = useState(false);
+  const videoInputRef = React.useRef<HTMLInputElement | null>(null);
 
   // Schools registry state (AI keys stay strictly in server Secrets / env)
   const [schools, setSchools] = useState<SchoolRecord[]>([]);
@@ -161,6 +207,11 @@ export const SuperAdminSection: React.FC<SuperAdminSectionProps> = ({
     setLoadingSchools(true);
     setSchoolLoadError("");
     try {
+      if (authProvider === "google") {
+        const list = await listSchoolsFirestore(isSuper ? undefined : ownSchoolId);
+        setSchools(list);
+        return;
+      }
       const token = await getAuthToken();
       if (!token) {
         setSchoolLoadError("Sesi login berakhir. Silakan masuk ulang.");
@@ -169,11 +220,16 @@ export const SuperAdminSection: React.FC<SuperAdminSectionProps> = ({
       const list = await listSchools(token);
       setSchools(list);
     } catch (err) {
-      setSchoolLoadError(err instanceof Error ? err.message : "Gagal memuat daftar sekolah.");
+      const raw = err instanceof Error ? err.message : "Gagal memuat daftar sekolah.";
+      setSchoolLoadError(
+        raw.startsWith("{")
+          ? "Gagal memuat daftar sekolah dari Firestore. Pastikan rules Firestore terbaru sudah di-publish."
+          : raw
+      );
     } finally {
       setLoadingSchools(false);
     }
-  }, [getAuthToken]);
+  }, [authProvider, isSuper, ownSchoolId, getAuthToken]);
 
   const loadEmails = useCallback(async () => {
     if (authProvider !== "google") {
@@ -196,6 +252,11 @@ export const SuperAdminSection: React.FC<SuperAdminSectionProps> = ({
     setLoadingLocals(true);
     setLocalLoadError("");
     try {
+      if (authProvider === "google") {
+        const list = await listStaffAccountsFirestore(isSuper ? undefined : ownSchoolId);
+        setLocalUsers(list);
+        return;
+      }
       const token = await getAuthToken();
       if (!token) {
         setLocalLoadError("Sesi login berakhir. Silakan masuk ulang.");
@@ -204,13 +265,16 @@ export const SuperAdminSection: React.FC<SuperAdminSectionProps> = ({
       const list = await listLocalUsers(token);
       setLocalUsers(list);
     } catch (err) {
+      const raw = err instanceof Error ? err.message : "Gagal memuat daftar akun username.";
       setLocalLoadError(
-        err instanceof Error ? err.message : "Gagal memuat daftar akun username."
+        raw.startsWith("{")
+          ? "Gagal memuat akun username dari Firestore. Pastikan rules Firestore terbaru sudah di-publish."
+          : raw
       );
     } finally {
       setLoadingLocals(false);
     }
-  }, [getAuthToken]);
+  }, [authProvider, isSuper, ownSchoolId, getAuthToken]);
 
   useEffect(() => {
     void loadSchoolsData();
@@ -230,9 +294,19 @@ export const SuperAdminSection: React.FC<SuperAdminSectionProps> = ({
     if (!isSuper) return;
     setSavingSchool(true);
     try {
+      const cleanId = normalizeSchoolId(editingSchoolId || schoolIdInput);
+      if (authProvider === "google") {
+        const { message } = await upsertSchoolFirestore({
+          schoolId: cleanId,
+          schoolName: schoolNameInput.trim(),
+        });
+        onNotify(message, "success");
+        resetSchoolForm();
+        await loadSchoolsData();
+        return;
+      }
       const token = await getAuthToken();
       if (!token) throw new Error("Sesi login berakhir. Silakan masuk ulang.");
-      const cleanId = normalizeSchoolId(editingSchoolId || schoolIdInput);
       const { message } = await upsertSchool(token, {
         schoolId: cleanId,
         schoolName: schoolNameInput.trim(),
@@ -241,7 +315,13 @@ export const SuperAdminSection: React.FC<SuperAdminSectionProps> = ({
       resetSchoolForm();
       await loadSchoolsData();
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : "Gagal menyimpan sekolah.", "error");
+      const raw = err instanceof Error ? err.message : "Gagal menyimpan sekolah.";
+      onNotify(
+        raw.startsWith("{")
+          ? "Gagal menyimpan sekolah ke Firestore. Pastikan rules Firestore terbaru sudah di-publish."
+          : raw,
+        "error"
+      );
     } finally {
       setSavingSchool(false);
     }
@@ -251,15 +331,21 @@ export const SuperAdminSection: React.FC<SuperAdminSectionProps> = ({
     if (!isSuper) return;
     setDeletingSchool(schoolId);
     try {
-      const token = await getAuthToken();
-      if (!token) throw new Error("Sesi login berakhir.");
-      const msg = await deleteSchool(token, schoolId);
+      const msg =
+        authProvider === "google"
+          ? await deleteSchoolFirestore(schoolId)
+          : await (async () => {
+              const token = await getAuthToken();
+              if (!token) throw new Error("Sesi login berakhir.");
+              return deleteSchool(token, schoolId);
+            })();
       setSchools((prev) => prev.filter((s) => s.schoolId !== schoolId));
       setConfirmDeleteSchool(null);
       if (editingSchoolId === schoolId) resetSchoolForm();
       onNotify(msg, "info");
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : "Gagal menghapus sekolah.", "error");
+      const raw = err instanceof Error ? err.message : "Gagal menghapus sekolah.";
+      onNotify(raw.startsWith("{") ? "Gagal menghapus sekolah dari Firestore." : raw, "error");
     } finally {
       setDeletingSchool(null);
     }
@@ -385,8 +471,6 @@ export const SuperAdminSection: React.FC<SuperAdminSectionProps> = ({
     e.preventDefault();
     setSavingLocal(true);
     try {
-      const token = await getAuthToken();
-      if (!token) throw new Error("Sesi login berakhir. Silakan masuk ulang.");
       const chosenRole: UserRole = isSuper
         ? uRole
         : uRole === "kepsek"
@@ -396,6 +480,34 @@ export const SuperAdminSection: React.FC<SuperAdminSectionProps> = ({
       const chosenSchoolName = chosenSchoolId
         ? schoolNameById.get(chosenSchoolId) || (isSuper ? chosenSchoolId : currentSchoolName || chosenSchoolId)
         : "";
+
+      if (authProvider === "google") {
+        const msg = editingUsername
+          ? await updateStaffAccountFirestore({
+              username: editingUsername,
+              nama: uNama.trim(),
+              role: chosenRole,
+              schoolId: chosenSchoolId,
+              schoolName: chosenSchoolName,
+              active: uActive,
+            })
+          : await createStaffAccountFirestore({
+              username: uUsername.trim(),
+              nama: uNama.trim(),
+              password: uPassword,
+              role: chosenRole,
+              schoolId: chosenSchoolId,
+              schoolName: chosenSchoolName,
+              active: uActive,
+            });
+        onNotify(msg, "success");
+        resetLocalForm();
+        await loadLocals();
+        return;
+      }
+
+      const token = await getAuthToken();
+      if (!token) throw new Error("Sesi login berakhir. Silakan masuk ulang.");
       const msg = await upsertLocalUser(token, {
         username: editingUsername || uUsername.trim(),
         nama: uNama.trim(),
@@ -409,7 +521,15 @@ export const SuperAdminSection: React.FC<SuperAdminSectionProps> = ({
       resetLocalForm();
       await loadLocals();
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : "Gagal menyimpan akun username.", "error");
+      const raw = err instanceof Error ? err.message : "Gagal menyimpan akun username.";
+      onNotify(
+        raw.startsWith("{")
+          ? isSuper
+            ? "Gagal menyimpan akun ke Firestore. Pastikan rules Firestore terbaru sudah di-publish."
+            : "Gagal menyimpan akun. Admin Sekolah hanya dapat mengelola akun Guru atau Kepala Sekolah di sekolah sendiri."
+          : raw,
+        "error"
+      );
     } finally {
       setSavingLocal(false);
     }
@@ -418,17 +538,28 @@ export const SuperAdminSection: React.FC<SuperAdminSectionProps> = ({
   const handleToggleLocalActive = async (record: LocalUserRecord) => {
     setTogglingUsername(record.username);
     try {
-      const token = await getAuthToken();
-      if (!token) throw new Error("Sesi login berakhir.");
-      await upsertLocalUser(token, {
-        username: record.username,
-        nama: record.nama,
-        password: "",
-        role: isSuper ? record.role : record.role === "kepsek" ? "kepsek" : "guru",
-        schoolId: isSuper ? record.schoolId : ownSchoolId,
-        schoolName: isSuper ? record.schoolName : currentSchoolName || record.schoolName,
-        active: !record.active,
-      });
+      if (authProvider === "google") {
+        await updateStaffAccountFirestore({
+          username: record.username,
+          nama: record.nama,
+          role: isSuper ? record.role : record.role === "kepsek" ? "kepsek" : "guru",
+          schoolId: isSuper ? record.schoolId : ownSchoolId,
+          schoolName: isSuper ? record.schoolName : currentSchoolName || record.schoolName,
+          active: !record.active,
+        });
+      } else {
+        const token = await getAuthToken();
+        if (!token) throw new Error("Sesi login berakhir.");
+        await upsertLocalUser(token, {
+          username: record.username,
+          nama: record.nama,
+          password: "",
+          role: isSuper ? record.role : record.role === "kepsek" ? "kepsek" : "guru",
+          schoolId: isSuper ? record.schoolId : ownSchoolId,
+          schoolName: isSuper ? record.schoolName : currentSchoolName || record.schoolName,
+          active: !record.active,
+        });
+      }
       setLocalUsers((prev) =>
         prev.map((u) => (u.username === record.username ? { ...u, active: !u.active } : u))
       );
@@ -439,7 +570,8 @@ export const SuperAdminSection: React.FC<SuperAdminSectionProps> = ({
         "info"
       );
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : "Gagal mengubah status akun.", "error");
+      const raw = err instanceof Error ? err.message : "Gagal mengubah status akun.";
+      onNotify(raw.startsWith("{") ? "Gagal mengubah status akun di Firestore." : raw, "error");
     } finally {
       setTogglingUsername(null);
     }
@@ -448,15 +580,21 @@ export const SuperAdminSection: React.FC<SuperAdminSectionProps> = ({
   const handleConfirmDeleteLocal = async (username: string) => {
     setDeletingUsername(username);
     try {
-      const token = await getAuthToken();
-      if (!token) throw new Error("Sesi login berakhir.");
-      const msg = await deleteLocalUser(token, username);
+      const msg =
+        authProvider === "google"
+          ? await deleteStaffAccountFirestore(username)
+          : await (async () => {
+              const token = await getAuthToken();
+              if (!token) throw new Error("Sesi login berakhir.");
+              return deleteLocalUser(token, username);
+            })();
       setLocalUsers((prev) => prev.filter((u) => u.username !== username));
       setConfirmDeleteUsername(null);
       if (editingUsername === username) resetLocalForm();
       onNotify(msg, "info");
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : "Gagal menghapus akun.", "error");
+      const raw = err instanceof Error ? err.message : "Gagal menghapus akun.";
+      onNotify(raw.startsWith("{") ? "Gagal menghapus akun dari Firestore." : raw, "error");
     } finally {
       setDeletingUsername(null);
     }
@@ -663,6 +801,20 @@ export const SuperAdminSection: React.FC<SuperAdminSectionProps> = ({
           <KeyRound className="w-4 h-4 shrink-0" />
           Username &amp; Password
         </button>
+        {isSuper && (
+          <button
+            type="button"
+            onClick={() => setActiveTab("logo")}
+            className={`h-10 px-4 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition whitespace-nowrap ${
+              activeTab === "logo"
+                ? "bg-lime-brand text-obsidian"
+                : "text-muted hover:text-ink"
+            }`}
+          >
+            <ImageIcon className="w-4 h-4 shrink-0" />
+            Logo &amp; Video Loading
+          </button>
+        )}
       </div>
 
       {/* TAB 0: SCHOOLS REGISTRY (SuperAdmin only) */}
@@ -1284,8 +1436,13 @@ export const SuperAdminSection: React.FC<SuperAdminSectionProps> = ({
                 </h2>
               </div>
               <p className="text-sm text-muted">
-                Password dienkripsi di server. Setiap akun tetap bisa menghubungkan Google Drive pribadi
-                kapan saja di menu <strong className="text-ink">Drive &amp; Pengaturan</strong>.
+                {authProvider === "google"
+                  ? "Akun username disimpan permanen di Firebase Authentication & Firestore (berfungsi di versi live maupun domain kustom)."
+                  : "Password dienkripsi di server. Setiap akun tetap bisa menghubungkan Google Drive pribadi kapan saja di menu "}
+                {authProvider !== "google" && (
+                  <strong className="text-ink">Drive &amp; Pengaturan</strong>
+                )}
+                {authProvider !== "google" && "."}
               </p>
             </div>
 
@@ -1309,16 +1466,27 @@ export const SuperAdminSection: React.FC<SuperAdminSectionProps> = ({
 
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="lu_pass" className={labelCls}>
-                    {editingUsername ? "Password Baru" : "Password"}
+                    {editingUsername
+                      ? authProvider === "google"
+                        ? "Password (terkunci)"
+                        : "Password Baru"
+                      : "Password"}
                   </label>
                   <input
                     id="lu_pass"
                     type="password"
                     required={!editingUsername}
+                    disabled={Boolean(editingUsername && authProvider === "google")}
                     value={uPassword}
                     onChange={(e) => setUPassword(e.target.value)}
-                    placeholder={editingUsername ? "Opsional" : "Min 6 karakter"}
-                    className={inputCls}
+                    placeholder={
+                      editingUsername
+                        ? authProvider === "google"
+                          ? "Tersimpan di Firebase Auth"
+                          : "Opsional"
+                        : "Min 6 karakter"
+                    }
+                    className={`${inputCls} disabled:opacity-60`}
                   />
                 </div>
 
@@ -1600,6 +1768,388 @@ export const SuperAdminSection: React.FC<SuperAdminSectionProps> = ({
             </div>
           </section>
         </>
+      )}
+
+      {/* TAB 3: GLOBAL BRAND LOGO & GAME LOADING MP4 (SuperAdmin only) */}
+      {isSuper && activeTab === "logo" && (
+        <div className="space-y-6">
+          <section className="bg-panel border border-line rounded-2xl p-5 sm:p-6 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2.5 mb-1">
+                  <ImageIcon className="w-5 h-5 text-lime-brand shrink-0" />
+                  <h2 className="font-display font-bold text-base sm:text-lg text-white">
+                    Logo Aplikasi LENTERA GURU
+                  </h2>
+                </div>
+                <p className="text-xs sm:text-sm text-muted leading-relaxed max-w-2xl">
+                  Unggah logo baru (PNG, JPG, atau WebP, maks. 2 MB) untuk mengganti logo di halaman
+                  login, sidebar, header seluler, portal ujian siswa, dan ikon tab browser secara
+                  langsung.
+                </p>
+              </div>
+              <span
+                className={`self-start shrink-0 px-3 py-1 rounded-full text-[11px] font-bold border ${
+                  hasCustomLogo
+                    ? "bg-lime-brand/12 text-lime-brand border-lime-brand/35"
+                    : "bg-amber-brand/12 text-amber-brand border-amber-brand/35"
+                }`}
+              >
+                {hasCustomLogo ? "Logo Kustom Aktif" : "Logo Bawaan Aktif"}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Square Preview */}
+              <div className="lg:col-span-5 space-y-3">
+                <div className="aspect-square w-full max-w-[300px] mx-auto lg:mx-0 rounded-2xl border border-amber-400/45 bg-[#21090c] overflow-hidden shadow-[0_0_28px_rgba(251,191,36,0.16)] grid place-items-center">
+                  <img
+                    src={logoUrl}
+                    alt="Pratinjau logo LENTERA GURU"
+                    className="w-full h-full object-cover block"
+                  />
+                </div>
+                {hasCustomLogo && (logoUpdatedAt || logoUpdatedBy) && (
+                  <div className="text-[11px] text-muted space-y-0.5">
+                    {logoUpdatedBy && (
+                      <div>
+                        Diunggah oleh: <span className="text-ink font-medium">{logoUpdatedBy}</span>
+                      </div>
+                    )}
+                    {logoUpdatedAt && (
+                      <div>
+                        Terakhir diubah:{" "}
+                        <span className="text-ink font-medium">
+                          {new Date(logoUpdatedAt).toLocaleString("id-ID")}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Live Size Previews + Actions */}
+              <div className="lg:col-span-7 space-y-5">
+                <div className="bg-panel-alt border border-line rounded-2xl p-4 sm:p-5 space-y-4">
+                  <div className="text-xs font-bold uppercase tracking-wider text-muted">
+                    Pratinjau Tampilan di Aplikasi
+                  </div>
+                  <div className="space-y-4">
+                    <div className="pb-3 border-b border-line/70">
+                      <div className="text-[11px] text-muted mb-2">Halaman Login</div>
+                      <LenteraBrand size="lg" subtitle="Perangkat · Soal · Materi · Game · Refleksi" />
+                    </div>
+                    <div className="pb-3 border-b border-line/70">
+                      <div className="text-[11px] text-muted mb-2">Sidebar Desktop</div>
+                      <LenteraBrand size="md" subtitle="Portal Guru SD" />
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-muted mb-2">Header Seluler</div>
+                      <LenteraBrand size="sm" subtitle="Portal Guru SD" />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <input
+                    ref={logoInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      if (!ALLOWED_BRAND_LOGO_MIMES.has(file.type)) {
+                        onNotify("Format tidak didukung. Gunakan file PNG, JPG, atau WebP.", "error");
+                        return;
+                      }
+                      if (file.size <= 0 || file.size > MAX_BRAND_LOGO_BYTES) {
+                        onNotify("Ukuran file logo maksimal 2 MB.", "error");
+                        return;
+                      }
+                      setUploadingLogo(true);
+                      try {
+                        const token = await getAuthToken();
+                        if (!token) throw new Error("Sesi login berakhir. Silakan masuk ulang.");
+                        const msg = await uploadLogo(token, file);
+                        setConfirmResetLogo(false);
+                        onNotify(msg, "success");
+                      } catch (err) {
+                        onNotify(
+                          err instanceof Error ? err.message : "Gagal mengunggah logo baru.",
+                          "error"
+                        );
+                      } finally {
+                        setUploadingLogo(false);
+                      }
+                    }}
+                  />
+
+                  <button
+                    type="button"
+                    disabled={uploadingLogo || resettingLogo}
+                    onClick={() => logoInputRef.current?.click()}
+                    className="h-11 px-5 rounded-xl bg-lime-brand hover:bg-lime-300 text-obsidian text-sm font-bold inline-flex items-center gap-2 transition disabled:opacity-60 cursor-pointer"
+                  >
+                    {uploadingLogo ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Upload className="w-4 h-4" />
+                    )}
+                    {uploadingLogo ? "Mengunggah..." : "Upload Logo Baru"}
+                  </button>
+
+                  {hasCustomLogo && !confirmResetLogo && (
+                    <button
+                      type="button"
+                      disabled={uploadingLogo || resettingLogo}
+                      onClick={() => setConfirmResetLogo(true)}
+                      className="h-11 px-4 rounded-xl bg-panel-alt border border-line hover:border-amber-brand hover:text-amber-brand text-ink text-sm font-semibold inline-flex items-center gap-2 transition disabled:opacity-60 cursor-pointer"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                      Kembali Semula
+                    </button>
+                  )}
+
+                  {hasCustomLogo && confirmResetLogo && (
+                    <div className="inline-flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={resettingLogo}
+                        onClick={async () => {
+                          setResettingLogo(true);
+                          try {
+                            const token = await getAuthToken();
+                            if (!token) throw new Error("Sesi login berakhir. Silakan masuk ulang.");
+                            const msg = await resetLogo(token);
+                            setConfirmResetLogo(false);
+                            onNotify(msg, "success");
+                          } catch (err) {
+                            onNotify(
+                              err instanceof Error ? err.message : "Gagal mengembalikan logo bawaan.",
+                              "error"
+                            );
+                          } finally {
+                            setResettingLogo(false);
+                          }
+                        }}
+                        className="h-11 px-4 rounded-xl bg-danger hover:bg-rose-600 text-white text-sm font-bold inline-flex items-center gap-2 transition disabled:opacity-60 cursor-pointer"
+                      >
+                        {resettingLogo ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <RotateCcw className="w-4 h-4" />
+                        )}
+                        Ya, Kembali Semula
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmResetLogo(false)}
+                        className="h-11 px-4 rounded-xl bg-panel-alt border border-line text-muted hover:text-ink text-sm font-semibold transition cursor-pointer"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-xl bg-sky-500/8 border border-sky-500/25 p-3.5 text-xs text-muted leading-relaxed space-y-1">
+                  <div className="font-semibold text-sky-brand">Tips &amp; Catatan Logo</div>
+                  <p>
+                    Rekomendasi gambar berbentuk <strong>persegi (1:1)</strong>, misalnya 512×512
+                    atau 1024×1024 piksel agar tidak terpotong.
+                  </p>
+                  <p>
+                    Logo bawaan: <code className="text-ink">{DEFAULT_BRAND_LOGO_URL}</code>
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className="bg-panel border border-line rounded-2xl p-5 sm:p-6 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2.5 mb-1">
+                  <Film className="w-5 h-5 text-amber-brand shrink-0" />
+                  <h2 className="font-display font-bold text-base sm:text-lg text-white">
+                    Video Loading Screen Game Interaktif (MP4)
+                  </h2>
+                </div>
+                <p className="text-xs sm:text-sm text-muted leading-relaxed max-w-2xl">
+                  Unggah video MP4 pendek (maks. 5 MB) yang diputar otomatis saat guru atau siswa
+                  membuka menu <strong>Game Interaktif</strong> sambil menunggu arena 3D dimuat.
+                </p>
+              </div>
+              <span
+                className={`self-start shrink-0 px-3 py-1 rounded-full text-[11px] font-bold border ${
+                  hasCustomLoadingVideo
+                    ? "bg-lime-brand/12 text-lime-brand border-lime-brand/35"
+                    : "bg-amber-brand/12 text-amber-brand border-amber-brand/35"
+                }`}
+              >
+                {hasCustomLoadingVideo ? "Video Kustom Aktif" : "Video Bawaan Aktif"}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Video Preview */}
+              <div className="lg:col-span-5 space-y-3">
+                <div className="w-full max-w-[260px] aspect-[9/16] mx-auto lg:mx-0 rounded-2xl border border-line bg-white overflow-hidden shadow-lg grid place-items-center">
+                  <video
+                    key={loadingVideoUrl}
+                    src={loadingVideoUrl}
+                    controls
+                    muted
+                    loop
+                    playsInline
+                    preload="metadata"
+                    className="w-full h-full object-contain bg-white"
+                  />
+                </div>
+                {hasCustomLoadingVideo && (loadingVideoUpdatedAt || loadingVideoUpdatedBy) && (
+                  <div className="text-[11px] text-muted space-y-0.5">
+                    {loadingVideoUpdatedBy && (
+                      <div>
+                        Diunggah oleh:{" "}
+                        <span className="text-ink font-medium">{loadingVideoUpdatedBy}</span>
+                      </div>
+                    )}
+                    {loadingVideoUpdatedAt && (
+                      <div>
+                        Terakhir diubah:{" "}
+                        <span className="text-ink font-medium">
+                          {new Date(loadingVideoUpdatedAt).toLocaleString("id-ID")}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Actions & Guidelines */}
+              <div className="lg:col-span-7 space-y-5">
+                <div className="flex flex-wrap items-center gap-3">
+                  <input
+                    ref={videoInputRef}
+                    type="file"
+                    accept="video/mp4"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      if (!ALLOWED_LOADING_VIDEO_MIMES.has(file.type)) {
+                        onNotify("Format tidak didukung. Gunakan file video MP4.", "error");
+                        return;
+                      }
+                      if (file.size <= 0 || file.size > MAX_LOADING_VIDEO_BYTES) {
+                        onNotify("Ukuran video MP4 maksimal 5 MB.", "error");
+                        return;
+                      }
+                      setUploadingVideo(true);
+                      try {
+                        const token = await getAuthToken();
+                        if (!token) throw new Error("Sesi login berakhir. Silakan masuk ulang.");
+                        const msg = await uploadLoadingVideo(token, file);
+                        setConfirmResetVideo(false);
+                        onNotify(msg, "success");
+                      } catch (err) {
+                        onNotify(
+                          err instanceof Error ? err.message : "Gagal mengunggah video loading MP4.",
+                          "error"
+                        );
+                      } finally {
+                        setUploadingVideo(false);
+                      }
+                    }}
+                  />
+
+                  <button
+                    type="button"
+                    disabled={uploadingVideo || resettingVideo}
+                    onClick={() => videoInputRef.current?.click()}
+                    className="h-11 px-5 rounded-xl bg-amber-brand hover:bg-amber-300 text-obsidian text-sm font-bold inline-flex items-center gap-2 transition disabled:opacity-60 cursor-pointer"
+                  >
+                    {uploadingVideo ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Upload className="w-4 h-4" />
+                    )}
+                    {uploadingVideo ? "Mengunggah..." : "Upload Video MP4"}
+                  </button>
+
+                  {hasCustomLoadingVideo && !confirmResetVideo && (
+                    <button
+                      type="button"
+                      disabled={uploadingVideo || resettingVideo}
+                      onClick={() => setConfirmResetVideo(true)}
+                      className="h-11 px-4 rounded-xl bg-panel-alt border border-line hover:border-amber-brand hover:text-amber-brand text-ink text-sm font-semibold inline-flex items-center gap-2 transition disabled:opacity-60 cursor-pointer"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                      Kembali Semula
+                    </button>
+                  )}
+
+                  {hasCustomLoadingVideo && confirmResetVideo && (
+                    <div className="inline-flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={resettingVideo}
+                        onClick={async () => {
+                          setResettingVideo(true);
+                          try {
+                            const token = await getAuthToken();
+                            if (!token) throw new Error("Sesi login berakhir. Silakan masuk ulang.");
+                            const msg = await resetLoadingVideo(token);
+                            setConfirmResetVideo(false);
+                            onNotify(msg, "success");
+                          } catch (err) {
+                            onNotify(
+                              err instanceof Error
+                                ? err.message
+                                : "Gagal mengembalikan video loading bawaan.",
+                              "error"
+                            );
+                          } finally {
+                            setResettingVideo(false);
+                          }
+                        }}
+                        className="h-11 px-4 rounded-xl bg-danger hover:bg-rose-600 text-white text-sm font-bold inline-flex items-center gap-2 transition disabled:opacity-60 cursor-pointer"
+                      >
+                        {resettingVideo ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <RotateCcw className="w-4 h-4" />
+                        )}
+                        Ya, Kembali Semula
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmResetVideo(false)}
+                        className="h-11 px-4 rounded-xl bg-panel-alt border border-line text-muted hover:text-ink text-sm font-semibold transition cursor-pointer"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-xl bg-sky-500/8 border border-sky-500/25 p-3.5 text-xs text-muted leading-relaxed space-y-1">
+                  <div className="font-semibold text-sky-brand">Tips &amp; Catatan Video</div>
+                  <p>
+                    Gunakan durasi singkat <strong>3–6 detik</strong> dengan format MP4 (H.264),
+                    maks. <strong>5 MB</strong>, agar tetap cepat dibuka di jaringan sekolah.
+                  </p>
+                  <p>
+                    Video bawaan: <code className="text-ink">{DEFAULT_LOADING_VIDEO_URL}</code>
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
       )}
     </div>
   );

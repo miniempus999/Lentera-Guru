@@ -90,6 +90,126 @@
         }
       },
       "required": ["engineMode", "updatedAt", "updatedBy"]
+    },
+    "School": {
+      "title": "School",
+      "description": "Daftar sekolah terdaftar untuk pengelolaan admin sekolah, guru, dan pemetaan kunci AI server-side.",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "pattern": "^[a-z0-9][a-z0-9_\\-]{0,49}$",
+          "description": "ID unik sekolah huruf kecil (sama dengan ID dokumen)."
+        },
+        "schoolName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Nama resmi sekolah."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu server saat sekolah ditambahkan (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu server saat data sekolah terakhir diperbarui."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID Firebase SuperAdmin pembuat data sekolah (immutable)."
+        }
+      },
+      "required": ["schoolId", "schoolName", "createdAt", "updatedAt", "createdBy"]
+    },
+    "StaffAccount": {
+      "title": "StaffAccount",
+      "description": "Profil akun login username/password guru, kepala sekolah, dan admin sekolah yang terhubung ke Firebase Authentication (tanpa menyimpan password di Firestore).",
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[a-z0-9][a-z0-9._\\-]{2,39}$",
+          "description": "Username huruf kecil unik (sama dengan ID dokumen)."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 22,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9][a-z0-9._\\-]{2,39}@guru\\.lentera\\.local$",
+          "description": "Email internal sintetis untuk autentikasi Firebase Email/Password."
+        },
+        "authUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID Firebase Authentication milik akun username ini (immutable)."
+        },
+        "nama": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Nama lengkap dan gelar pengguna."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["superadmin", "admin_sekolah", "kepsek", "guru"],
+          "description": "Peran akses aplikasi."
+        },
+        "schoolId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 50,
+          "pattern": "^[a-z0-9][a-z0-9_\\-]{0,49}$",
+          "description": "ID unik sekolah tempat pengguna bertugas."
+        },
+        "schoolName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "Nama resmi sekolah."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Status aktif akun. Jika false, akses login dan API server ditolak."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu server saat akun dibuat (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu server saat data akun terakhir diperbarui."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID Firebase SuperAdmin atau Admin Sekolah pembuat akun (immutable)."
+        }
+      },
+      "required": [
+        "username",
+        "email",
+        "authUid",
+        "nama",
+        "role",
+        "active",
+        "createdAt",
+        "updatedAt",
+        "createdBy"
+      ]
     }
   },
   "firestore": {
@@ -100,6 +220,14 @@
     "/app_settings/{settingId}": {
       "schema": { "$ref": "#/entities/AppSetting" },
       "description": "Pengaturan aplikasi global (dokumen 'ai' menyimpan prioritas mesin AI)."
+    },
+    "/schools/{schoolId}": {
+      "schema": { "$ref": "#/entities/School" },
+      "description": "Registry sekolah terdaftar yang dikelola SuperAdmin."
+    },
+    "/staff_accounts/{username}": {
+      "schema": { "$ref": "#/entities/StaffAccount" },
+      "description": "Akun username/password permanen guru, kepala sekolah, dan admin sekolah yang dikelola SuperAdmin atau Admin Sekolah."
     }
   }
 }

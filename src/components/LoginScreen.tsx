@@ -79,6 +79,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               seru semua mapel, hingga refleksi kelas — praktis dan tersimpan aman di Google Drive
               pribadi.
             </p>
+            <div className="mt-6 pt-4 border-t border-white/10 max-w-md text-center space-y-1">
+              <p className="text-[11px] font-bold tracking-wide text-slate-300">
+                &copy; 2026 LENTERA GURU &middot; Hak Cipta Dilindungi
+              </p>
+              <p className="text-[10.5px] leading-relaxed text-slate-400">
+                Dilarang menyalin, menggandakan, memodifikasi, memperjualbelikan, atau
+                mendistribusikan ulang kode, desain, dan konten aplikasi ini tanpa izin tertulis
+                dari pemilik.
+              </p>
+            </div>
           </div>
         </div>
 

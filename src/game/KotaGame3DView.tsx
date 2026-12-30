@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Loader2 } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, SkipForward, Volume2, VolumeX } from "lucide-react";
+import { DEFAULT_LOADING_VIDEO_URL, useBrandLogo } from "../utils/brandLogo";
 
 export interface KotaGame3DViewProps {
   onBack?: () => void;
@@ -141,10 +142,102 @@ export const KotaGame3DView: React.FC<KotaGame3DViewProps> = ({
   onBack,
   getAuthToken,
 }) => {
+  const { loadingVideoUrl } = useBrandLogo();
+  const activeVideoUrl = loadingVideoUrl || DEFAULT_LOADING_VIDEO_URL;
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const [loaded, setLoaded] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const hideCalledRef = useRef(false);
+
+  const [frameLoaded, setFrameLoaded] = useState(false);
+  const [videoFinished, setVideoFinished] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
+  const [skipRequested, setSkipRequested] = useState(false);
+  const [overlayVisible, setOverlayVisible] = useState(true);
+  const [fadingOut, setFadingOut] = useState(false);
+  const [muted, setMuted] = useState(true);
+  const [progress, setProgress] = useState(0);
 
   const frameSrc = useMemo(() => buildGameFrameSrc(), []);
+
+  const hideOverlay = useCallback(() => {
+    if (hideCalledRef.current) return;
+    hideCalledRef.current = true;
+    setFadingOut(true);
+    window.setTimeout(() => {
+      setOverlayVisible(false);
+    }, 450);
+  }, []);
+
+  const handleSkip = useCallback(() => {
+    setSkipRequested(true);
+    if (frameLoaded) {
+      hideOverlay();
+    }
+  }, [frameLoaded, hideOverlay]);
+
+  // Dismiss smoothly once iframe is loaded AND (intro finished, errored, or skipped)
+  useEffect(() => {
+    if (frameLoaded && (videoFinished || videoFailed || skipRequested)) {
+      hideOverlay();
+    }
+  }, [frameLoaded, videoFinished, videoFailed, skipRequested, hideOverlay]);
+
+  // Playback lifecycle + safety timeout matching PjokIntroOverlay feel
+  useEffect(() => {
+    const video = videoRef.current;
+    const safetyTimer = window.setTimeout(() => {
+      setVideoFinished(true);
+      setSkipRequested(true);
+      hideOverlay();
+    }, 15000);
+
+    if (video) {
+      const startPlayback = async () => {
+        try {
+          video.muted = false;
+          await video.play();
+          setMuted(false);
+        } catch {
+          try {
+            video.muted = true;
+            await video.play();
+            setMuted(true);
+          } catch {
+            setVideoFailed(true);
+          }
+        }
+      };
+      void startPlayback();
+    }
+
+    return () => {
+      window.clearTimeout(safetyTimer);
+    };
+  }, [hideOverlay]);
+
+  // Allow quick keyboard skip (Escape / Enter / Space) like PjokIntroOverlay
+  useEffect(() => {
+    if (!overlayVisible) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" || e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        handleSkip();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [overlayVisible, handleSkip]);
+
+  const toggleMute = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    const nextMuted = !muted;
+    video.muted = nextMuted;
+    setMuted(nextMuted);
+    if (!nextMuted && video.paused && !videoFinished) {
+      void video.play().catch(() => {});
+    }
+  };
 
   useEffect(() => {
     const replyToFrame = (payload: Record<string, unknown>) => {
@@ -369,23 +462,109 @@ export const KotaGame3DView: React.FC<KotaGame3DViewProps> = ({
   }, [onBack, getAuthToken]);
 
   return (
-    <div className="fixed inset-0 z-40 h-screen w-screen overflow-hidden bg-slate-950">
-      {!loaded && (
-        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-slate-950 text-slate-100">
-          <Loader2 className="h-9 w-9 animate-spin text-amber-400" />
-          <div className="text-sm font-semibold text-slate-200">
-            Memuat Lentera Guru — Kota Belajar 3D...
+    <div className="fixed inset-0 z-40 h-screen w-screen overflow-hidden bg-white">
+      {overlayVisible && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Memuat Game Interaktif LENTERA GURU"
+          className={`absolute inset-0 z-20 overflow-hidden bg-white transition-opacity duration-500 ${
+            fadingOut ? "opacity-0 pointer-events-none" : "opacity-100"
+          }`}
+        >
+          {/* Centered crisp vertical video seamlessly blended on pure white canvas */}
+          <div className="relative w-full h-full flex items-center justify-center bg-white">
+            <video
+              key={activeVideoUrl}
+              ref={videoRef}
+              src={activeVideoUrl}
+              playsInline
+              preload="auto"
+              muted={muted}
+              onTimeUpdate={(e) => {
+                const v = e.currentTarget;
+                if (v.duration > 0) {
+                  setProgress(Math.min(100, (v.currentTime / v.duration) * 100));
+                }
+              }}
+              onEnded={() => {
+                setProgress(100);
+                setVideoFinished(true);
+              }}
+              onError={() => setVideoFailed(true)}
+              className="h-screen w-auto max-h-screen max-w-[100vw] object-contain"
+            />
           </div>
-          {onBack && (
-            <button
-              type="button"
-              onClick={onBack}
-              className="mt-2 inline-flex items-center gap-2 rounded-full border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-semibold text-slate-200 hover:border-amber-400 transition"
-            >
-              <ArrowLeft className="h-4 w-4 text-amber-400" />
-              Kembali ke Beranda
-            </button>
-          )}
+
+          {/* Minimal top bar adapted cleanly for the bright white canvas */}
+          <div className="absolute top-0 inset-x-0 z-10 px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              {onBack && (
+                <button
+                  type="button"
+                  onClick={onBack}
+                  className="h-9 px-3 rounded-lg bg-slate-900/5 hover:bg-slate-900/10 border border-slate-900/12 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 backdrop-blur-sm transition whitespace-nowrap cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4 text-amber-600" />
+                  <span className="hidden sm:inline">Kembali</span>
+                </button>
+              )}
+              <div className="text-left leading-tight min-w-0">
+                <div className="text-xs sm:text-sm font-extrabold tracking-wide text-slate-900 truncate">
+                  Game Interaktif
+                </div>
+                <div className="text-[11px] font-medium text-amber-700 truncate">
+                  {frameLoaded
+                    ? "Permainan siap dimainkan!"
+                    : videoFinished
+                      ? "Hampir siap, sedang merapikan arena…"
+                      : "Menyiapkan Kota Belajar 3D…"}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {!videoFailed && (
+                <button
+                  type="button"
+                  onClick={toggleMute}
+                  aria-label={muted ? "Aktifkan suara intro" : "Bisukan suara intro"}
+                  className="h-9 px-3 rounded-lg bg-slate-900/5 hover:bg-slate-900/10 border border-slate-900/12 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 backdrop-blur-sm transition whitespace-nowrap cursor-pointer"
+                >
+                  {muted ? (
+                    <VolumeX className="w-4 h-4 text-slate-500" />
+                  ) : (
+                    <Volume2 className="w-4 h-4 text-amber-600" />
+                  )}
+                  <span className="hidden sm:inline">{muted ? "Suara Mati" : "Suara Aktif"}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleSkip}
+                className="h-9 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-xs font-bold text-white inline-flex items-center gap-1.5 shadow-sm transition whitespace-nowrap cursor-pointer"
+              >
+                <span>{frameLoaded ? "Lewati" : "Tunggu Sebentar"}</span>
+                <SkipForward className="w-3.5 h-3.5 text-amber-300" />
+              </button>
+            </div>
+          </div>
+
+          {/* Sleek subtle bottom progress line matching the cat video's warm yellow bar */}
+          <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-10 w-[min(360px,80vw)] flex flex-col items-center gap-1.5 pointer-events-none">
+            <div className="w-full h-1 rounded-full bg-slate-900/10 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500 transition-[width] duration-150 ease-linear"
+                style={{ width: `${progress}%` }}
+              />
+            </div>
+            <div className="text-[11px] font-medium text-slate-500 tracking-wide">
+              {videoFinished && !frameLoaded
+                ? "Menunggu arena 3D selesai dimuat…"
+                : "LENTERA GURU · Kota Belajar 3D"}
+            </div>
+          </div>
         </div>
       )}
 
@@ -393,7 +572,7 @@ export const KotaGame3DView: React.FC<KotaGame3DViewProps> = ({
         ref={iframeRef}
         src={frameSrc}
         title="Lentera Guru — Kota Belajar 3D Interaktif"
-        onLoad={() => setLoaded(true)}
+        onLoad={() => setFrameLoaded(true)}
         allow="microphone; fullscreen; autoplay; clipboard-read; clipboard-write"
         allowFullScreen
         className="h-full w-full border-0 bg-slate-950"

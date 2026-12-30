@@ -12,6 +12,7 @@ import {
   FileSpreadsheet,
   FileText,
   HardDrive,
+  KeyRound,
   Layers,
   LogOut,
   Menu,
@@ -40,6 +41,7 @@ import {
   faseOf,
   sdFaseOf,
 } from "./constants";
+import { ApiKeyTutorialModal } from "./components/ApiKeyTutorialModal";
 import { DashboardSection } from "./components/DashboardSection";
 import { DocumentPaper } from "./components/DocumentPaper";
 import { DraftsSection } from "./components/DraftsSection";
@@ -127,6 +129,10 @@ import {
   logoutLocalSession,
   restoreLocalSession,
 } from "./utils/localAuth";
+import {
+  isFirebaseLoginFallbackCode,
+  signInWithUsernameFirebase,
+} from "./utils/firebaseStaff";
 import {
   copyTextSafe,
   safeImageDataUrl,
@@ -322,6 +328,7 @@ export default function App() {
   const [pjokNilaiTab, setPjokNilaiTab] = useState<PjokNilaiTab>("rubrik");
   const [pjokSoalResultOpen, setPjokSoalResultOpen] = useState(false);
   const [pjokIntroSeen, setPjokIntroSeen] = useState<boolean>(false);
+  const [apiKeyTutorialOpen, setApiKeyTutorialOpen] = useState<boolean>(false);
   const prevSectionRef = useRef<AppSection>(section);
 
   const handlePjokIntroDone = useCallback(() => {
@@ -519,21 +526,24 @@ export default function App() {
       role: GoogleUserProfile["role"],
       resolvedName: string,
       schoolId?: string,
-      schoolName?: string
+      schoolName?: string,
+      resolvedProvider: "google" | "local" = "google",
+      resolvedUsername?: string
     ) => {
       const profile: GoogleUserProfile = {
         uid: user.uid,
-        email: (user.email || "").trim().toLowerCase(),
+        email: resolvedProvider === "local" ? "" : (user.email || "").trim().toLowerCase(),
+        username: resolvedUsername,
         displayName: resolvedName || user.displayName || "",
-        photoURL: user.photoURL || "",
+        photoURL: resolvedProvider === "local" ? "" : user.photoURL || "",
         role,
         schoolId: schoolId || "",
         schoolName: schoolName || "",
-        provider: "google",
+        provider: resolvedProvider,
       };
       setLocalToken("");
       setGoogleUser(profile);
-      setAccessToken(tokenValue);
+      setAccessToken(resolvedProvider === "local" ? "" : tokenValue);
       setAuthNotice("");
       setIdentity((prev) => {
         if (!prev.guru && profile.displayName) {
@@ -543,11 +553,13 @@ export default function App() {
         }
         return prev;
       });
-      void loadGlobalEngineMode().then((mode) => {
-        if (mode) {
-          setAiSettings((prev) => ({ ...prev, engineMode: mode }));
-        }
-      });
+      if (resolvedProvider === "google") {
+        void loadGlobalEngineMode().then((mode) => {
+          if (mode) {
+            setAiSettings((prev) => ({ ...prev, engineMode: mode }));
+          }
+        });
+      }
     },
     [persistIdentity]
   );
@@ -576,7 +588,9 @@ export default function App() {
           access.role,
           access.displayName,
           access.schoolId,
-          access.schoolName
+          access.schoolName,
+          access.provider || "google",
+          access.username
         );
         return true;
       } catch {
@@ -607,8 +621,8 @@ export default function App() {
   );
 
   const getAuthToken = useCallback(async (): Promise<string | null> => {
-    if (authProviderRef.current === "local") {
-      return localToken || null;
+    if (localToken && localToken.startsWith("pa_loc_")) {
+      return localToken;
     }
     return await getFirebaseIdToken();
   }, [localToken]);
@@ -781,9 +795,7 @@ export default function App() {
 
   // Load CBT settings on demand when entering Bank Soal workspace
   useEffect(() => {
-    const active = Boolean(
-      googleUser && (googleUser.provider === "local" ? localToken : true)
-    );
+    const active = Boolean(googleUser);
     const inSoal =
       section === "soal" ||
       section === "soal_hasil" ||
@@ -886,20 +898,34 @@ export default function App() {
     setSigningInLocal(true);
     setAuthNotice("");
     try {
-      const { token: sessToken, user } = await loginWithUsernamePassword(username, password);
+      let resolvedUser: GoogleUserProfile | null = null;
+      let resolvedToken = "";
+      try {
+        const fbRes = await signInWithUsernameFirebase(username, password);
+        resolvedUser = fbRes.user;
+        resolvedToken = "";
+      } catch (fbErr) {
+        if (!isFirebaseLoginFallbackCode(fbErr)) {
+          throw fbErr;
+        }
+        const legacyRes = await loginWithUsernamePassword(username, password);
+        resolvedUser = legacyRes.user;
+        resolvedToken = legacyRes.token;
+      }
+
       setAccessToken("");
-      setLocalToken(sessToken);
-      setGoogleUser(user);
+      setLocalToken(resolvedToken);
+      setGoogleUser(resolvedUser);
       setIdentity((prev) => {
-        if (!prev.guru && user.displayName) {
-          const updated = { ...prev, guru: user.displayName };
+        if (!prev.guru && resolvedUser.displayName) {
+          const updated = { ...prev, guru: resolvedUser.displayName };
           persistIdentity(updated, imagesRef.current, stampPosRef.current, true);
           return updated;
         }
         return prev;
       });
       setSection("dashboard");
-      notify(`Selamat datang, ${user.displayName}!`, "success");
+      notify(`Selamat datang, ${resolvedUser.displayName}!`, "success");
     } catch (err) {
       const message = err instanceof Error ? err.message : "Gagal masuk dengan username.";
       setAuthNotice(message);
@@ -2150,9 +2176,7 @@ export default function App() {
     );
   }
 
-  const hasActiveSession = Boolean(
-    googleUser && (googleUser.provider === "local" ? localToken : true)
-  );
+  const hasActiveSession = Boolean(googleUser);
 
   if (!hasActiveSession || !googleUser) {
     return (
@@ -2419,15 +2443,26 @@ export default function App() {
                 </div>
               </div>
               {(googleUser.role === "superadmin" || googleUser.role === "admin_sekolah") && (
-                <button
-                  type="button"
-                  onClick={() => goSection("admin")}
-                  title={googleUser.role === "superadmin" ? "SuperAdmin" : "Admin Sekolah"}
-                  aria-label={googleUser.role === "superadmin" ? "SuperAdmin" : "Admin Sekolah"}
-                  className="w-9 h-9 rounded-xl bg-panel-alt border border-amber-500/35 hover:border-amber-500/60 text-amber-300 hover:bg-amber-500/10 grid place-items-center transition shrink-0"
-                >
-                  <ShieldCheck className="w-4 h-4" />
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => goSection("admin")}
+                    title={googleUser.role === "superadmin" ? "SuperAdmin" : "Admin Sekolah"}
+                    aria-label={googleUser.role === "superadmin" ? "SuperAdmin" : "Admin Sekolah"}
+                    className="w-9 h-9 rounded-xl bg-panel-alt border border-amber-500/35 hover:border-amber-500/60 text-amber-300 hover:bg-amber-500/10 grid place-items-center transition shrink-0"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setApiKeyTutorialOpen(true)}
+                    title="Tutorial Pasang API Key (Admin & SuperAdmin)"
+                    aria-label="Tutorial Pasang API Key"
+                    className="w-9 h-9 rounded-xl bg-panel-alt border border-emerald-500/35 hover:border-emerald-400/70 text-emerald-300 hover:bg-emerald-500/10 grid place-items-center transition shrink-0"
+                  >
+                    <KeyRound className="w-4 h-4" />
+                  </button>
+                </>
               )}
               <button
                 type="button"
@@ -2464,6 +2499,17 @@ export default function App() {
             onNavigate={goSection}
           />
         </main>
+
+        {(googleUser.role === "superadmin" || googleUser.role === "admin_sekolah") && (
+          <ApiKeyTutorialModal
+            open={apiKeyTutorialOpen}
+            onClose={() => setApiKeyTutorialOpen(false)}
+            role={googleUser.role}
+            schoolId={googleUser.schoolId}
+            schoolName={googleUser.schoolName}
+            onNotify={notify}
+          />
+        )}
 
         <ToastStack toasts={toasts} />
       </div>
@@ -4026,6 +4072,17 @@ export default function App() {
 
       {isPjokSection(section) && !pjokIntroSeen && (
         <PjokIntroOverlay onDone={handlePjokIntroDone} />
+      )}
+
+      {(googleUser?.role === "superadmin" || googleUser?.role === "admin_sekolah") && (
+        <ApiKeyTutorialModal
+          open={apiKeyTutorialOpen}
+          onClose={() => setApiKeyTutorialOpen(false)}
+          role={googleUser.role}
+          schoolId={googleUser.schoolId}
+          schoolName={googleUser.schoolName}
+          onNotify={notify}
+        />
       )}
 
       <ToastStack toasts={toasts} />
