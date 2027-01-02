@@ -1,4 +1,5 @@
 import type { StudentScoreRecord } from '../types/pjok';
+import { exportTable, type TableExportFormat } from '../../utils/tableExport';
 
 const STORAGE_KEY = 'volitrack_pjok_scores_v1';
 
@@ -59,60 +60,77 @@ export function saveScoreRecords(records: StudentScoreRecord[]) {
   }
 }
 
-export function exportRecordsToCsv(records: StudentScoreRecord[]) {
-  const headers = [
-    'Tanggal',
-    'Nama Siswa',
-    'Kelas',
-    'Teknik',
-    'Nilai Akhir',
-    'Nilai Praktik',
-    'Nilai Kuis',
-    'Skor Terbaik',
-    'Predikat',
-    'Predikat KKTP',
-    'Repetisi Ideal',
-    'Durasi Tahan (dtk)',
-    'Catatan',
-  ];
+export function exportPjokRecords(
+  records: StudentScoreRecord[],
+  format: TableExportFormat
+) {
+  if (records.length === 0) return;
 
-  const escapeCell = (val: string | number) => {
-    const str = String(val ?? '');
-    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-      return `"${str.replace(/"/g, '""')}"`;
-    }
-    return str;
-  };
-
-  const rows = records.map((r) => [
-    new Date(r.createdAt).toLocaleString('id-ID'),
-    r.studentName,
-    r.className,
-    r.techniqueTitle,
-    r.averageScore,
-    r.practiceScore ?? r.averageScore,
-    r.quizScore !== undefined ? r.quizScore : '-',
-    r.bestScore,
-    r.grade,
-    computeKktp(r.averageScore).label,
-    r.validReps,
-    r.holdSeconds.toFixed(1),
-    r.notes,
-  ]);
-
-  // Prefix UTF-8 BOM so Microsoft Excel reads Indonesian accents/columns cleanly
-  const csv =
-    '\uFEFF' +
-    [headers, ...rows].map((row) => row.map(escapeCell).join(',')).join('\r\n');
-
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
+  const avg = Math.round(
+    records.reduce((acc, r) => acc + r.averageScore, 0) / records.length
+  );
+  const best = Math.max(...records.map((r) => r.bestScore));
   const dateStamp = new Date().toISOString().slice(0, 10);
-  link.download = `rekap-voli-pjok-${dateStamp}.csv`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+
+  exportTable(format, {
+    fileName: `Rekap_Nilai_PJOK_${dateStamp}`,
+    title: 'Rekapitulasi Nilai Praktik PJOK',
+    subtitle: `Total ${records.length} penilaian · Rata-rata ${avg} · Skor tertinggi ${best} · Diunduh ${new Date().toLocaleString('id-ID')}`,
+    sheetName: 'Rekap PJOK',
+    orientation: 'landscape',
+    summaryItems: [
+      { label: 'Total Penilaian', value: `${records.length}` },
+      { label: 'Rata-rata Kelas', value: String(avg) },
+      { label: 'Skor Tertinggi', value: String(best) },
+    ],
+    headers: [
+      'No',
+      'Waktu',
+      'Nama Siswa',
+      'Kelas',
+      'Teknik',
+      'Nilai Akhir',
+      'Praktik',
+      'Kuis',
+      'Terbaik',
+      'Predikat',
+      'KKTP',
+      'Rep Ideal',
+      'Durasi (dtk)',
+      'Catatan',
+    ],
+    colWidths: [5, 18, 22, 10, 22, 10, 9, 8, 9, 10, 16, 9, 11, 24],
+    colAlign: [
+      'center',
+      'left',
+      'left',
+      'center',
+      'left',
+      'center',
+      'center',
+      'center',
+      'center',
+      'center',
+      'center',
+      'center',
+      'center',
+      'left',
+    ],
+    rows: records.map((r, idx) => [
+      idx + 1,
+      new Date(r.createdAt).toLocaleString('id-ID'),
+      r.studentName,
+      r.className,
+      r.techniqueTitle,
+      r.averageScore,
+      r.practiceScore ?? r.averageScore,
+      r.quizScore !== undefined ? r.quizScore : '-',
+      r.bestScore,
+      r.grade,
+      computeKktp(r.averageScore).label,
+      r.validReps,
+      r.holdSeconds.toFixed(1),
+      r.notes,
+    ]),
+  });
 }

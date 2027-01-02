@@ -23,7 +23,7 @@ import { copyTextSafe } from "../utils/sanitize";
 import {
   bulkUpsertStudents,
   deleteStudent,
-  downloadStagedCredentialsCsv,
+  exportStagedCredentials,
   downloadStudentTemplateXlsx,
   generateStudentPassword,
   generateStudentUsername,
@@ -648,18 +648,44 @@ export const SoalStudentsSection: React.FC<SoalStudentsSectionProps> = ({
                 {showStagedPasswords ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                 <span>{showStagedPasswords ? "Sembunyikan" : "Lihat Password"}</span>
               </button>
-              <button
-                type="button"
-                disabled={stagedValidation.validIds.size === 0}
-                onClick={() => {
-                  downloadStagedCredentialsCsv(stagedRows);
-                  onNotify("Daftar kredensial diunduh (CSV). Simpan baik-baik untuk dibagikan ke siswa.", "info");
-                }}
-                className="h-9 px-3.5 rounded-full bg-panel-alt border border-line hover:border-amber-brand text-xs font-semibold text-ink inline-flex items-center gap-1.5 disabled:opacity-40 transition whitespace-nowrap"
-              >
-                <Download className="w-3.5 h-3.5 text-amber-brand" />
-                <span>Unduh Daftar Login</span>
-              </button>
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={stagedValidation.validIds.size === 0}
+                  onClick={() => {
+                    exportStagedCredentials(stagedRows, "xls");
+                    onNotify("Daftar login siswa diunduh dalam format Excel (.xls).", "success");
+                  }}
+                  title="Unduh daftar login ke Excel (.xls)"
+                  className="h-9 px-3 rounded-full bg-panel-alt border border-line hover:border-emerald-400 text-xs font-semibold text-emerald-300 inline-flex items-center gap-1 disabled:opacity-40 transition whitespace-nowrap cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>XLS</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={stagedValidation.validIds.size === 0}
+                  onClick={() => exportStagedCredentials(stagedRows, "pdf")}
+                  title="Cetak / simpan daftar login sebagai PDF rapi"
+                  className="h-9 px-3 rounded-full bg-panel-alt border border-line hover:border-rose-400 text-xs font-semibold text-rose-300 inline-flex items-center gap-1 disabled:opacity-40 transition whitespace-nowrap cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>PDF</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={stagedValidation.validIds.size === 0}
+                  onClick={() => {
+                    exportStagedCredentials(stagedRows, "word");
+                    onNotify("Daftar login siswa diunduh dalam format Word (.doc).", "success");
+                  }}
+                  title="Unduh daftar login ke Microsoft Word (.doc)"
+                  className="h-9 px-3 rounded-full bg-panel-alt border border-line hover:border-sky-brand text-xs font-semibold text-sky-brand inline-flex items-center gap-1 disabled:opacity-40 transition whitespace-nowrap cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Word</span>
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => {

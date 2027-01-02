@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Award, Download, Printer, Search, Trash2, Trophy } from 'lucide-react';
 import type { SportId, StudentScoreRecord, TechniqueId } from '../types/pjok';
-import { computeKktp, exportRecordsToCsv } from '../lib/scoreStorage';
+import { computeKktp, exportPjokRecords } from '../lib/scoreStorage';
 import { getTechniquesForSport } from '../lib/volleyballRules';
 import { getSportBranchLabel, type BrandingConfig } from '../lib/brandingStorage';
 
@@ -195,11 +195,29 @@ export function ScoresView({
             <button
               type="button"
               disabled={filtered.length === 0}
-              onClick={() => exportRecordsToCsv(filtered)}
-              className="h-9 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:opacity-45 text-obsidian text-xs font-bold inline-flex items-center gap-1.5 transition whitespace-nowrap"
+              onClick={() => exportPjokRecords(filtered, 'xls')}
+              className="h-9 px-3.5 rounded-xl bg-emerald-500/15 border border-emerald-400/50 hover:bg-emerald-500/25 disabled:opacity-45 text-emerald-300 text-xs font-bold inline-flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>Unduh CSV</span>
+              <span>XLS</span>
+            </button>
+            <button
+              type="button"
+              disabled={filtered.length === 0}
+              onClick={() => exportPjokRecords(filtered, 'pdf')}
+              className="h-9 px-3.5 rounded-xl bg-rose-500/15 border border-rose-400/50 hover:bg-rose-500/25 disabled:opacity-45 text-rose-200 text-xs font-bold inline-flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>PDF</span>
+            </button>
+            <button
+              type="button"
+              disabled={filtered.length === 0}
+              onClick={() => exportPjokRecords(filtered, 'word')}
+              className="h-9 px-3.5 rounded-xl bg-sky-brand/15 border border-sky-brand/50 hover:bg-sky-brand/25 disabled:opacity-45 text-sky-brand text-xs font-bold inline-flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Word</span>
             </button>
           </div>
         </div>

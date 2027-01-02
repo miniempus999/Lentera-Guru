@@ -98209,6 +98209,96 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   }
   .tut-meter { height: 9px; border-radius: 999px; background: rgba(255,255,255,.15); overflow: hidden; }
   .tut-meter > i { display: block; height: 100%; border-radius: 999px; animation: tutFill 2.2s ease-in-out infinite alternate; }
+
+  /* Floating Transparent 3D Guru PJOK Avatar (matching AppTutorialModal Bu Guru) */
+  .lg-tut-toc-ready {
+    width: 6px; height: 6px; border-radius: 50%; margin-left: auto; flex-shrink: 0;
+    background: #84cc16; box-shadow: 0 0 6px rgba(132,204,22,.8);
+  }
+  .lg-tut-pjok-wrap {
+    position: absolute; right: 18px; bottom: 58px; z-index: 30;
+    display: none; flex-direction: column; align-items: flex-end;
+    pointer-events: none;
+    animation: tutRise .34s cubic-bezier(.16,1,.3,1);
+  }
+  .lg-tut-pjok-wrap.show { display: flex; }
+  .lg-tut-pjok-stage {
+    position: relative; width: 196px; height: 260px;
+    display: flex; align-items: flex-end; justify-content: center;
+  }
+  .lg-tut-pjok-video {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: contain; opacity: 0.001; pointer-events: none;
+  }
+  .lg-tut-pjok-shadow {
+    position: absolute; bottom: 4%; left: 50%; transform: translateX(-50%);
+    width: 52%; height: 5%; border-radius: 999px;
+    background: rgba(2,6,23,.48); filter: blur(6px);
+    pointer-events: none; opacity: 0; transition: opacity .2s;
+  }
+  .lg-tut-pjok-shadow.ready { opacity: 1; }
+  .lg-tut-pjok-canvas {
+    position: relative; width: 100%; height: 100%;
+    object-fit: contain; opacity: 0; transition: opacity .22s;
+  }
+  .lg-tut-pjok-canvas.ready { opacity: 1; }
+  .lg-tut-pjok-fallback {
+    position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding: 10px;
+  }
+  .lg-tut-pjok-fallback.hidden { display: none; }
+  .lg-tut-pjok-fallback-ring {
+    width: 120px; height: 120px; border-radius: 50%;
+    background: rgba(255,255,255,.95); border: 2px solid rgba(255,255,255,.85);
+    box-shadow: 0 12px 26px rgba(0,0,0,.45); overflow: hidden; padding: 4px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .lg-tut-pjok-fallback-ring img { width: 100%; height: 100%; object-fit: contain; }
+  .lg-tut-pjok-hide {
+    position: absolute; top: 8px; right: 4px; width: 24px; height: 24px;
+    border-radius: 50%; border: 1px solid rgba(255,255,255,.28);
+    background: rgba(10,17,31,.88); color: #e2e8f0;
+    font-size: 11px; font-weight: 900; line-height: 1;
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; pointer-events: auto; backdrop-filter: blur(6px);
+  }
+  .lg-tut-pjok-hide:hover { background: #1e293b; border-color: #38bdf8; color: #fff; }
+  .lg-tut-pjok-badge {
+    margin-top: -8px; pointer-events: auto;
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px;
+    background: rgba(10,17,31,.92); border: 1px solid rgba(56,189,248,.5);
+    box-shadow: 0 8px 20px rgba(0,0,0,.45);
+    font-size: 11px; font-weight: 800; color: #bae6fd; backdrop-filter: blur(8px);
+  }
+  .lg-tut-pjok-dot {
+    width: 7px; height: 7px; border-radius: 50%; background: rgba(56,189,248,.75);
+  }
+  .lg-tut-pjok-dot.speaking {
+    background: #84cc16; box-shadow: 0 0 8px #84cc16;
+    animation: tutPopPulse 1.1s ease-in-out infinite;
+  }
+  .lg-tut-pjok-show {
+    position: absolute; right: 18px; bottom: 60px; z-index: 30;
+    display: none; align-items: center; gap: 6px;
+    height: 32px; padding: 0 12px; border-radius: 999px;
+    background: rgba(14,165,233,.22); border: 1px solid rgba(56,189,248,.6);
+    color: #bae6fd; font-family: inherit; font-size: 11px; font-weight: 800;
+    cursor: pointer; backdrop-filter: blur(8px); box-shadow: 0 8px 20px rgba(0,0,0,.4);
+  }
+  .lg-tut-pjok-show.show { display: inline-flex; }
+  .lg-tut-pjok-show:hover { background: rgba(14,165,233,.34); }
+  .lg-tut-notice {
+    display: none; font-size: 11px; font-weight: 700; color: #fde68a;
+    background: rgba(245,158,11,.14); border: 1px solid rgba(245,158,11,.4);
+    border-radius: 10px; padding: 6px 10px; margin-top: 2px;
+  }
+  .lg-tut-notice.show { display: block; }
+  @media (max-width: 640px) {
+    .lg-tut-pjok-wrap { right: 8px; bottom: 64px; }
+    .lg-tut-pjok-stage { width: 138px; height: 184px; }
+    .lg-tut-pjok-badge { font-size: 10px; padding: 3px 8px; }
+    .lg-tut-pjok-show { right: 10px; bottom: 62px; }
+  }
 </style>
 
 <div id="lg-tut-modal" role="dialog" aria-modal="true" aria-label="Tutorial Lengkap Lentera Guru">
@@ -98218,7 +98308,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     <div class="lg-tut-top">
       <div class="lg-tut-title-top">📖 Panduan &amp; Tutorial Animasi Lengkap — Lentera Guru (14 Bab)</div>
       <div class="lg-tut-top-tools">
-        <button type="button" class="lg-tut-tbtn" id="lg-tut-voice-btn" onclick="LGTutorial.toggleVoice()">🔇 Narasi Suara</button>
+        <button type="button" class="lg-tut-tbtn" id="lg-tut-voice-btn" onclick="LGTutorial.toggleVoice()" title="Putar narasi suara Pak Guru &amp; tampilkan karakter 3D Guru PJOK">🔇 Putar Suara Pak Guru</button>
         <button type="button" class="lg-tut-tbtn" id="lg-tut-auto-btn" onclick="LGTutorial.toggleAuto()">▶️ Putar Otomatis</button>
       </div>
     </div>
@@ -98245,6 +98335,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           </div>
           <ul class="lg-tut-steps-list" id="lg-tut-points"></ul>
           <div class="lg-tut-tip" id="lg-tut-tip"></div>
+          <div class="lg-tut-notice" id="lg-tut-notice"></div>
         </div>
 
         <div class="lg-tut-foot">
@@ -98256,6 +98347,27 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         </div>
       </section>
     </div>
+
+    <!-- Floating Transparent 3D Guru PJOK Character -->
+    <div class="lg-tut-pjok-wrap" id="lg-tut-pjok-wrap" aria-live="polite">
+      <div class="lg-tut-pjok-stage">
+        <video id="lg-tut-pjok-video" class="lg-tut-pjok-video" src="/assets/guru-pjok-tutorial.mp4" muted loop playsinline preload="metadata" aria-hidden="true"></video>
+        <div id="lg-tut-pjok-shadow" class="lg-tut-pjok-shadow" aria-hidden="true"></div>
+        <canvas id="lg-tut-pjok-canvas" class="lg-tut-pjok-canvas" aria-label="Karakter 3D Guru PJOK"></canvas>
+        <div id="lg-tut-pjok-fallback" class="lg-tut-pjok-fallback">
+          <div class="lg-tut-pjok-fallback-ring">
+            <img src="/assets/aistudio/Guru_PJOK_3f9901b9.jpeg" alt="Guru PJOK" draggable="false" />
+          </div>
+        </div>
+        <button type="button" class="lg-tut-pjok-hide" onclick="LGTutorial.hideAvatar()" title="Sembunyikan karakter Guru PJOK (suara tetap aktif)" aria-label="Sembunyikan karakter Guru PJOK">✕</button>
+      </div>
+      <div class="lg-tut-pjok-badge">
+        <span id="lg-tut-pjok-dot" class="lg-tut-pjok-dot"></span>
+        <span id="lg-tut-pjok-status">Pak Guru Siap</span>
+      </div>
+    </div>
+
+    <button type="button" class="lg-tut-pjok-show" id="lg-tut-pjok-show" onclick="LGTutorial.showAvatar()">🔊 Tampilkan Guru PJOK</button>
   </div>
 </div>
 
@@ -98596,8 +98708,318 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       }
     ];
 
-    var st = { open: false, idx: 0, auto: false, voice: false, pct: 0, iv: 0, charIv: 0 };
+    var st = {
+      open: false, idx: 0, auto: false, voice: false, avatarVisible: true,
+      loading: false, speaking: false, pct: 0, iv: 0, charIv: 0, autoTimer: 0,
+      sessionId: 0
+    };
     var SLIDE_MS = 8500;
+    var AUDIO_VER = "20270102";
+    var STATIC_AUDIO_STEPS = {
+      0: "step-01", 1: "step-02", 2: "step-03", 3: "step-04", 4: "step-05",
+      5: "step-06", 6: "step-07", 7: "step-08", 8: "step-09", 9: "step-10"
+    };
+    var audioBlobCache = {};
+    var currentAudio = null;
+    var pendingTtsReqs = {};
+    var ttsReqSeq = 0;
+
+    /* ---- GPU WebGL Chroma-Key Pipeline for 3D Guru PJOK ---- */
+    var pjokInitDone = false;
+    var pjokDrawFrame = null;
+    var pjokRafId = 0;
+    var pjokVfcId = 0;
+    var pjokHasFrame = false;
+
+    function compilePjokShader(gl, type, src) {
+      var sh = gl.createShader(type);
+      if (!sh) return null;
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        gl.deleteShader(sh);
+        return null;
+      }
+      return sh;
+    }
+
+    function markPjokFrameReady() {
+      if (pjokHasFrame) return;
+      pjokHasFrame = true;
+      var c = $("lg-tut-pjok-canvas");
+      var s = $("lg-tut-pjok-shadow");
+      var f = $("lg-tut-pjok-fallback");
+      if (c) c.classList.add("ready");
+      if (s) s.classList.add("ready");
+      if (f) f.classList.add("hidden");
+    }
+
+    function stopPjokLoops() {
+      var v = $("lg-tut-pjok-video");
+      if (pjokRafId) { cancelAnimationFrame(pjokRafId); pjokRafId = 0; }
+      if (pjokVfcId && v && typeof v.cancelVideoFrameCallback === "function") {
+        try { v.cancelVideoFrameCallback(pjokVfcId); } catch (e) {}
+        pjokVfcId = 0;
+      }
+    }
+
+    function schedulePjokFrame() {
+      var v = $("lg-tut-pjok-video");
+      if (!v || !st.open || !st.voice || !st.avatarVisible || v.paused || v.ended) return;
+      if (typeof v.requestVideoFrameCallback === "function") {
+        if (pjokVfcId) return;
+        pjokVfcId = v.requestVideoFrameCallback(function() {
+          pjokVfcId = 0;
+          if (pjokDrawFrame) pjokDrawFrame();
+          if (!v.paused && !v.ended && st.open && st.voice) schedulePjokFrame();
+        });
+      } else {
+        if (pjokRafId) return;
+        var tick = function() {
+          pjokRafId = 0;
+          if (!v || v.paused || v.ended || !st.open || !st.voice) return;
+          if (pjokDrawFrame) pjokDrawFrame();
+          pjokRafId = requestAnimationFrame(tick);
+        };
+        pjokRafId = requestAnimationFrame(tick);
+      }
+    }
+
+    function initPjokAvatar() {
+      if (pjokInitDone) return;
+      var video = $("lg-tut-pjok-video");
+      var canvas = $("lg-tut-pjok-canvas");
+      if (!video || !canvas) return;
+      pjokInitDone = true;
+
+      var xPct = 0.14, yPct = 0.0, widthPct = 0.68, heightPct = 1.0;
+      var gl = null;
+      try {
+        gl = canvas.getContext("webgl", {
+          alpha: true, premultipliedAlpha: true, antialias: true,
+          depth: false, stencil: false, preserveDrawingBuffer: true,
+          powerPreference: "high-performance"
+        });
+      } catch (e) { gl = null; }
+
+      if (gl) {
+        var vsSrc = [
+          "attribute vec2 a_position;",
+          "attribute vec2 a_texCoord;",
+          "varying vec2 v_texCoord;",
+          "uniform vec4 u_crop;",
+          "void main(){",
+          "  gl_Position = vec4(a_position, 0.0, 1.0);",
+          "  v_texCoord = vec2(u_crop.x + a_texCoord.x * u_crop.z, u_crop.y + (1.0 - a_texCoord.y) * u_crop.w);",
+          "}"
+        ].join("\n");
+        var fsSrc = [
+          "precision highp float;",
+          "varying vec2 v_texCoord;",
+          "uniform sampler2D u_video;",
+          "uniform vec2 u_texel;",
+          "float keyAlpha(vec3 col){",
+          "  float maxRB = max(col.r, col.b);",
+          "  float minRB = min(col.r, col.b);",
+          "  float greenExcess = col.g - maxRB;",
+          "  float greenRatio = col.g / (maxRB + 0.001);",
+          "  if (minRB > 0.62 && greenExcess < 0.09) return 1.0;",
+          "  float cb = -0.168736 * col.r - 0.331264 * col.g + 0.500000 * col.b;",
+          "  float cr =  0.500000 * col.r - 0.418688 * col.g - 0.081312 * col.b;",
+          "  float dist = length(vec2(cb + 0.331264, cr + 0.418688));",
+          "  if (greenRatio < 1.56 && col.r > 0.25 && col.b > 0.22 && dist > 0.38) return 1.0;",
+          "  if (dist < 0.34 && greenExcess > 0.08 && greenRatio > 1.28) return 0.0;",
+          "  if (greenExcess > 0.09 && greenRatio > 1.52) return 0.0;",
+          "  float chromaKeep = smoothstep(0.32, 0.42, dist);",
+          "  float haloWeight = smoothstep(1.20, 1.55, greenRatio);",
+          "  float excessKeep = 1.0 - smoothstep(0.04, 0.14, greenExcess * haloWeight);",
+          "  return clamp(min(chromaKeep, excessKeep), 0.0, 1.0);",
+          "}",
+          "void main(){",
+          "  vec3 c  = texture2D(u_video, v_texCoord).rgb;",
+          "  vec3 cN = texture2D(u_video, v_texCoord + vec2(0.0, -u_texel.y)).rgb;",
+          "  vec3 cS = texture2D(u_video, v_texCoord + vec2(0.0,  u_texel.y)).rgb;",
+          "  vec3 cE = texture2D(u_video, v_texCoord + vec2( u_texel.x, 0.0)).rgb;",
+          "  vec3 cW = texture2D(u_video, v_texCoord + vec2(-u_texel.x, 0.0)).rgb;",
+          "  vec3 cNW = texture2D(u_video, v_texCoord + vec2(-u_texel.x, -u_texel.y)).rgb;",
+          "  vec3 cNE = texture2D(u_video, v_texCoord + vec2( u_texel.x, -u_texel.y)).rgb;",
+          "  vec3 cSW = texture2D(u_video, v_texCoord + vec2(-u_texel.x,  u_texel.y)).rgb;",
+          "  vec3 cSE = texture2D(u_video, v_texCoord + vec2( u_texel.x,  u_texel.y)).rgb;",
+          "  float aC = keyAlpha(c);",
+          "  if (aC <= 0.01) { gl_FragColor = vec4(0.0); return; }",
+          "  float aMin = min(min(keyAlpha(cN), keyAlpha(cS)), min(keyAlpha(cE), keyAlpha(cW)));",
+          "  float alpha = mix(aC, min(aC, aMin), 0.52);",
+          "  if (alpha <= 0.03) { gl_FragColor = vec4(0.0); return; }",
+          "  vec3 blur = (cN + cS + cE + cW) * 0.175 + (cNW + cNE + cSW + cSE) * 0.075;",
+          "  vec3 minN = min(c, min(min(cN, cS), min(cE, cW)));",
+          "  vec3 maxN = max(c, max(max(cN, cS), max(cE, cW)));",
+          "  vec3 sharpened = clamp(c + (c - blur) * 0.90, minN - 0.03, maxN + 0.03);",
+          "  vec3 outCol = mix(c, clamp(sharpened, 0.0, 1.0), smoothstep(0.45, 1.0, aMin));",
+          "  float maxRB = max(outCol.r, outCol.b);",
+          "  if (aMin < 0.99 || (outCol.g - maxRB > 0.05 && outCol.g > 0.16)) {",
+          "    float edgeAmt = 1.0 - smoothstep(0.25, 0.99, aMin);",
+          "    float clampedG = min(outCol.g, maxRB + 0.012);",
+          "    outCol.g = mix(outCol.g, clampedG, max(edgeAmt, smoothstep(0.04, 0.14, outCol.g - maxRB)));",
+          "    outCol = mix(outCol, outCol * 0.95, edgeAmt * 0.40);",
+          "  }",
+          "  outCol = clamp((outCol - 0.5) * 1.10 + 0.5, 0.0, 1.0);",
+          "  float luma = dot(outCol, vec3(0.2126, 0.7152, 0.0722));",
+          "  outCol = clamp(mix(vec3(luma), outCol, 1.12), 0.0, 1.0);",
+          "  gl_FragColor = vec4(outCol * alpha, alpha);",
+          "}"
+        ].join("\n");
+
+        var vs = compilePjokShader(gl, gl.VERTEX_SHADER, vsSrc);
+        var fs = compilePjokShader(gl, gl.FRAGMENT_SHADER, fsSrc);
+        var prog = vs && fs ? gl.createProgram() : null;
+        if (vs && fs && prog) {
+          gl.attachShader(prog, vs);
+          gl.attachShader(prog, fs);
+          gl.linkProgram(prog);
+          if (gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+            gl.useProgram(prog);
+            var posLoc = gl.getAttribLocation(prog, "a_position");
+            var uvLoc = gl.getAttribLocation(prog, "a_texCoord");
+            var cropLoc = gl.getUniformLocation(prog, "u_crop");
+            var vidLoc = gl.getUniformLocation(prog, "u_video");
+            var texelLoc = gl.getUniformLocation(prog, "u_texel");
+
+            var posBuf = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+            gl.enableVertexAttribArray(posLoc);
+            gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+            var uvBuf = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, uvBuf);
+            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0,0, 1,0, 0,1, 1,1]), gl.STATIC_DRAW);
+            gl.enableVertexAttribArray(uvLoc);
+            gl.vertexAttribPointer(uvLoc, 2, gl.FLOAT, false, 0, 0);
+
+            var tex = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_2D, tex);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+            gl.uniform4f(cropLoc, xPct, yPct, widthPct, heightPct);
+            gl.uniform1i(vidLoc, 0);
+            gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+            gl.clearColor(0, 0, 0, 0);
+
+            pjokDrawFrame = function() {
+              if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
+              var fw = Math.max(1, Math.round(video.videoWidth * widthPct));
+              var fh = Math.max(1, Math.round(video.videoHeight * heightPct));
+              if (canvas.width !== fw || canvas.height !== fh) {
+                canvas.width = fw; canvas.height = fh;
+                gl.viewport(0, 0, fw, fh);
+              }
+              gl.uniform2f(texelLoc, 0.85 / video.videoWidth, 0.85 / video.videoHeight);
+              gl.bindTexture(gl.TEXTURE_2D, tex);
+              gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+              gl.clear(gl.COLOR_BUFFER_BIT);
+              gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+              markPjokFrameReady();
+            };
+          }
+        }
+      }
+
+      if (!pjokDrawFrame) {
+        var ctx = canvas.getContext("2d", { willReadFrequently: true });
+        pjokDrawFrame = function() {
+          if (!ctx || video.readyState < 2 || !video.videoWidth) return;
+          var sx = Math.round(video.videoWidth * xPct);
+          var sy = Math.round(video.videoHeight * yPct);
+          var sw = Math.round(video.videoWidth * widthPct);
+          var sh = Math.round(video.videoHeight * heightPct);
+          if (canvas.width !== sw || canvas.height !== sh) {
+            canvas.width = sw; canvas.height = sh;
+          }
+          ctx.drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
+          var img = ctx.getImageData(0, 0, sw, sh);
+          var d = img.data;
+          for (var i = 0; i < d.length; i += 4) {
+            var r = d[i], g = d[i + 1], b = d[i + 2];
+            var maxRB = r > b ? r : b;
+            var ex = g - maxRB;
+            if (ex > 72 && g > 100 && g > maxRB * 1.45) d[i + 3] = 0;
+            else if (ex > 30 && g > 80 && g > maxRB * 1.25) {
+              d[i + 3] = Math.round(d[i + 3] * (1 - (ex - 30) / 42));
+              d[i + 1] = maxRB + Math.round(ex * 0.25);
+            }
+          }
+          ctx.putImageData(img, 0, 0);
+          markPjokFrameReady();
+        };
+      }
+
+      video.addEventListener("loadeddata", function() {
+        if (pjokDrawFrame) pjokDrawFrame();
+        if (st.speaking && st.open && st.voice) {
+          var p = video.play();
+          if (p && p.catch) p.catch(function() {});
+          schedulePjokFrame();
+        }
+      });
+      video.addEventListener("play", function() {
+        if (pjokDrawFrame) pjokDrawFrame();
+        schedulePjokFrame();
+      });
+      video.addEventListener("pause", function() {
+        stopPjokLoops();
+        if (pjokDrawFrame) pjokDrawFrame();
+      });
+    }
+
+    function syncAvatarUI() {
+      var wrap = $("lg-tut-pjok-wrap");
+      var showBtn = $("lg-tut-pjok-show");
+      var dot = $("lg-tut-pjok-dot");
+      var status = $("lg-tut-pjok-status");
+      var vbtn = $("lg-tut-voice-btn");
+      var video = $("lg-tut-pjok-video");
+
+      var shouldShowWrap = st.open && st.voice && st.avatarVisible;
+      if (wrap) wrap.classList.toggle("show", shouldShowWrap);
+      if (showBtn) showBtn.classList.toggle("show", st.open && st.voice && !st.avatarVisible);
+      if (dot) dot.classList.toggle("speaking", st.speaking);
+      if (status) {
+        status.textContent = st.loading ? "Menyiapkan..." : (st.speaking ? "Pak Guru Menjelaskan" : "Pak Guru Siap");
+      }
+      if (vbtn) {
+        vbtn.classList.toggle("active", st.voice);
+        if (!st.voice) vbtn.textContent = "🔇 Putar Suara Pak Guru";
+        else if (st.loading) vbtn.textContent = "⏳ Memuat Suara...";
+        else vbtn.textContent = "🔊 Pak Guru Aktif";
+      }
+
+      if (shouldShowWrap) {
+        initPjokAvatar();
+        if (video) {
+          if (video.preload !== "auto") video.preload = "auto";
+          if (st.speaking) {
+            var p = video.play();
+            if (p && p.then) p.then(function() { if (pjokDrawFrame) pjokDrawFrame(); schedulePjokFrame(); }).catch(function() {});
+          } else {
+            video.pause();
+            if (pjokDrawFrame) pjokDrawFrame();
+          }
+        }
+      } else {
+        stopPjokLoops();
+        if (video) video.pause();
+      }
+    }
+
+    function showNotice(msg) {
+      var el = $("lg-tut-notice");
+      if (!el) return;
+      if (!msg) { el.classList.remove("show"); el.textContent = ""; return; }
+      el.textContent = msg;
+      el.classList.add("show");
+    }
 
     function buildChrome() {
       var bars = $("lg-tut-bars"), toc = $("lg-tut-toc-list");
@@ -98617,7 +99039,10 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           var item = document.createElement("button");
           item.type = "button";
           item.className = "lg-tut-toc-item";
-          item.innerHTML = '<span class="lg-tut-toc-num">' + (i + 1) + '</span><span>' + s.short + '</span>';
+          var readyDot = STATIC_AUDIO_STEPS[i]
+            ? '<span class="lg-tut-toc-ready" title="Suara Pak Guru siap diputar instan"></span>'
+            : "";
+          item.innerHTML = '<span class="lg-tut-toc-num">' + (i + 1) + '</span><span>' + s.short + '</span>' + readyDot;
           item.onclick = function() { go(i); };
           toc.appendChild(item);
         });
@@ -98644,13 +99069,240 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       }
     }
 
-    function speakCurrent() {
+    function clearAutoAfterAudio() {
+      if (st.autoTimer) { clearTimeout(st.autoTimer); st.autoTimer = 0; }
+    }
+
+    function scheduleAutoNext(delayMs) {
+      clearAutoAfterAudio();
+      if (!st.open || !st.auto) return;
+      st.autoTimer = setTimeout(function() {
+        st.autoTimer = 0;
+        if (!st.open || !st.auto) return;
+        if (st.idx < STEPS.length - 1) go(st.idx + 1);
+        else {
+          st.pct = 100; st.auto = false;
+          var b = $("lg-tut-auto-btn");
+          if (b) { b.classList.remove("active"); b.textContent = "▶️ Putar Otomatis"; }
+          updateProgressUI();
+        }
+      }, delayMs || 1100);
+    }
+
+    function stopSpeech() {
+      st.sessionId += 1;
+      st.loading = false;
+      st.speaking = false;
+      clearAutoAfterAudio();
+      if (currentAudio) {
+        try { currentAudio.pause(); currentAudio.currentTime = 0; } catch (e) {}
+        currentAudio.onplay = null;
+        currentAudio.onended = null;
+        currentAudio.onerror = null;
+        currentAudio = null;
+      }
       try { if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel(); } catch (e) {}
-      if (!st.voice || !st.open || typeof speechSynthesis === "undefined") return;
+      syncAvatarUI();
+    }
+
+    function base64ToBlobUrl(b64, mimeType) {
+      var bin = atob(b64);
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return URL.createObjectURL(new Blob([bytes], { type: mimeType || "audio/wav" }));
+    }
+
+    function playAudioUrl(url, sessionId) {
+      if (sessionId !== st.sessionId || !st.open || !st.voice) return;
+      var audio = new Audio(url);
+      currentAudio = audio;
+      audio.onplay = function() {
+        if (sessionId !== st.sessionId) return;
+        st.loading = false;
+        st.speaking = true;
+        showNotice("");
+        syncAvatarUI();
+      };
+      audio.onended = function() {
+        if (sessionId !== st.sessionId) return;
+        currentAudio = null;
+        st.loading = false;
+        st.speaking = false;
+        syncAvatarUI();
+        if (st.auto) scheduleAutoNext(1100);
+      };
+      audio.onerror = function() {
+        if (sessionId !== st.sessionId) return;
+        currentAudio = null;
+        st.loading = false;
+        st.speaking = false;
+        syncAvatarUI();
+        if (st.auto) scheduleAutoNext(3000);
+      };
+      audio.play().catch(function() {
+        if (sessionId !== st.sessionId) return;
+        currentAudio = null;
+        st.loading = false;
+        st.speaking = false;
+        syncAvatarUI();
+      });
+    }
+
+    function pickMaleIdVoice() {
       try {
-        var u = new SpeechSynthesisUtterance(STEPS[st.idx].tts);
-        u.lang = "id-ID"; u.rate = 0.98; speechSynthesis.speak(u);
-      } catch (e) {}
+        var vs = speechSynthesis.getVoices ? speechSynthesis.getVoices() : [];
+        var idVs = vs.filter(function(v) { return /^id/i.test(v.lang || ""); });
+        var maleHint = /ardiansyah|male|pria|pak|budi|dimas|andika|rahmat|bayu|daniel|google bahasa indonesia/i;
+        for (var i = 0; i < idVs.length; i++) {
+          if (maleHint.test(idVs[i].name || "") && !/gadis|female|perempuan|bu /i.test(idVs[i].name || "")) {
+            return idVs[i];
+          }
+        }
+        return idVs[0] || null;
+      } catch (e) { return null; }
+    }
+
+    function speakFallbackMale(text, sessionId, note) {
+      if (sessionId !== st.sessionId || !st.open || !st.voice) return;
+      if (note) showNotice(note);
+      if (typeof speechSynthesis === "undefined") {
+        st.loading = false; st.speaking = false; syncAvatarUI();
+        return;
+      }
+      try {
+        speechSynthesis.cancel();
+        var u = new SpeechSynthesisUtterance(text);
+        u.lang = "id-ID";
+        u.rate = 0.96;
+        u.pitch = 0.88;
+        var v = pickMaleIdVoice();
+        if (v) u.voice = v;
+        u.onstart = function() {
+          if (sessionId !== st.sessionId) return;
+          st.loading = false; st.speaking = true; syncAvatarUI();
+        };
+        u.onend = function() {
+          if (sessionId !== st.sessionId) return;
+          st.loading = false; st.speaking = false; syncAvatarUI();
+          if (st.auto) scheduleAutoNext(1100);
+        };
+        u.onerror = function() {
+          if (sessionId !== st.sessionId) return;
+          st.loading = false; st.speaking = false; syncAvatarUI();
+        };
+        speechSynthesis.speak(u);
+      } catch (e) {
+        st.loading = false; st.speaking = false; syncAvatarUI();
+      }
+    }
+
+    function requestParentTts(text) {
+      return new Promise(function(resolve, reject) {
+        if (!window.parent || window.parent === window) {
+          reject({ code: "NO_PARENT" });
+          return;
+        }
+        var reqId = "lg-tts-" + (++ttsReqSeq) + "-" + Date.now();
+        var timer = setTimeout(function() {
+          delete pendingTtsReqs[reqId];
+          reject({ code: "TIMEOUT" });
+        }, 25000);
+        pendingTtsReqs[reqId] = {
+          resolve: function(res) { clearTimeout(timer); resolve(res); },
+          reject: function(err) { clearTimeout(timer); reject(err); }
+        };
+        try {
+          window.parent.postMessage({
+            type: "lg-game-tts",
+            requestId: reqId,
+            text: text,
+            avatarStyle: "pak_guru",
+            voice: "Charon"
+          }, window.location.origin);
+        } catch (e) {
+          clearTimeout(timer);
+          delete pendingTtsReqs[reqId];
+          reject({ code: "POST_FAIL" });
+        }
+      });
+    }
+
+    window.addEventListener("message", function(ev) {
+      if (ev.origin !== window.location.origin) return;
+      var d = ev.data;
+      if (!d || typeof d !== "object" || d.type !== "lg-game-tts-result" || !d.requestId) return;
+      var entry = pendingTtsReqs[d.requestId];
+      if (!entry) return;
+      delete pendingTtsReqs[d.requestId];
+      if (d.ok && d.audioBase64) entry.resolve(d);
+      else entry.reject(d);
+    });
+
+    function speakCurrent() {
+      stopSpeech();
+      showNotice("");
+      if (!st.voice || !st.open) return;
+
+      var idx = st.idx;
+      var text = STEPS[idx].tts;
+      var sessionId = st.sessionId;
+
+      // 1. Instant cached Blob URL
+      if (audioBlobCache[idx]) {
+        playAudioUrl(audioBlobCache[idx], sessionId);
+        return;
+      }
+
+      st.loading = true;
+      syncAvatarUI();
+
+      // 2. Pre-generated static MP3 (Pak Guru Charon voice — instant, zero quota)
+      var staticId = STATIC_AUDIO_STEPS[idx];
+      if (staticId) {
+        fetch("/audio/game/" + staticId + ".mp3?v=" + AUDIO_VER)
+          .then(function(res) {
+            var ct = (res.headers.get("content-type") || "").toLowerCase();
+            if (!res.ok || ct.indexOf("audio/") !== 0) throw new Error("not-audio");
+            return res.blob();
+          })
+          .then(function(blob) {
+            if (blob.size < 1000) throw new Error("tiny-audio");
+            var url = URL.createObjectURL(blob);
+            audioBlobCache[idx] = url;
+            if (sessionId === st.sessionId) playAudioUrl(url, sessionId);
+          })
+          .catch(function() {
+            if (sessionId !== st.sessionId) return;
+            requestParentTts(text)
+              .then(function(res) {
+                if (sessionId !== st.sessionId) return;
+                var url = base64ToBlobUrl(res.audioBase64, res.mimeType || "audio/wav");
+                audioBlobCache[idx] = url;
+                playAudioUrl(url, sessionId);
+              })
+              .catch(function() {
+                if (sessionId !== st.sessionId) return;
+                speakFallbackMale(text, sessionId, "Bab ini sementara memakai suara perangkat cadangan.");
+              });
+          });
+        return;
+      }
+
+      // 3. Chapters 11–14: live Pak Guru voice via parent /api/tts bridge, fallback cleanly if quota reached
+      requestParentTts(text)
+        .then(function(res) {
+          if (sessionId !== st.sessionId) return;
+          var url = base64ToBlobUrl(res.audioBase64, res.mimeType || "audio/wav");
+          audioBlobCache[idx] = url;
+          playAudioUrl(url, sessionId);
+        })
+        .catch(function(err) {
+          if (sessionId !== st.sessionId) return;
+          var msg = err && err.status === 429
+            ? "Kuota harian suara AI Pak Guru sedang penuh. Bab 11–14 sementara memakai suara cadangan perangkat."
+            : "Suara AI Pak Guru untuk bab ini belum aktif sementara, memakai suara cadangan perangkat.";
+          speakFallbackMale(text, sessionId, msg);
+        });
     }
 
     function renderStep() {
@@ -98695,20 +99347,30 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
     function toggleAuto() {
       st.auto = !st.auto;
+      clearAutoAfterAudio();
       var b = $("lg-tut-auto-btn");
       if (b) { b.classList.toggle("active", st.auto); b.textContent = st.auto ? "⏸️ Jeda Otomatis" : "▶️ Putar Otomatis"; }
+      if (st.auto && st.voice && !st.speaking && !st.loading) scheduleAutoNext(1100);
     }
     function toggleVoice() {
       st.voice = !st.voice;
-      var b = $("lg-tut-voice-btn");
-      if (b) { b.classList.toggle("active", st.voice); b.textContent = st.voice ? "🔊 Narasi: ON" : "🔇 Narasi Suara"; }
+      if (st.voice) st.avatarVisible = true;
       speakCurrent();
+      syncAvatarUI();
+    }
+    function hideAvatar() {
+      st.avatarVisible = false;
+      syncAvatarUI();
+    }
+    function showAvatar() {
+      st.avatarVisible = true;
+      syncAvatarUI();
     }
 
     function startTicker() {
       if (st.iv) clearInterval(st.iv);
       st.iv = setInterval(function() {
-        if (!st.open || !st.auto) return;
+        if (!st.open || !st.auto || st.voice) return;
         st.pct += (100 / (SLIDE_MS / 100));
         if (st.pct >= 100) {
           if (st.idx < STEPS.length - 1) go(st.idx + 1);
@@ -98727,13 +99389,15 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       buildChrome();
       $("lg-tut-modal").classList.add("open");
       renderStep();
+      syncAvatarUI();
       startTicker();
     }
     function close() {
       st.open = false;
       if (st.iv) { clearInterval(st.iv); st.iv = 0; }
       if (st.charIv) { clearInterval(st.charIv); st.charIv = 0; }
-      try { if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel(); } catch (e) {}
+      stopSpeech();
+      showNotice("");
       $("lg-tut-modal").classList.remove("open");
     }
 
@@ -98767,7 +99431,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
     window.LGTutorial = {
       open: open, close: close, go: go, next: next, prev: prev,
-      toggleAuto: toggleAuto, toggleVoice: toggleVoice, tryAction: tryAction
+      toggleAuto: toggleAuto, toggleVoice: toggleVoice,
+      hideAvatar: hideAvatar, showAvatar: showAvatar, tryAction: tryAction
     };
   })();
 </script>

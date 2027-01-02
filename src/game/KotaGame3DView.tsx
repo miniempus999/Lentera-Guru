@@ -17,6 +17,14 @@ interface GameAiQuizRequest {
   count?: number;
 }
 
+interface GameTtsRequest {
+  type: "lg-game-tts";
+  requestId: string;
+  text?: string;
+  voice?: string;
+  avatarStyle?: string;
+}
+
 interface NormalizedGameQuestion {
   q: string;
   image: string;
@@ -265,11 +273,74 @@ export const KotaGame3DView: React.FC<KotaGame3DViewProps> = ({
       const data = event.data as
         | { type?: "lg-game-exit" }
         | Partial<GameAiQuizRequest>
+        | Partial<GameTtsRequest>
         | null;
       if (!data || typeof data !== "object") return;
 
       if (data.type === "lg-game-exit") {
         onBack?.();
+        return;
+      }
+
+      if (data.type === "lg-game-tts" && data.requestId) {
+        const requestId = String(data.requestId);
+        const text = String((data as GameTtsRequest).text || "").trim().slice(0, 600);
+        if (!text) {
+          replyToFrame({
+            type: "lg-game-tts-result",
+            requestId,
+            ok: false,
+            error: "Teks narasi kosong.",
+          });
+          return;
+        }
+        try {
+          const authToken = getAuthToken ? await getAuthToken() : null;
+          const headers: Record<string, string> = { "Content-Type": "application/json" };
+          if (authToken) headers.Authorization = `Bearer ${authToken}`;
+          const resp = await fetch("/api/tts", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              text,
+              avatarStyle: "pak_guru",
+              voice: "Charon",
+              mode: "tutorial",
+            }),
+          });
+          const json = (await resp.json().catch(() => ({}))) as {
+            ok?: boolean;
+            audioBase64?: string;
+            mimeType?: string;
+            code?: string;
+            error?: string;
+          };
+          if (!resp.ok || !json.ok || !json.audioBase64) {
+            replyToFrame({
+              type: "lg-game-tts-result",
+              requestId,
+              ok: false,
+              status: resp.status,
+              code: json.code || "",
+              error: json.error || "Suara Pak Guru belum tersedia sementara.",
+            });
+            return;
+          }
+          replyToFrame({
+            type: "lg-game-tts-result",
+            requestId,
+            ok: true,
+            audioBase64: json.audioBase64,
+            mimeType: json.mimeType || "audio/wav",
+          });
+        } catch (err) {
+          replyToFrame({
+            type: "lg-game-tts-result",
+            requestId,
+            ok: false,
+            error: err instanceof Error ? err.message : "Gagal memuat suara Pak Guru.",
+          });
+        }
         return;
       }
 

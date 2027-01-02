@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { SoalPackage } from "../types";
 import { getExamMeta } from "../utils/soal";
-import { exportSoalToCsv, exportSoalToJson } from "../utils/soalTransfer";
+import { exportSoalToFormat, exportSoalToJson } from "../utils/soalTransfer";
 
 interface SoalArchiveSectionProps {
   items: SoalPackage[];
@@ -120,12 +120,30 @@ export const SoalArchiveSection: React.FC<SoalArchiveSectionProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => exportSoalToCsv(pkg)}
-                    title="Ekspor ke Excel (.csv)"
-                    className="h-9 px-3 rounded-full bg-panel-alt border border-line hover:border-sky-brand text-xs font-semibold text-ink inline-flex items-center gap-1 transition whitespace-nowrap"
+                    onClick={() => exportSoalToFormat(pkg, "xls")}
+                    title="Ekspor soal + kunci ke Excel (.xls)"
+                    className="h-9 px-3 rounded-full bg-panel-alt border border-line hover:border-emerald-400 text-xs font-semibold text-emerald-300 inline-flex items-center gap-1 transition whitespace-nowrap cursor-pointer"
                   >
-                    <Download className="w-3.5 h-3.5 text-sky-brand" />
-                    <span>CSV</span>
+                    <Download className="w-3.5 h-3.5" />
+                    <span>XLS</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => exportSoalToFormat(pkg, "pdf")}
+                    title="Ekspor soal + kunci ke PDF siap cetak"
+                    className="h-9 px-3 rounded-full bg-panel-alt border border-line hover:border-rose-400 text-xs font-semibold text-rose-300 inline-flex items-center gap-1 transition whitespace-nowrap cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => exportSoalToFormat(pkg, "word")}
+                    title="Ekspor soal + kunci ke Microsoft Word (.doc)"
+                    className="h-9 px-3 rounded-full bg-panel-alt border border-line hover:border-sky-brand text-xs font-semibold text-sky-brand inline-flex items-center gap-1 transition whitespace-nowrap cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Word</span>
                   </button>
                   <button
                     type="button"

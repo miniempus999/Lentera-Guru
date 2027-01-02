@@ -19,7 +19,7 @@ import {
   getExamMeta,
   getSoalDocTitle,
 } from "../utils/soal";
-import { exportSoalToCsv, exportSoalToJson } from "../utils/soalTransfer";
+import { exportSoalToFormat, exportSoalToJson } from "../utils/soalTransfer";
 import { SoalQuestionEditor } from "./SoalQuestionEditor";
 
 export type SoalDocTab = "naskah" | "kisi" | "kunci";
@@ -209,12 +209,12 @@ export const SoalResultsSection: React.FC<SoalResultsSectionProps> = ({
           )}
           <button
             type="button"
-            onClick={() => exportSoalToCsv(pkg)}
-            title="Ekspor soal + kunci ke format Excel (.csv)"
-            className="h-9 px-3.5 rounded-full bg-panel-alt border border-line hover:border-sky-brand text-xs font-semibold text-ink inline-flex items-center gap-1.5 transition whitespace-nowrap"
+            onClick={() => exportSoalToFormat(pkg, "xls")}
+            title="Ekspor soal + kunci ke format Excel (.xls)"
+            className="h-9 px-3.5 rounded-full bg-panel-alt border border-line hover:border-emerald-400 text-xs font-semibold text-emerald-300 inline-flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
           >
-            <Download className="w-3.5 h-3.5 text-sky-brand" />
-            <span>CSV Excel</span>
+            <Download className="w-3.5 h-3.5" />
+            <span>Unduh XLS</span>
           </button>
           <button
             type="button"

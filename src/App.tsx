@@ -2411,20 +2411,28 @@ export default function App() {
     }
   };
 
+  const handleImportSoalPackage = (imported: SoalPackage, fileName: string) => {
+    setCurrentSoalPkg(imported);
+    persistSoalCurrent(imported);
+    const nextArchive = [imported, ...soalArchive].slice(0, 30);
+    setSoalArchive(nextArchive);
+    persistSoalArchive(nextArchive);
+    setSoalDriveLinks(null);
+    goSection("soal_hasil");
+    notify(
+      `Berhasil mengimport ${imported.questions.length} butir soal dari "${fileName}"!`,
+      "success"
+    );
+  };
+
   const handleImportSoalFile = (fileName: string, content: string) => {
     try {
+      if (content.startsWith('{"__error":')) {
+        const parsed = JSON.parse(content) as { __error?: string };
+        throw new Error(parsed.__error || "Gagal membaca file Excel.");
+      }
       const imported = parseImportedSoalFile(fileName, content, soalParams);
-      setCurrentSoalPkg(imported);
-      persistSoalCurrent(imported);
-      const nextArchive = [imported, ...soalArchive].slice(0, 30);
-      setSoalArchive(nextArchive);
-      persistSoalArchive(nextArchive);
-      setSoalDriveLinks(null);
-      goSection("soal_hasil");
-      notify(
-        `Berhasil mengimport ${imported.questions.length} butir soal dari "${fileName}"!`,
-        "success"
-      );
+      handleImportSoalPackage(imported, fileName);
     } catch (err) {
       notify(err instanceof Error ? err.message : "Gagal mengimport file soal.", "error");
     }
@@ -3530,6 +3538,7 @@ export default function App() {
               onSelectExamType={handleSelectSoalExamType}
               onGenerate={() => void handleGenerateSoal()}
               onImportFile={handleImportSoalFile}
+              onImportPackage={handleImportSoalPackage}
             />
           )}
 

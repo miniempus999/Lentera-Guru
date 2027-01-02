@@ -9,7 +9,7 @@ import {
 import { SoalAttemptRecord, ToastMessage } from "../types";
 import { getExamMeta } from "../utils/soal";
 import { deleteSoalResult, listSoalResults } from "../utils/soalResults";
-import { exportRekapNilaiToCsv } from "../utils/soalTransfer";
+import { exportRekapNilai } from "../utils/soalTransfer";
 
 interface SoalRekapSectionProps {
   getAuthToken: () => Promise<string | null>;
@@ -101,23 +101,48 @@ export const SoalRekapSection: React.FC<SoalRekapSectionProps> = ({
             Rekap Nilai CBT
           </h1>
           <p className="text-sm text-muted mt-1 max-w-xl">
-            Pantau hasil nilai otomatis siswa dari simulasi CBT dan unduh ke format Excel (.csv)
-            siap olah untuk daftar nilai kelas.
+            Pantau hasil nilai otomatis siswa dari simulasi CBT dan unduh ke format{" "}
+            <strong className="text-ink">Excel (.xls)</strong>,{" "}
+            <strong className="text-ink">PDF</strong>, atau{" "}
+            <strong className="text-ink">Word (.doc)</strong> yang siap cetak dan rapi.
           </p>
         </div>
 
-        <button
-          type="button"
-          disabled={filtered.length === 0}
-          onClick={() => {
-            exportRekapNilaiToCsv(filtered);
-            onNotify("File rekap nilai Excel (.csv) berhasil diunduh.", "success");
-          }}
-          className="h-10 px-5 rounded-full bg-sky-brand text-obsidian font-bold text-xs inline-flex items-center gap-2 hover:brightness-105 disabled:opacity-40 transition whitespace-nowrap"
-        >
-          <Download className="w-4 h-4" />
-          <span>Unduh Rekap Excel (.csv)</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={filtered.length === 0}
+            onClick={() => {
+              exportRekapNilai(filtered, "xls");
+              onNotify("Rekap nilai Excel (.xls) berhasil diunduh.", "success");
+            }}
+            className="h-10 px-4 rounded-full bg-emerald-500/15 border border-emerald-400/50 hover:bg-emerald-500/25 text-emerald-300 font-bold text-xs inline-flex items-center gap-1.5 disabled:opacity-40 transition whitespace-nowrap cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Unduh XLS</span>
+          </button>
+          <button
+            type="button"
+            disabled={filtered.length === 0}
+            onClick={() => exportRekapNilai(filtered, "pdf")}
+            className="h-10 px-4 rounded-full bg-rose-500/15 border border-rose-400/50 hover:bg-rose-500/25 text-rose-200 font-bold text-xs inline-flex items-center gap-1.5 disabled:opacity-40 transition whitespace-nowrap cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Unduh PDF</span>
+          </button>
+          <button
+            type="button"
+            disabled={filtered.length === 0}
+            onClick={() => {
+              exportRekapNilai(filtered, "word");
+              onNotify("Rekap nilai Word (.doc) berhasil diunduh.", "success");
+            }}
+            className="h-10 px-4 rounded-full bg-sky-brand/15 border border-sky-brand/50 hover:bg-sky-brand/25 text-sky-brand font-bold text-xs inline-flex items-center gap-1.5 disabled:opacity-40 transition whitespace-nowrap cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Unduh Word</span>
+          </button>
+        </div>
       </div>
 
       {/* Ringkasan Statistik */}

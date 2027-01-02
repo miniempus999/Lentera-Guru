@@ -1,5 +1,6 @@
 import * as XLSX from "xlsx";
 import { StudentRecord } from "../types";
+import { exportTable, TableExportFormat } from "./tableExport";
 
 export interface StudentPayload {
   username: string;
@@ -234,25 +235,38 @@ export function downloadStudentTemplateCsv(): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function downloadStagedCredentialsCsv(rows: StagedStudentRow[]): void {
-  const header = ["No", "Nama Lengkap", "NISN", "Kelas", "Rombel", "L/P", "Username", "Password"]
-    .map(escapeCsvCell)
-    .join(",");
-  const body = rows.map((r, idx) =>
-    [idx + 1, r.nama, r.nisn, r.kelas, r.rombel, r.jk, r.username, r.password]
-      .map(escapeCsvCell)
-      .join(",")
-  );
-  const csv = "\uFEFF" + [header, ...body].join("\r\n");
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "Daftar_Kredensial_Siswa_CBT.csv";
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+export function exportStagedCredentials(
+  rows: StagedStudentRow[],
+  format: TableExportFormat
+): void {
+  const stamp = new Date().toISOString().slice(0, 10);
+  const kelasSet = Array.from(new Set(rows.map((r) => `Kelas ${r.kelas}${r.rombel ? `-${r.rombel}` : ""}`)));
+  exportTable(format, {
+    fileName: `Daftar_Kredensial_Siswa_CBT_${stamp}`,
+    title: "Daftar Akun & Kredensial Login Siswa CBT",
+    subtitle: `${kelasSet.slice(0, 4).join(", ")}${kelasSet.length > 4 ? ", ..." : ""} · Total ${rows.length} siswa · Diunduh ${new Date().toLocaleString("id-ID")}`,
+    sheetName: "Kredensial CBT",
+    orientation: "landscape",
+    summaryItems: [
+      { label: "Total Siswa", value: `${rows.length} siswa` },
+      { label: "Kelas", value: kelasSet.slice(0, 3).join(", ") || "-" },
+      { label: "Status", value: "Siap Dibagikan" },
+    ],
+    headers: ["No", "Nama Lengkap", "NISN", "Kelas", "Rombel", "L/P", "Username", "Password"],
+    colWidths: [6, 28, 16, 8, 9, 6, 20, 16],
+    colAlign: ["center", "left", "center", "center", "center", "center", "left", "left"],
+    rows: rows.map((r, idx) => [
+      idx + 1,
+      r.nama,
+      r.nisn || "-",
+      r.kelas,
+      r.rombel || "-",
+      r.jk || "-",
+      r.username,
+      r.password,
+    ]),
+    footerNote: "Simpan dan bagikan kartu/daftar login ini hanya kepada siswa atau wali murid bersangkutan.",
+  });
 }
 
 export async function parseStudentSpreadsheetFile(

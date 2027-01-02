@@ -6495,9 +6495,13 @@ app.post("/api/tts", requireAuthorizedUser, async (req, res) => {
       : avatarStyle === "guru_pjok"
         ? "Puck"
         : "Charon";
-  // Tutorial narration strictly locks to the same warm female Bu Guru voice ("Kore") across every chapter
+  // Tutorial narration locks cleanly to Bu Guru ("Kore") for app tutorial or Pak Guru ("Charon") for game tutorial
+  const isPakGuruTutorial =
+    isTutorialMode && (avatarStyle === "pak_guru" || requestedVoice === "Charon");
   const voice = isTutorialMode
-    ? "Kore"
+    ? isPakGuruTutorial
+      ? "Charon"
+      : "Kore"
     : ALLOWED_TTS_VOICES.has(requestedVoice)
       ? requestedVoice
       : defaultVoice;
@@ -6536,11 +6540,13 @@ app.post("/api/tts", requireAuthorizedUser, async (req, res) => {
     ? isTutorialMode
       ? "Warm, gentle, consistent Indonesian female teacher (Bu Guru) voice speaking calmly and cheerfully to fellow teachers, clear smooth intonation, natural unhurried pacing"
       : "Natural, warm, expressive, conversational Indonesian female elementary school teacher speaking cheerfully to kids, smooth human intonation, not robotic or stiff"
-    : voice === "Fenrir"
-      ? "Confident, sporty, energetic, clear Indonesian male PE coach giving lively encouragement to elementary school students on the court, natural human warmth"
-      : voice === "Puck"
-        ? "Lively, cheerful, friendly, expressive Indonesian male PE teacher talking naturally and warmly to young students with engaging smiling intonation"
-        : "Warm, calm, reassuring, natural Indonesian male elementary school teacher explaining clearly with relaxed human pacing and friendly intonation";
+    : isPakGuruTutorial
+      ? "Warm, calm, friendly, consistent Indonesian male teacher (Pak Guru) voice guiding fellow teachers and students clearly through a classroom game tutorial, natural smooth intonation, unhurried cheerful pacing"
+      : voice === "Fenrir"
+        ? "Confident, sporty, energetic, clear Indonesian male PE coach giving lively encouragement to elementary school students on the court, natural human warmth"
+        : voice === "Puck"
+          ? "Lively, cheerful, friendly, expressive Indonesian male PE teacher talking naturally and warmly to young students with engaging smiling intonation"
+          : "Warm, calm, reassuring, natural Indonesian male elementary school teacher explaining clearly with relaxed human pacing and friendly intonation";
 
   const invokeTts = async (includeLanguage: boolean) => {
     return audioClient.interactions.create({
@@ -6640,7 +6646,9 @@ app.post("/api/tts", requireAuthorizedUser, async (req, res) => {
         ok: false,
         code: "RATE_LIMIT",
         retryAfterMs: 4500,
-        error: "Kuota suara AI Bu Guru sedang padat sebentar. Mencoba ulang...",
+        error: isPakGuruTutorial
+          ? "Kuota suara AI Pak Guru sedang padat sebentar. Mencoba ulang..."
+          : "Kuota suara AI Bu Guru sedang padat sebentar. Mencoba ulang...",
       });
       return;
     }

@@ -6,6 +6,10 @@ interface ChromaKeyVideoAvatarProps {
   style: MateriAvatarStyle;
   /** True when the video should actively play/loop (e.g. AI is speaking or preview enabled) */
   playing: boolean;
+  /** Optional lightweight video source override */
+  videoUrlOverride?: string;
+  /** Optional starting/loop pose timestamp in seconds */
+  posterTimeOverride?: number;
   /** Optional class applied to the outer container */
   className?: string;
 }
@@ -150,9 +154,13 @@ function compileShader(
 export const ChromaKeyVideoAvatar: React.FC<ChromaKeyVideoAvatarProps> = ({
   style,
   playing,
+  videoUrlOverride,
+  posterTimeOverride,
   className = "",
 }) => {
   const meta = getTeacherAvatarMeta(style);
+  const videoUrl = videoUrlOverride || meta.videoUrl;
+  const posterTimeSec = posterTimeOverride ?? meta.posterTimeSec;
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const playingRef = useRef(playing);
@@ -164,7 +172,7 @@ export const ChromaKeyVideoAvatar: React.FC<ChromaKeyVideoAvatarProps> = ({
   // Reset keyed frame state when switching teacher video
   useEffect(() => {
     setHasKeyedFrame(false);
-  }, [meta.videoUrl]);
+  }, [videoUrl]);
 
   // Set up persistent GPU WebGL pipeline + video listeners (never torn down on play/pause!)
   useEffect(() => {
@@ -383,9 +391,9 @@ export const ChromaKeyVideoAvatar: React.FC<ChromaKeyVideoAvatarProps> = ({
 
     const onLoadedData = () => {
       if (cancelled) return;
-      if (video.currentTime < meta.posterTimeSec - 0.2 && video.duration > meta.posterTimeSec) {
+      if (posterTimeSec > 0.2 && video.currentTime < posterTimeSec - 0.2 && video.duration > posterTimeSec) {
         try {
-          video.currentTime = meta.posterTimeSec;
+          video.currentTime = posterTimeSec;
           return;
         } catch {
           // Draw current frame immediately
@@ -401,8 +409,8 @@ export const ChromaKeyVideoAvatar: React.FC<ChromaKeyVideoAvatarProps> = ({
     const onTimeUpdate = () => {
       if (cancelled || !video.duration) return;
       // Smoothly loop back to front-facing explaining pose, skipping sideways walk-in
-      if (video.currentTime >= video.duration - 0.15 && video.duration > meta.posterTimeSec + 2) {
-        video.currentTime = meta.posterTimeSec;
+      if (posterTimeSec > 0 && video.currentTime >= video.duration - 0.15 && video.duration > posterTimeSec + 2) {
+        video.currentTime = posterTimeSec;
       }
     };
 
@@ -469,7 +477,7 @@ export const ChromaKeyVideoAvatar: React.FC<ChromaKeyVideoAvatarProps> = ({
       canvas.removeEventListener("webglcontextlost", onContextLost);
       glCleanup?.();
     };
-  }, [meta.crop.xPct, meta.crop.yPct, meta.crop.widthPct, meta.crop.heightPct, meta.posterTimeSec, meta.videoUrl]);
+  }, [meta.crop.xPct, meta.crop.yPct, meta.crop.widthPct, meta.crop.heightPct, posterTimeSec, videoUrl]);
 
   // Lightweight playback sync — never tears down WebGL or event listeners
   useEffect(() => {
@@ -484,7 +492,7 @@ export const ChromaKeyVideoAvatar: React.FC<ChromaKeyVideoAvatarProps> = ({
       video.pause();
       drawFrameRef.current?.();
     }
-  }, [playing, meta.videoUrl]);
+  }, [playing, videoUrl]);
 
   return (
     <div
@@ -492,9 +500,9 @@ export const ChromaKeyVideoAvatar: React.FC<ChromaKeyVideoAvatarProps> = ({
     >
       {/* Keep video rendered at layout size (nearly invisible) so Chromium hardware-decodes smoothly at full FPS */}
       <video
-        key={meta.videoUrl}
+        key={videoUrl}
         ref={videoRef}
-        src={meta.videoUrl}
+        src={videoUrl}
         muted
         loop
         playsInline

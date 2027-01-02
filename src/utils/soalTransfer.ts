@@ -1,3 +1,4 @@
+import * as XLSX from "xlsx";
 import { sdFaseOf } from "../constants";
 import {
   SoalAttemptRecord,
@@ -8,6 +9,7 @@ import {
 } from "../types";
 import { sanitizeFileName } from "./sanitize";
 import { getExamMeta, stripOptionPrefix } from "./soal";
+import { exportTable, TableExportFormat } from "./tableExport";
 
 const OPTION_LETTERS = ["A", "B", "C", "D", "E"];
 
@@ -101,36 +103,21 @@ function letterToIndex(ch: string): number {
   return idx >= 0 ? idx : -1;
 }
 
-export function exportSoalToCsv(pkg: SoalPackage): void {
-  const headers = [
-    "No",
-    "Tipe",
-    "Level",
-    "Indikator",
-    "Stimulus",
-    "Pertanyaan",
-    "Opsi A",
-    "Opsi B",
-    "Opsi C",
-    "Opsi D",
-    "Kunci Jawaban",
-    "Pembahasan",
-    "Bobot",
-  ];
-
+function buildSoalExportOptions(pkg: SoalPackage) {
+  const examLabel = getExamMeta(pkg.params.examType).shortLabel;
   const rows = pkg.questions.map((q) => {
     let keyText = "";
     if (q.type === "pg" && typeof q.answer === "number") {
       keyText = OPTION_LETTERS[q.answer] || "A";
     } else if (q.type === "pg_kompleks" && Array.isArray(q.answer)) {
-      keyText = q.answer.map((i) => OPTION_LETTERS[i] || "A").join(",");
+      keyText = q.answer.map((i) => OPTION_LETTERS[i] || "A").join(", ");
     } else {
       keyText = String(q.answer ?? "");
     }
 
     return [
       q.no,
-      q.type,
+      q.type.toUpperCase(),
       q.level,
       q.indicator,
       q.stimulus || "",
@@ -142,19 +129,60 @@ export function exportSoalToCsv(pkg: SoalPackage): void {
       keyText,
       q.explanation,
       q.points,
-    ]
-      .map(csvCell)
-      .join(",");
+    ];
   });
 
-  const csv = "\uFEFF" + [headers.map(csvCell).join(","), ...rows].join("\r\n");
-  const fileName = `${sanitizeFileName(
-    `Soal_${getExamMeta(pkg.params.examType).shortLabel}_${pkg.params.mapel}_Kelas_${pkg.params.kelas}`
-  )}.csv`;
-  downloadBlob(csv, fileName, "text/csv;charset=utf-8");
+  return {
+    fileName: `Soal_${examLabel}_${pkg.params.mapel}_Kelas_${pkg.params.kelas}`,
+    title: `Paket Soal ${examLabel} — ${pkg.params.mapel} (Kelas ${pkg.params.kelas})`,
+    subtitle: `Materi: ${pkg.params.materi} · Fase ${pkg.params.fase} · ${pkg.questions.length} butir soal · Dibuat ${pkg.createdAt}`,
+    sheetName: "Bank Soal",
+    orientation: "landscape" as const,
+    summaryItems: [
+      { label: "Jenis Ujian", value: examLabel },
+      { label: "Kelas / Fase", value: `Kelas ${pkg.params.kelas} (${pkg.params.fase})` },
+      { label: "Total Soal", value: `${pkg.questions.length} butir` },
+    ],
+    headers: [
+      "No",
+      "Tipe",
+      "Level",
+      "Indikator",
+      "Stimulus",
+      "Pertanyaan",
+      "Opsi A",
+      "Opsi B",
+      "Opsi C",
+      "Opsi D",
+      "Kunci",
+      "Pembahasan",
+      "Bobot",
+    ],
+    colWidths: [5, 11, 7, 26, 22, 34, 16, 16, 16, 16, 12, 28, 7],
+    colAlign: [
+      "center",
+      "center",
+      "center",
+      "left",
+      "left",
+      "left",
+      "left",
+      "left",
+      "left",
+      "left",
+      "center",
+      "left",
+      "center",
+    ] as Array<"left" | "center" | "right">,
+    rows,
+  };
 }
 
-export function downloadSoalTemplateCsv(): void {
+export function exportSoalToFormat(pkg: SoalPackage, format: TableExportFormat): void {
+  exportTable(format, buildSoalExportOptions(pkg));
+}
+
+export function downloadSoalTemplateXls(): void {
   const headers = [
     "No",
     "Tipe (pg / pg_kompleks / benar_salah / isian / uraian)",
@@ -248,13 +276,15 @@ export function downloadSoalTemplateCsv(): void {
     ],
   ];
 
-  const csv =
-    "\uFEFF" +
-    [
-      headers.map(csvCell).join(","),
-      ...samples.map((r) => r.map(csvCell).join(",")),
-    ].join("\r\n");
-  downloadBlob(csv, "Template_Import_Soal_dan_Kunci_Lentera_Guru.csv", "text/csv;charset=utf-8");
+  exportTable("xls", {
+    fileName: "Template_Import_Soal_dan_Kunci_Lentera_Guru",
+    title: "Template Import Soal & Kunci Jawaban — Lentera Guru",
+    subtitle: "Isi baris di bawah header tanpa menghapus kolom, lalu unggah kembali lewat tombol Import File Soal.",
+    sheetName: "Template Soal",
+    headers,
+    colWidths: [5, 16, 9, 28, 24, 36, 14, 14, 14, 14, 22, 32, 10],
+    rows: samples,
+  });
 }
 
 export function downloadSoalTemplateJson(): void {
@@ -586,7 +616,7 @@ export function parseImportedSoalFile(
 
   if (questions.length === 0) {
     throw new Error(
-      "Tidak ada soal valid yang terbaca dari CSV. Unduh Template CSV terlebih dahulu untuk memastikan urutan kolom."
+      "Tidak ada soal valid yang terbaca dari file. Unduh Template XLS terlebih dahulu untuk memastikan urutan kolom."
     );
   }
 
@@ -608,50 +638,126 @@ export function parseImportedSoalFile(
   };
 }
 
-export function exportRekapNilaiToCsv(records: SoalAttemptRecord[]): void {
-  const headers = [
-    "No",
-    "Waktu Submit",
-    "Nama Siswa",
-    "NISN",
-    "Kelas",
-    "Rombel",
-    "Username",
-    "Jenis Ujian",
-    "Mata Pelajaran",
-    "Paket Soal",
-    "Benar Otomatis",
-    "Total Objektif",
-    "Skor",
-    "Skor Maks Objektif",
-    "Nilai Otomatis",
-    "Jumlah Uraian (Koreksi Manual)",
-  ];
+export async function parseImportedSoalSpreadsheetFile(
+  file: File,
+  fallbackParams: SoalParams
+): Promise<SoalPackage> {
+  const buf = await file.arrayBuffer();
+  const wb = XLSX.read(buf, { type: "array" });
+  const sheetName = wb.SheetNames[0];
+  if (!sheetName) {
+    throw new Error("File Excel kosong atau tidak memiliki lembar kerja.");
+  }
+  const sheet = wb.Sheets[sheetName];
+  const rawRows = XLSX.utils.sheet_to_json<Array<string | number>>(sheet, {
+    header: 1,
+    defval: "",
+  });
 
-  const rows = records.map((r, idx) =>
-    [
+  // Auto-detect header row (handles our styled template where row 4 is the table header)
+  let headerIdx = rawRows.findIndex((r) => {
+    const joined = r.map((c) => String(c || "").toLowerCase()).join(" ");
+    return joined.includes("pertanyaan") && (joined.includes("kunci") || joined.includes("tipe"));
+  });
+  if (headerIdx < 0) headerIdx = 0;
+
+  const dataRows = rawRows.slice(headerIdx + 1).slice(0, 60);
+  const questions: SoalQuestion[] = [];
+  dataRows.forEach((row) => {
+    const strRow = row.map((c) => String(c ?? ""));
+    if (!strRow.some((c) => c.trim().length > 0)) return;
+    const built = buildQuestionFromRow(strRow, questions.length + 1);
+    if (built) questions.push(built);
+  });
+
+  if (questions.length === 0) {
+    throw new Error(
+      "Tidak ada soal valid yang terbaca dari file Excel. Unduh Template XLS terlebih dahulu agar urutan kolom sesuai."
+    );
+  }
+
+  const cleanBaseName = file.name.replace(/\.(xlsx|xls)$/i, "").replace(/[_-]+/g, " ").trim();
+  const mergedParams = recountParams(questions, {
+    ...fallbackParams,
+    mapel: fallbackParams.mapel || "Mata Pelajaran",
+    materi: fallbackParams.materi || cleanBaseName || "Soal Import Excel",
+  });
+
+  return {
+    id: Date.now(),
+    title: `${getExamMeta(mergedParams.examType).shortLabel} ${mergedParams.mapel} Kelas ${mergedParams.kelas} — ${mergedParams.materi}`,
+    createdAt: new Date().toLocaleString("id-ID"),
+    params: mergedParams,
+    questions,
+    htmlOverrides: {},
+    model: "Import Excel",
+  };
+}
+
+export function exportRekapNilai(
+  records: SoalAttemptRecord[],
+  format: TableExportFormat
+): void {
+  const scores = records.map((r) => r.score);
+  const avg = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0;
+  const max = scores.length ? Math.max(...scores) : 0;
+  const min = scores.length ? Math.min(...scores) : 0;
+  const stamp = new Date().toISOString().slice(0, 10);
+
+  exportTable(format, {
+    fileName: `Rekap_Nilai_CBT_${stamp}`,
+    title: "Rekapitulasi Nilai Ujian CBT Siswa",
+    subtitle: `Total ${records.length} hasil ujian · Rata-rata ${avg} · Tertinggi ${max} · Terendah ${min} · Diunduh ${new Date().toLocaleString("id-ID")}`,
+    sheetName: "Rekap Nilai CBT",
+    orientation: "landscape",
+    summaryItems: [
+      { label: "Total Data", value: `${records.length}` },
+      { label: "Rata-Rata", value: records.length ? String(avg) : "-" },
+      { label: "Tertinggi", value: records.length ? String(max) : "-" },
+      { label: "Terendah", value: records.length ? String(min) : "-" },
+    ],
+    headers: [
+      "No",
+      "Waktu Submit",
+      "Nama Siswa",
+      "NISN",
+      "Kelas",
+      "Rombel",
+      "Ujian",
+      "Mapel",
+      "Benar",
+      "Skor",
+      "Nilai",
+      "Uraian",
+    ],
+    colWidths: [5, 19, 24, 14, 9, 8, 9, 16, 10, 11, 8, 8],
+    colAlign: [
+      "center",
+      "left",
+      "left",
+      "center",
+      "center",
+      "center",
+      "center",
+      "left",
+      "center",
+      "center",
+      "center",
+      "center",
+    ],
+    rows: records.map((r, idx) => [
       idx + 1,
       r.submittedAt,
       r.studentName,
       r.studentNisn || "-",
       `Kelas ${r.kelas}`,
       r.rombel || "-",
-      r.studentUsername || "-",
       getExamMeta(r.examType).shortLabel,
       r.mapel,
-      r.packageTitle,
-      r.correctCount,
-      r.autoTotal,
-      r.earnedPts,
-      r.maxAutoPts,
+      `${r.correctCount}/${r.autoTotal}`,
+      `${r.earnedPts}/${r.maxAutoPts}`,
       r.score,
-      r.manualCount,
-    ]
-      .map(csvCell)
-      .join(",")
-  );
-
-  const csv = "\uFEFF" + [headers.map(csvCell).join(","), ...rows].join("\r\n");
-  const stamp = new Date().toISOString().slice(0, 10);
-  downloadBlob(csv, `Rekap_Nilai_CBT_${stamp}.csv`, "text/csv;charset=utf-8");
+      r.manualCount > 0 ? `+${r.manualCount}` : "-",
+    ]),
+  });
 }

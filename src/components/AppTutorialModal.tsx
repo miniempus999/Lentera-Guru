@@ -26,6 +26,9 @@ import {
 import type { UserRole } from "../types";
 import { ADMIN_DRIVE_WA_GUIDE } from "../utils/adminDriveGuide";
 import { copyTextSafe } from "../utils/sanitize";
+import { ChromaKeyVideoAvatar } from "./ChromaKeyVideoAvatar";
+
+const TUTORIAL_BU_GURU_VIDEO_URL = "/assets/bu-guru-tutorial.mp4";
 
 interface TutorialChapter {
   id: string;
@@ -81,7 +84,7 @@ const TUTORIAL_STATIC_AUDIO_IDS = new Set([
   "admin",
   "export",
 ]);
-const TUTORIAL_AUDIO_VERSION = "20270102";
+const TUTORIAL_AUDIO_VERSION = "20270102b";
 const tutorialAudioBlobCache = new Map<string, string>();
 const tutorialAudioInFlight = new Map<string, Promise<string>>();
 
@@ -629,9 +632,10 @@ export const AppTutorialModal: React.FC<AppTutorialModalProps> = ({
           "Admin Sekolah membuka menu Drive & Pengaturan → klik Buat Kode Acak → Salin Kode Apps Script → tempel & Deploy sebagai Web App di script.google.com akun Google Sekolah.",
           "Setel Execute as: Me dan Who has access: Anyone (Siapa saja), lalu tempel URL berakhiran /exec ke Lentera Guru dan klik Simpan & Hubungkan.",
           "Setelah aktif, SEMUA guru (termasuk yang login pakai Username biasa) otomatis menyimpan ke subfolder rapi (Modul Ajar / Kelas ..., Bank Soal, Kepala Sekolah, Jurnal Refleksi) tanpa login Google lagi!",
+          "Jika mengalami kesulitan saat pemasangan atau penggunaan, silakan hubungi SuperAdmin untuk bantuan.",
         ],
-        tip: "💡 Tips: Klik tombol 'Salin Panduan WA (Admin Sekolah)' di bawah untuk langsung mengirim langkah pemasangan lengkap lewat WhatsApp ke Admin Sekolah.",
-        tts: "Untuk penyimpanan, setiap sekolah menyimpan arsipnya di Google Drive sekolahnya sendiri. Admin sekolah cukup memasang penghubung satu kali sekitar tiga menit di Google Apps Script. Setelah aktif, semua guru otomatis menyimpan ke subfolder rapi tanpa perlu login Google lagi.",
+        tip: "💡 Tips: Klik tombol 'Salin Panduan WA (Admin Sekolah)' di bawah untuk langsung mengirim langkah pemasangan lengkap lewat WhatsApp ke Admin Sekolah. Jika mengalami kesulitan, silakan hubungi SuperAdmin untuk bantuan.",
+        tts: "Untuk penyimpanan, setiap sekolah menyimpan arsipnya di Google Drive sekolahnya sendiri. Admin sekolah cukup memasang penghubung satu kali sekitar tiga menit di Google Apps Script. Setelah aktif, semua guru otomatis menyimpan ke subfolder rapi tanpa perlu login Google lagi. Jika mengalami kesulitan, silakan hubungi superadmin untuk bantuan.",
         trySection: "drive",
         tryLabel: "Buka Drive & Pengaturan",
         accent: "border-cyan-400/40",
@@ -703,30 +707,49 @@ export const AppTutorialModal: React.FC<AppTutorialModalProps> = ({
         : []),
       {
         id: "export",
-        shortTitle: "Cetak & Selesai",
-        title: "Cetak PDF, Unduh Word & Siap Mengajar!",
+        shortTitle: "Cetak & Penutup",
+        title: "Cetak PDF, Unduh Word/Excel & Selamat Berkarya!",
         description:
-          "Semua dokumen yang dihasilkan bisa diedit langsung, dicetak rapi sesuai ukuran kertas (A4 atau F4), atau diunduh ke Microsoft Word (.doc) dan Excel (.xlsx).",
+          "Semua dokumen siap diedit langsung, dicetak rapi ukuran A4 atau F4, diunduh ke Microsoft Word (.doc), Excel (.xls/.xlsx), maupun disimpan sebagai PDF dan diarsipkan otomatis ke Google Drive Sekolah.",
         points: [
-          "Pilih orientasi Portrait (tegak) untuk surat/naskah atau Landscape (mendatar) untuk tabel lebar seperti RKT, ATP, dan Prosem.",
-          "Gunakan tombol Simpan sebagai PDF pada jendela cetak browser jika ingin arsip PDF siap kirim.",
-          "Buka kembali menu Panduan & Tutorial ini kapan saja dari bar atas Dashboard atau sidebar.",
+          "Pilih orientasi Portrait (tegak) untuk surat & naskah, atau Landscape (mendatar) untuk tabel lebar seperti RKT, ATP, dan Prosem.",
+          "Gunakan tombol Simpan sebagai PDF pada jendela cetak browser untuk arsip digital siap cetak dan siap kirim.",
+          "Buka kembali menu Panduan & Tutorial kapan saja dari bar atas Dashboard atau sidebar, dan hubungi SuperAdmin bila ada kendala teknis.",
+          "Langkah pertama yang disarankan: lengkapi Identitas Sekolah, lalu coba buat 1 perangkat ajar atau bank soal pertama Anda.",
         ],
-        tip: "🎉 Selamat! Anda sudah menyelesaikan panduan lengkap Lentera Guru. Semoga aktivitas mengajar dan administrasi sekolah makin ringan!",
-        tts: "Alhamdulillah, selesai sudah seluruh panduan Lentera Guru. Semua dokumen siap diedit, dicetak rapi ukuran A4 atau F4, maupun diunduh ke Word dan Excel. Selamat mengajar dan semoga selalu dimudahkan ya.",
+        tip: "✨ Terima kasih telah menggunakan Lentera Guru! Biarlah administrasi terasa jauh lebih ringan, sehingga lebih banyak waktu dan energi terbaik dapat Bapak/Ibu curahkan untuk membimbing serta menginspirasi setiap peserta didik.",
+        tts: "Alhamdulillah, selesai sudah seluruh panduan Lentera Guru. Mulai dari pengaturan identitas, pembuatan perangkat ajar, bank soal, jurnal refleksi, game interaktif, hingga cetak rapi ukuran A4 atau F4 serta unduh ke Word, Excel, dan PDF, semuanya siap membantu Bapak dan Ibu setiap hari. Jika suatu saat memerlukan bantuan, silakan buka kembali panduan ini atau hubungi superadmin. Terima kasih atas dedikasi Bapak dan Ibu dalam mendidik. Selamat mengajar, tetap semangat, dan semoga setiap langkah kebaikan di kelas selalu dimudahkan serta penuh keberkahan. Salam hangat dari Lentera Guru!",
+        trySection: "identitas",
+        tryLabel: "Mulai dari Identitas",
         accent: "border-lime-brand/40",
         icon: <FileDown className="w-4 h-4" />,
         stage: (
           <StageCard accent="border-lime-brand/40">
-            <div className="text-center space-y-3">
-              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-lime-brand/15 border border-lime-brand/50 text-lime-brand font-bold text-xs">
-                ✓ Siap Cetak A4 / F4 · Word (.doc) · Excel (.xlsx) · Drive Sekolah
+            <div className="text-center space-y-3.5 py-1">
+              <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] font-bold">
+                <span className="px-3 py-1 rounded-full bg-lime-brand/15 border border-lime-brand/45 text-lime-brand">
+                  A4 / F4 &amp; PDF
+                </span>
+                <span className="px-3 py-1 rounded-full bg-sky-brand/15 border border-sky-brand/45 text-sky-brand">
+                  Word (.doc)
+                </span>
+                <span className="px-3 py-1 rounded-full bg-amber-brand/15 border border-amber-brand/45 text-amber-brand">
+                  Excel (.xls/.xlsx)
+                </span>
+                <span className="px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/45 text-cyan-200">
+                  Drive Sekolah
+                </span>
               </div>
-              <div className="text-lg sm:text-xl font-display font-extrabold text-white">
-                Siap Berkreasi Bersama Lentera Guru!
+              <div className="space-y-1.5">
+                <div className="text-xl sm:text-2xl font-display font-extrabold text-white">
+                  Selamat Mengajar &amp; Menginspirasi!
+                </div>
+                <p className="text-xs sm:text-sm text-ink/85 max-w-lg mx-auto leading-relaxed">
+                  Administrasi selesai lebih cepat agar Bapak/Ibu punya lebih banyak ruang untuk mendampingi, menyapa, dan menyalakan semangat belajar siswa.
+                </p>
               </div>
-              <div className="text-xs text-muted max-w-md mx-auto">
-                Selalu ada tombol <strong className="text-ink">Tutorial</strong> di sudut kanan atas Dashboard atau bagian bawah sidebar setiap menu.
+              <div className="pt-2 border-t border-white/10 text-[11px] text-muted">
+                Lentera Guru · <strong className="text-amber-200">Layanan Edukasi, Terpadu, &amp; Refleksi Ajar</strong>
               </div>
             </div>
           </StageCard>
@@ -739,6 +762,8 @@ export const AppTutorialModal: React.FC<AppTutorialModalProps> = ({
   const [idx, setIdx] = useState(0);
   const [voiceOn, setVoiceOn] = useState(false);
   const [voiceLoading, setVoiceLoading] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [avatarVisible, setAvatarVisible] = useState(true);
   const [autoPlay, setAutoPlay] = useState(false);
   const [cachedTick, setCachedTick] = useState(0);
 
@@ -806,6 +831,7 @@ export const AppTutorialModal: React.FC<AppTutorialModalProps> = ({
     }
     if (mountedRef.current) {
       setVoiceLoading(false);
+      setIsSpeaking(false);
     }
   }, []);
 
@@ -825,16 +851,28 @@ export const AppTutorialModal: React.FC<AppTutorialModalProps> = ({
         utter.pitch = 1.06;
         const chosen = pickFemaleIndonesianFallbackVoice();
         if (chosen) utter.voice = chosen;
+        utter.onstart = () => {
+          if (mountedRef.current && speechSessionRef.current === sessionId) {
+            setIsSpeaking(true);
+          }
+        };
         utter.onend = () => {
-          if (mountedRef.current && speechSessionRef.current === sessionId && autoPlayRef.current) {
-            scheduleNextChapter(AUTO_ADVANCE_AFTER_AUDIO_MS);
+          if (mountedRef.current && speechSessionRef.current === sessionId) {
+            setIsSpeaking(false);
+            if (autoPlayRef.current) {
+              scheduleNextChapter(AUTO_ADVANCE_AFTER_AUDIO_MS);
+            }
           }
         };
         utter.onerror = () => {
-          if (mountedRef.current && speechSessionRef.current === sessionId && autoPlayRef.current) {
-            scheduleNextChapter(AUTO_ADVANCE_MS);
+          if (mountedRef.current && speechSessionRef.current === sessionId) {
+            setIsSpeaking(false);
+            if (autoPlayRef.current) {
+              scheduleNextChapter(AUTO_ADVANCE_MS);
+            }
           }
         };
+        setIsSpeaking(true);
         window.speechSynthesis.speak(utter);
       } catch {
         if (autoPlayRef.current && mountedRef.current && speechSessionRef.current === sessionId) {
@@ -854,12 +892,14 @@ export const AppTutorialModal: React.FC<AppTutorialModalProps> = ({
       audio.onplay = () => {
         if (mountedRef.current && speechSessionRef.current === sessionId) {
           setVoiceLoading(false);
+          setIsSpeaking(true);
         }
       };
       audio.onended = () => {
         if (mountedRef.current && speechSessionRef.current === sessionId) {
           audioRef.current = null;
           setVoiceLoading(false);
+          setIsSpeaking(false);
           if (autoPlayRef.current) {
             scheduleNextChapter(AUTO_ADVANCE_AFTER_AUDIO_MS);
           }
@@ -869,6 +909,7 @@ export const AppTutorialModal: React.FC<AppTutorialModalProps> = ({
         if (mountedRef.current && speechSessionRef.current === sessionId) {
           audioRef.current = null;
           setVoiceLoading(false);
+          setIsSpeaking(false);
           if (autoPlayRef.current) {
             scheduleNextChapter(AUTO_ADVANCE_MS);
           }
@@ -879,6 +920,7 @@ export const AppTutorialModal: React.FC<AppTutorialModalProps> = ({
         if (mountedRef.current && speechSessionRef.current === sessionId) {
           audioRef.current = null;
           setVoiceLoading(false);
+          setIsSpeaking(false);
         }
       });
     },
@@ -1070,9 +1112,15 @@ export const AppTutorialModal: React.FC<AppTutorialModalProps> = ({
           <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
-              onClick={() => setVoiceOn((v) => !v)}
-              title="Putar narasi dengan suara Bu Guru"
-              className={`h-8 px-3 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap ${
+              onClick={() => {
+                setVoiceOn((prev) => {
+                  const next = !prev;
+                  if (next) setAvatarVisible(true);
+                  return next;
+                });
+              }}
+              title="Putar narasi suara & tampilkan karakter 3D Bu Guru"
+              className={`h-8 px-3 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
                 voiceOn
                   ? "bg-sky-brand/20 border-sky-brand/60 text-sky-brand"
                   : "bg-panel-alt border-line text-muted hover:text-ink"
@@ -1088,7 +1136,7 @@ export const AppTutorialModal: React.FC<AppTutorialModalProps> = ({
                 <VolumeX className="w-3.5 h-3.5" />
               )}
               <span className="hidden sm:inline">
-                {voiceOn ? (voiceLoading ? "Memuat Suara..." : "Bu Guru Aktif") : "Suara Bu Guru"}
+                {voiceOn ? (voiceLoading ? "Memuat Suara..." : "Bu Guru Aktif") : "Putar Suara Bu Guru"}
               </span>
             </button>
             <button
@@ -1297,6 +1345,47 @@ export const AppTutorialModal: React.FC<AppTutorialModalProps> = ({
             )}
           </div>
         </div>
+        {/* Floating 3D Bu Guru Character (appears automatically when voice narration is active) */}
+        {voiceOn && avatarVisible && (
+          <div className="pointer-events-none fixed sm:absolute right-3 sm:right-5 bottom-[64px] sm:bottom-[58px] z-30 flex flex-col items-end animate-rise">
+            <div className="relative w-[138px] h-[184px] sm:w-[196px] sm:h-[260px]">
+              <ChromaKeyVideoAvatar
+                style="bu_guru"
+                playing={isSpeaking}
+                videoUrlOverride={TUTORIAL_BU_GURU_VIDEO_URL}
+                posterTimeOverride={0}
+              />
+              <button
+                type="button"
+                onClick={() => setAvatarVisible(false)}
+                title="Sembunyikan karakter Bu Guru (suara tetap aktif)"
+                aria-label="Sembunyikan karakter Bu Guru"
+                className="pointer-events-auto absolute top-2 right-1 w-6 h-6 rounded-full bg-[#0a111f]/85 border border-white/20 text-white/80 hover:text-white hover:border-sky-brand grid place-items-center backdrop-blur-sm transition cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+            <div className="pointer-events-auto -mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0a111f]/90 border border-sky-brand/45 shadow-lg text-[10px] sm:text-[11px] font-bold text-sky-200 backdrop-blur-md">
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  isSpeaking ? "bg-lime-brand animate-pulse" : "bg-sky-brand/70"
+                }`}
+              />
+              <span>{voiceLoading ? "Menyiapkan..." : isSpeaking ? "Bu Guru Menjelaskan" : "Bu Guru Siap"}</span>
+            </div>
+          </div>
+        )}
+
+        {voiceOn && !avatarVisible && (
+          <button
+            type="button"
+            onClick={() => setAvatarVisible(true)}
+            className="absolute right-4 bottom-[62px] z-30 h-8 px-3 rounded-full bg-sky-brand/20 hover:bg-sky-brand/30 border border-sky-brand/55 text-[11px] font-bold text-sky-200 inline-flex items-center gap-1.5 backdrop-blur-md shadow-lg transition cursor-pointer"
+          >
+            <Volume2 className="w-3.5 h-3.5" />
+            <span>Tampilkan Bu Guru</span>
+          </button>
+        )}
       </div>
     </div>
   );

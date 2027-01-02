@@ -18,9 +18,13 @@ import {
   SOAL_EXAM_TYPES,
   sdFaseOf,
 } from "../constants";
-import { SoalDifficulty, SoalExamType, SoalParams } from "../types";
+import { SoalDifficulty, SoalExamType, SoalPackage, SoalParams } from "../types";
 import { getTotalSoalCount } from "../utils/soal";
-import { downloadSoalTemplateCsv, downloadSoalTemplateJson } from "../utils/soalTransfer";
+import {
+  downloadSoalTemplateJson,
+  downloadSoalTemplateXls,
+  parseImportedSoalSpreadsheetFile,
+} from "../utils/soalTransfer";
 
 interface SoalGeneratorSectionProps {
   params: SoalParams;
@@ -34,6 +38,7 @@ interface SoalGeneratorSectionProps {
   onSelectExamType: (type: SoalExamType) => void;
   onGenerate: () => void;
   onImportFile: (fileName: string, content: string) => void;
+  onImportPackage?: (pkg: SoalPackage, fileName: string) => void;
 }
 
 const inputCls =
@@ -52,6 +57,7 @@ export const SoalGeneratorSection: React.FC<SoalGeneratorSectionProps> = ({
   onSelectExamType,
   onGenerate,
   onImportFile,
+  onImportPackage,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [showExamGuide, setShowExamGuide] = useState(false);
@@ -535,11 +541,26 @@ export const SoalGeneratorSection: React.FC<SoalGeneratorSectionProps> = ({
             <input
               ref={fileInputRef}
               type="file"
-              accept=".csv,.json,text/csv,application/json"
+              accept=".xlsx,.xls,.json,.csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/json,text/csv"
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (!file) return;
+                const lower = file.name.toLowerCase();
+                if ((lower.endsWith(".xls") || lower.endsWith(".xlsx")) && onImportPackage) {
+                  void parseImportedSoalSpreadsheetFile(file, params)
+                    .then((pkg) => onImportPackage(pkg, file.name))
+                    .catch((err) =>
+                      onImportFile(
+                        file.name,
+                        JSON.stringify({ __error: err instanceof Error ? err.message : "Gagal membaca Excel." })
+                      )
+                    )
+                    .finally(() => {
+                      if (fileInputRef.current) fileInputRef.current.value = "";
+                    });
+                  return;
+                }
                 const reader = new FileReader();
                 reader.onload = () => {
                   onImportFile(file.name, String(reader.result || ""));
@@ -550,11 +571,11 @@ export const SoalGeneratorSection: React.FC<SoalGeneratorSectionProps> = ({
             />
             <button
               type="button"
-              onClick={downloadSoalTemplateCsv}
-              className="h-10 px-4 rounded-full bg-panel-alt border border-line hover:border-sky-brand text-xs font-semibold text-ink inline-flex items-center gap-1.5 transition whitespace-nowrap"
+              onClick={downloadSoalTemplateXls}
+              className="h-10 px-4 rounded-full bg-panel-alt border border-line hover:border-emerald-400 text-xs font-semibold text-emerald-300 inline-flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5 text-sky-brand" />
-              <span>Template CSV (dgn Kunci)</span>
+              <Download className="w-3.5 h-3.5" />
+              <span>Template XLS (dgn Kunci)</span>
             </button>
             <button
               type="button"
@@ -576,7 +597,7 @@ export const SoalGeneratorSection: React.FC<SoalGeneratorSectionProps> = ({
         </div>
 
         <div className="pt-3 border-t border-line text-xs text-muted leading-relaxed">
-          <span className="font-semibold text-ink">Format Kunci Jawaban di Template CSV:</span>{" "}
+          <span className="font-semibold text-ink">Format Kunci Jawaban di Template XLS:</span>{" "}
           PG tunggal tulis huruf (<span className="font-mono text-sky-brand">A</span> /{" "}
           <span className="font-mono text-sky-brand">B</span> /{" "}
           <span className="font-mono text-sky-brand">C</span> /{" "}
