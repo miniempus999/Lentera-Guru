@@ -81,7 +81,7 @@ const TUTORIAL_STATIC_AUDIO_IDS = new Set([
   "admin",
   "export",
 ]);
-const TUTORIAL_AUDIO_VERSION = "20270101b";
+const TUTORIAL_AUDIO_VERSION = "20270102";
 const tutorialAudioBlobCache = new Map<string, string>();
 const tutorialAudioInFlight = new Map<string, Promise<string>>();
 
