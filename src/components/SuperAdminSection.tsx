@@ -69,6 +69,7 @@ import {
   ALLOWED_LOADING_VIDEO_MIMES,
   DEFAULT_BRAND_LOGO_URL,
   DEFAULT_LOADING_VIDEO_URL,
+  DEFAULT_SPLASH_VIDEO_URL,
   MAX_BRAND_LOGO_BYTES,
   MAX_LOADING_VIDEO_BYTES,
   useBrandLogo,
@@ -179,10 +180,16 @@ export const SuperAdminSection: React.FC<SuperAdminSectionProps> = ({
     hasCustomLoadingVideo,
     loadingVideoUpdatedAt,
     loadingVideoUpdatedBy,
+    splashVideoUrl,
+    hasCustomSplashVideo,
+    splashVideoUpdatedAt,
+    splashVideoUpdatedBy,
     uploadLogo,
     resetLogo,
     uploadLoadingVideo,
     resetLoadingVideo,
+    uploadSplashVideo,
+    resetSplashVideo,
   } = useBrandLogo();
   const [activeTab, setActiveTab] = useState<"schools" | "email" | "username" | "logo" | "presence">(
     isSuper ? (authProvider === "google" ? "email" : "username") : authProvider === "google" ? "email" : "username"
@@ -207,6 +214,11 @@ export const SuperAdminSection: React.FC<SuperAdminSectionProps> = ({
   const [resettingVideo, setResettingVideo] = useState(false);
   const [confirmResetVideo, setConfirmResetVideo] = useState(false);
   const videoInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  const [uploadingSplash, setUploadingSplash] = useState(false);
+  const [resettingSplash, setResettingSplash] = useState(false);
+  const [confirmResetSplash, setConfirmResetSplash] = useState(false);
+  const splashInputRef = React.useRef<HTMLInputElement | null>(null);
 
   // Schools registry state (AI keys stay strictly in server Secrets / env)
   const [schools, setSchools] = useState<SchoolRecord[]>([]);
@@ -2483,6 +2495,194 @@ export const SuperAdminSection: React.FC<SuperAdminSectionProps> = ({
                   </p>
                   <p>
                     Video bawaan: <code className="text-ink">{DEFAULT_LOADING_VIDEO_URL}</code>
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className="bg-panel border border-line rounded-2xl p-5 sm:p-6 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2.5 mb-1">
+                  <Film className="w-5 h-5 text-lime-brand shrink-0" />
+                  <h2 className="font-display font-bold text-base sm:text-lg text-white">
+                    Video Pembuka Awal Aplikasi (Hanya Pertama Kali)
+                  </h2>
+                </div>
+                <p className="text-xs sm:text-sm text-muted leading-relaxed max-w-2xl">
+                  Video animasi logo Lentera Guru yang diputar{" "}
+                  <strong>hanya satu kali</strong> saat guru membuka link aplikasi pertama kali
+                  dalam satu sesi. Anda dapat menggantinya dengan video MP4 kustom (maks. 5 MB) yang
+                  otomatis dikompres server, atau mengembalikan ke video bawaan kapan saja.
+                </p>
+              </div>
+              <span
+                className={`self-start shrink-0 px-3 py-1 rounded-full text-[11px] font-bold border ${
+                  hasCustomSplashVideo
+                    ? "bg-lime-brand/12 text-lime-brand border-lime-brand/35"
+                    : "bg-amber-brand/12 text-amber-brand border-amber-brand/35"
+                }`}
+              >
+                {hasCustomSplashVideo ? "Video Kustom Aktif" : "Video Bawaan Aktif"}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Splash Preview */}
+              <div className="lg:col-span-5 space-y-3">
+                <div className="w-full max-w-[340px] aspect-square mx-auto lg:mx-0 rounded-2xl border border-amber-400/25 bg-[#1c060a] overflow-hidden shadow-lg grid place-items-center">
+                  <video
+                    key={splashVideoUrl}
+                    src={splashVideoUrl}
+                    poster="/assets/lentera-logo-boot.webp"
+                    controls
+                    muted
+                    loop
+                    playsInline
+                    preload="metadata"
+                    className="w-full h-full object-contain bg-[#1c060a]"
+                  />
+                </div>
+                {hasCustomSplashVideo && (splashVideoUpdatedAt || splashVideoUpdatedBy) && (
+                  <div className="text-[11px] text-muted space-y-0.5">
+                    {splashVideoUpdatedBy && (
+                      <div>
+                        Diunggah oleh:{" "}
+                        <span className="text-ink font-medium">{splashVideoUpdatedBy}</span>
+                      </div>
+                    )}
+                    {splashVideoUpdatedAt && (
+                      <div>
+                        Terakhir diubah:{" "}
+                        <span className="text-ink font-medium">
+                          {new Date(splashVideoUpdatedAt).toLocaleString("id-ID")}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Actions & Guidelines */}
+              <div className="lg:col-span-7 space-y-5">
+                <div className="flex flex-wrap items-center gap-3">
+                  <input
+                    ref={splashInputRef}
+                    type="file"
+                    accept="video/mp4"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      if (!ALLOWED_LOADING_VIDEO_MIMES.has(file.type)) {
+                        onNotify("Format tidak didukung. Gunakan file video MP4.", "error");
+                        return;
+                      }
+                      if (file.size <= 0 || file.size > MAX_LOADING_VIDEO_BYTES) {
+                        onNotify("Ukuran video MP4 maksimal 5 MB.", "error");
+                        return;
+                      }
+                      setUploadingSplash(true);
+                      try {
+                        const token = await getAuthToken();
+                        if (!token) throw new Error("Sesi login berakhir. Silakan masuk ulang.");
+                        const msg = await uploadSplashVideo(token, file);
+                        setConfirmResetSplash(false);
+                        onNotify(msg, "success");
+                      } catch (err) {
+                        onNotify(
+                          err instanceof Error
+                            ? err.message
+                            : "Gagal mengunggah video pembuka awal.",
+                          "error"
+                        );
+                      } finally {
+                        setUploadingSplash(false);
+                      }
+                    }}
+                  />
+
+                  <button
+                    type="button"
+                    disabled={uploadingSplash || resettingSplash}
+                    onClick={() => splashInputRef.current?.click()}
+                    className="h-11 px-5 rounded-xl bg-lime-brand hover:bg-lime-300 text-obsidian text-sm font-bold inline-flex items-center gap-2 transition disabled:opacity-60 cursor-pointer"
+                  >
+                    {uploadingSplash ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Upload className="w-4 h-4" />
+                    )}
+                    {uploadingSplash ? "Mengompres & Mengunggah..." : "Upload Video Pembuka MP4"}
+                  </button>
+
+                  {hasCustomSplashVideo && !confirmResetSplash && (
+                    <button
+                      type="button"
+                      disabled={uploadingSplash || resettingSplash}
+                      onClick={() => setConfirmResetSplash(true)}
+                      className="h-11 px-4 rounded-xl bg-panel-alt border border-line hover:border-amber-brand hover:text-amber-brand text-ink text-sm font-semibold inline-flex items-center gap-2 transition disabled:opacity-60 cursor-pointer"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                      Kembali Semula
+                    </button>
+                  )}
+
+                  {hasCustomSplashVideo && confirmResetSplash && (
+                    <div className="inline-flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={resettingSplash}
+                        onClick={async () => {
+                          setResettingSplash(true);
+                          try {
+                            const token = await getAuthToken();
+                            if (!token) throw new Error("Sesi login berakhir. Silakan masuk ulang.");
+                            const msg = await resetSplashVideo(token);
+                            setConfirmResetSplash(false);
+                            onNotify(msg, "success");
+                          } catch (err) {
+                            onNotify(
+                              err instanceof Error
+                                ? err.message
+                                : "Gagal mengembalikan video pembuka awal bawaan.",
+                              "error"
+                            );
+                          } finally {
+                            setResettingSplash(false);
+                          }
+                        }}
+                        className="h-11 px-4 rounded-xl bg-danger hover:bg-rose-600 text-white text-sm font-bold inline-flex items-center gap-2 transition disabled:opacity-60 cursor-pointer"
+                      >
+                        {resettingSplash ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <RotateCcw className="w-4 h-4" />
+                        )}
+                        Ya, Kembali Semula
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmResetSplash(false)}
+                        className="h-11 px-4 rounded-xl bg-panel-alt border border-line text-muted hover:text-ink text-sm font-semibold transition cursor-pointer"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-xl bg-sky-500/8 border border-sky-500/25 p-3.5 text-xs text-muted leading-relaxed space-y-1">
+                  <div className="font-semibold text-sky-brand">Tips &amp; Catatan</div>
+                  <p>
+                    Video <strong>hanya muncul sekali</strong> saat pembukaan pertama tiap sesi,
+                    otomatis dilewati pada tautan ujian CBT siswa, dan dilengkapi tombol{" "}
+                    <strong>Lewati</strong>.
+                  </p>
+                  <p>
+                    Video bawaan: <code className="text-ink">{DEFAULT_SPLASH_VIDEO_URL}</code>
                   </p>
                 </div>
               </div>

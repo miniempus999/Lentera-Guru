@@ -14,9 +14,30 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Cormorant+Garamond:ital,wght@0,600;1,500;1,600;1,700&family=Unbounded:wght@500;700;800&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+    <style>
+      @keyframes lgBootPulse {
+        0%, 100% { transform: scale(1); filter: drop-shadow(0 0 14px rgba(251, 191, 36, 0.35)); opacity: 0.92; }
+        50% { transform: scale(1.045); filter: drop-shadow(0 0 28px rgba(251, 191, 36, 0.72)); opacity: 1; }
+      }
+    </style>
   </head>
-  <body>
-    <div id="root"></div>
+  <body style="margin:0;background:#060d1e;">
+    <div id="root">
+      <div
+        id="lentera-boot-splash"
+        style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#060d1e;color:#cbd5e1;font-family:Manrope,system-ui,-apple-system,sans-serif;"
+      >
+        <img
+          src="/assets/lentera-logo-boot.webp"
+          alt="Lentera Guru"
+          width="88"
+          height="88"
+          style="width:88px;height:88px;object-fit:contain;border-radius:18px;animation:lgBootPulse 1.8s ease-in-out infinite;"
+        />
+        <div style="font-size:15px;font-weight:800;letter-spacing:0.04em;color:#f8fafc;">LENTERA GURU</div>
+        <div style="font-size:12px;color:#94a3b8;">Memuat aplikasi...</div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

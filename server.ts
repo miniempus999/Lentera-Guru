@@ -123,8 +123,10 @@ const PRESENCE_PERSIST_THROTTLE_MS = 20_000;
 const PRESENCE_MAX_ENTRIES = 500;
 const BRAND_SETTINGS_FILE = path.join(DATA_DIR, "brand_settings.json");
 const BRAND_LOADING_SETTINGS_FILE = path.join(DATA_DIR, "brand_loading_settings.json");
+const BRAND_SPLASH_SETTINGS_FILE = path.join(DATA_DIR, "brand_splash_settings.json");
 const DEFAULT_BRAND_LOGO_URL = "/assets/aistudio/logo-lentera-persegi-ukir_82680b5e.png";
 const DEFAULT_LOADING_VIDEO_URL = "/assets/aistudio/loading-kucing_dabe81b8.mp4";
+const DEFAULT_SPLASH_VIDEO_URL = "/assets/lentera-splash-default.mp4";
 const MAX_BRAND_LOGO_BYTES = 2 * 1024 * 1024;
 const MAX_LOADING_VIDEO_BYTES = 5 * 1024 * 1024;
 const BRAND_LOGO_EXTENSIONS = ["png", "jpg", "webp"] as const;
@@ -3493,6 +3495,225 @@ app.delete("/api/admin/brand/loading-video", requireSuperAdmin, (_req, res) => {
     res.status(500).json({
       ok: false,
       error: "Gagal mengembalikan video loading bawaan.",
+    });
+  }
+});
+
+function resolveBrandSplashVideoFile(): string {
+  const filePath = path.resolve(DATA_DIR, "brand_splash.mp4");
+  if (!filePath.startsWith(DATA_DIR + path.sep)) {
+    throw new Error("Path video pembuka tidak valid.");
+  }
+  return filePath;
+}
+
+function loadBrandSplashVideoSettings(): BrandLoadingVideoSettings | null {
+  try {
+    if (!fs.existsSync(BRAND_SPLASH_SETTINGS_FILE)) return null;
+    const filePath = resolveBrandSplashVideoFile();
+    if (!fs.existsSync(filePath)) return null;
+    const raw = JSON.parse(fs.readFileSync(BRAND_SPLASH_SETTINGS_FILE, "utf-8"));
+    return {
+      updatedAt: typeof raw?.updatedAt === "string" ? raw.updatedAt : "",
+      updatedAtMs:
+        typeof raw?.updatedAtMs === "number" && Number.isFinite(raw.updatedAtMs)
+          ? Math.floor(raw.updatedAtMs)
+          : Date.now(),
+      updatedBy: typeof raw?.updatedBy === "string" ? raw.updatedBy : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+function compressSplashVideoMp4(inputPath: string, outputPath: string): boolean {
+  try {
+    execFileSync(
+      "ffmpeg",
+      [
+        "-y",
+        "-loglevel",
+        "error",
+        "-i",
+        inputPath,
+        "-an",
+        "-vf",
+        "scale='min(720,iw)':-2",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "30",
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "+faststart",
+        outputPath,
+      ],
+      { stdio: "ignore", timeout: 45_000 }
+    );
+    return fs.existsSync(outputPath) && fs.statSync(outputPath).size > 1000;
+  } catch {
+    return false;
+  }
+}
+
+// Public: Fetch first-time-only app opening splash video metadata
+app.get("/api/brand/splash-video", (_req, res) => {
+  const settings = loadBrandSplashVideoSettings();
+  if (!settings) {
+    res.json({
+      ok: true,
+      hasCustomVideo: false,
+      videoUrl: DEFAULT_SPLASH_VIDEO_URL,
+      updatedAt: "",
+      updatedBy: "",
+    });
+    return;
+  }
+  res.json({
+    ok: true,
+    hasCustomVideo: true,
+    videoUrl: `/api/brand/splash-video/file?v=${settings.updatedAtMs}`,
+    updatedAt: settings.updatedAt,
+    updatedBy: settings.updatedBy,
+  });
+});
+
+// Public: Stream first-time-only app opening splash MP4
+app.get("/api/brand/splash-video/file", (_req, res) => {
+  const settings = loadBrandSplashVideoSettings();
+  if (!settings) {
+    res.redirect(302, DEFAULT_SPLASH_VIDEO_URL);
+    return;
+  }
+  const filePath = resolveBrandSplashVideoFile();
+  res.setHeader("Content-Type", "video/mp4");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Cache-Control", "public, max-age=86400");
+  res.sendFile(filePath);
+});
+
+// SuperAdmin: Upload or replace the optional first-time opening splash MP4 (max 5 MB, auto-compressed)
+app.post("/api/admin/brand/splash-video", requireSuperAdmin, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const rawDataUrl = typeof req.body?.dataUrl === "string" ? req.body.dataUrl.trim() : "";
+  const match = rawDataUrl.match(/^data:video\/mp4;base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!match) {
+    res.status(400).json({
+      ok: false,
+      error: "Format file tidak valid. Gunakan video MP4.",
+    });
+    return;
+  }
+
+  let buffer: Buffer;
+  try {
+    buffer = Buffer.from(match[1].replace(/\s+/g, ""), "base64");
+  } catch {
+    res.status(400).json({ ok: false, error: "Data video tidak dapat dibaca." });
+    return;
+  }
+
+  if (buffer.length === 0 || buffer.length > MAX_LOADING_VIDEO_BYTES) {
+    res.status(400).json({
+      ok: false,
+      error: "Ukuran video MP4 maksimal 5 MB.",
+    });
+    return;
+  }
+
+  if (!isValidMp4Buffer(buffer)) {
+    res.status(400).json({
+      ok: false,
+      error: "Isi file bukan video MP4 yang valid.",
+    });
+    return;
+  }
+
+  let tmpInPath = "";
+  let tmpOutPath = "";
+  try {
+    ensureDataDir();
+    const targetPath = resolveBrandSplashVideoFile();
+    tmpInPath = `${targetPath}.in.tmp`;
+    tmpOutPath = `${targetPath}.out.tmp`;
+    fs.writeFileSync(tmpInPath, buffer, { mode: 0o600 });
+
+    const compressed = compressSplashVideoMp4(tmpInPath, tmpOutPath);
+    const chosenSize = compressed ? fs.statSync(tmpOutPath).size : buffer.length;
+    if (compressed && chosenSize < buffer.length) {
+      fs.renameSync(tmpOutPath, targetPath);
+    } else {
+      fs.renameSync(tmpInPath, targetPath);
+      tmpInPath = "";
+    }
+
+    const finalSizeKb = Math.max(1, Math.round(fs.statSync(targetPath).size / 1024));
+    const origSizeKb = Math.max(1, Math.round(buffer.length / 1024));
+
+    const nowMs = Date.now();
+    const settings: BrandLoadingVideoSettings = {
+      updatedAt: new Date(nowMs).toISOString(),
+      updatedAtMs: nowMs,
+      updatedBy: authUser.email || authUser.username || authUser.uid,
+    };
+    const tmpMetaPath = `${BRAND_SPLASH_SETTINGS_FILE}.tmp`;
+    fs.writeFileSync(tmpMetaPath, JSON.stringify(settings, null, 2), {
+      encoding: "utf-8",
+      mode: 0o600,
+    });
+    fs.renameSync(tmpMetaPath, BRAND_SPLASH_SETTINGS_FILE);
+
+    res.json({
+      ok: true,
+      hasCustomVideo: true,
+      videoUrl: `/api/brand/splash-video/file?v=${settings.updatedAtMs}`,
+      updatedAt: settings.updatedAt,
+      updatedBy: settings.updatedBy,
+      message:
+        finalSizeKb < origSizeKb
+          ? `Video pembuka berhasil disimpan & dikompres (${origSizeKb} KB → ${finalSizeKb} KB).`
+          : `Video pembuka berhasil disimpan (${finalSizeKb} KB).`,
+    });
+  } catch {
+    res.status(500).json({
+      ok: false,
+      error: "Gagal menyimpan file video pembuka di server.",
+    });
+  } finally {
+    try {
+      if (tmpInPath && fs.existsSync(tmpInPath)) fs.unlinkSync(tmpInPath);
+    } catch {
+      // ignore cleanup error
+    }
+    try {
+      if (tmpOutPath && fs.existsSync(tmpOutPath)) fs.unlinkSync(tmpOutPath);
+    } catch {
+      // ignore cleanup error
+    }
+  }
+});
+
+// SuperAdmin: Remove custom first-time opening splash MP4 (reverts to default Lentera Guru splash video)
+app.delete("/api/admin/brand/splash-video", requireSuperAdmin, (_req, res) => {
+  try {
+    const filePath = resolveBrandSplashVideoFile();
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    if (fs.existsSync(BRAND_SPLASH_SETTINGS_FILE)) fs.unlinkSync(BRAND_SPLASH_SETTINGS_FILE);
+    res.json({
+      ok: true,
+      hasCustomVideo: false,
+      videoUrl: DEFAULT_SPLASH_VIDEO_URL,
+      updatedAt: "",
+      updatedBy: "",
+      message: "Video pembuka awal dikembalikan ke bawaan Lentera Guru.",
+    });
+  } catch {
+    res.status(500).json({
+      ok: false,
+      error: "Gagal mengembalikan video pembuka awal bawaan.",
     });
   }
 });
