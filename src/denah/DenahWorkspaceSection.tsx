@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   BarChart3,
   BookOpen,
   BookOpenCheck,
@@ -29,6 +32,7 @@ import {
   Tag,
   Trash2,
   Trees,
+  Truck,
   UserCheck,
   ZoomIn,
   ZoomOut,
@@ -262,6 +266,92 @@ export const DenahWorkspaceSection: React.FC<DenahWorkspaceSectionProps> = ({
         : null,
     [campusItems, selectedCampusItemId]
   );
+
+  const [widthDraft, setWidthDraft] = useState("");
+  const [depthDraft, setDepthDraft] = useState("");
+
+  useEffect(() => {
+    if (!selectedCampusItem) {
+      setWidthDraft("");
+      setDepthDraft("");
+      return;
+    }
+    setWidthDraft(Number(selectedCampusItem.width.toFixed(2)).toString());
+    setDepthDraft(Number(selectedCampusItem.depth.toFixed(2)).toString());
+  }, [selectedCampusItem?.id, selectedCampusItem?.width, selectedCampusItem?.depth]);
+
+  const applyDimensionValue = (field: "width" | "depth", raw: string, commit: boolean) => {
+    if (!selectedCampusItem) return;
+    const minVal = field === "width" ? 0.6 : 0.4;
+    const maxVal = field === "width" ? 22 : 18;
+    const normalized = raw.replace(",", ".");
+    if (field === "width") setWidthDraft(raw);
+    else setDepthDraft(raw);
+
+    const parsed = parseFloat(normalized);
+    if (!Number.isFinite(parsed)) {
+      if (commit) {
+        const fallback = field === "width" ? selectedCampusItem.width : selectedCampusItem.depth;
+        if (field === "width") setWidthDraft(Number(fallback.toFixed(2)).toString());
+        else setDepthDraft(Number(fallback.toFixed(2)).toString());
+      }
+      return;
+    }
+
+    const clamped = Math.round(Math.max(minVal, Math.min(maxVal, parsed)) * 100) / 100;
+    if (commit || (parsed >= minVal && parsed <= maxVal)) {
+      setCampusItems((prev) =>
+        prev.map((c) => (c.id === selectedCampusItem.id ? { ...c, [field]: clamped } : c))
+      );
+      if (commit) {
+        if (field === "width") setWidthDraft(clamped.toString());
+        else setDepthDraft(clamped.toString());
+      }
+    }
+  };
+
+  const nudgeSelectedCampusItem = (dx: number, dz: number) => {
+    if (!selectedCampusItemId) return;
+    setCampusItems((prev) =>
+      prev.map((c) => {
+        if (c.id !== selectedCampusItemId) return c;
+        const nextX = Math.round(Math.max(-30, Math.min(28, c.x + dx)) * 100) / 100;
+        const nextZ = Math.round(Math.max(-20, Math.min(20, c.z + dz)) * 100) / 100;
+        return { ...c, x: nextX, z: nextZ };
+      })
+    );
+  };
+
+  useEffect(() => {
+    if (!layoutMode || !selectedCampusItemId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
+        return;
+      }
+      const step = e.shiftKey ? 0.02 : 0.1;
+      let dx = 0;
+      let dz = 0;
+      if (e.key === "ArrowLeft") dx = -step;
+      else if (e.key === "ArrowRight") dx = step;
+      else if (e.key === "ArrowUp") dz = -step;
+      else if (e.key === "ArrowDown") dz = step;
+      else return;
+
+      e.preventDefault();
+      setCampusItems((prev) =>
+        prev.map((c) => {
+          if (c.id !== selectedCampusItemId) return c;
+          const nextX = Math.round(Math.max(-30, Math.min(28, c.x + dx)) * 100) / 100;
+          const nextZ = Math.round(Math.max(-20, Math.min(20, c.z + dz)) * 100) / 100;
+          return { ...c, x: nextX, z: nextZ };
+        })
+      );
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [layoutMode, selectedCampusItemId]);
 
   // Sync primary school name & NPSN from LENTERA-GURU identity automatically
   const syncedSchools = useMemo(() => {
@@ -657,10 +747,10 @@ export const DenahWorkspaceSection: React.FC<DenahWorkspaceSectionProps> = ({
                         type="range"
                         min={0.6}
                         max={22}
-                        step={0.2}
+                        step={0.1}
                         value={selectedCampusItem.width}
                         onChange={(e) => {
-                          const nextW = Number(e.target.value);
+                          const nextW = Math.round(Number(e.target.value) * 100) / 100;
                           setCampusItems((prev) =>
                             prev.map((c) =>
                               c.id === selectedCampusItem.id
@@ -669,10 +759,27 @@ export const DenahWorkspaceSection: React.FC<DenahWorkspaceSectionProps> = ({
                             )
                           );
                         }}
-                        className="w-20 accent-[#385747]"
+                        className="w-16 sm:w-20 accent-[#385747]"
                       />
-                      <span className="font-mono text-[10px] w-8 text-right">
-                        {selectedCampusItem.width.toFixed(1)}m
+                      <span className="inline-flex items-center rounded border border-[#dfd8ca] bg-[#faf7f0] px-1">
+                        <input
+                          type="number"
+                          min={0.6}
+                          max={22}
+                          step={0.1}
+                          value={widthDraft}
+                          onChange={(e) => applyDimensionValue("width", e.target.value, false)}
+                          onBlur={(e) => applyDimensionValue("width", e.target.value, true)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              applyDimensionValue("width", (e.target as HTMLInputElement).value, true);
+                              (e.target as HTMLInputElement).blur();
+                            }
+                          }}
+                          aria-label="Ketik panjang bangunan dalam meter"
+                          className="w-12 bg-transparent py-0.5 text-right font-mono text-[11px] font-semibold text-[#1e2230] focus:outline-none"
+                        />
+                        <span className="font-mono text-[10px] text-[#5c554b] pl-0.5">m</span>
                       </span>
                     </label>
                     <label className="inline-flex items-center gap-1.5 rounded-md border border-[#cfc8b8] bg-white px-2 py-1 text-[11px] font-medium text-[#1e2230]">
@@ -681,10 +788,10 @@ export const DenahWorkspaceSection: React.FC<DenahWorkspaceSectionProps> = ({
                         type="range"
                         min={0.4}
                         max={18}
-                        step={0.2}
+                        step={0.1}
                         value={selectedCampusItem.depth}
                         onChange={(e) => {
-                          const nextD = Number(e.target.value);
+                          const nextD = Math.round(Number(e.target.value) * 100) / 100;
                           setCampusItems((prev) =>
                             prev.map((c) =>
                               c.id === selectedCampusItem.id
@@ -693,12 +800,67 @@ export const DenahWorkspaceSection: React.FC<DenahWorkspaceSectionProps> = ({
                             )
                           );
                         }}
-                        className="w-20 accent-[#385747]"
+                        className="w-16 sm:w-20 accent-[#385747]"
                       />
-                      <span className="font-mono text-[10px] w-8 text-right">
-                        {selectedCampusItem.depth.toFixed(1)}m
+                      <span className="inline-flex items-center rounded border border-[#dfd8ca] bg-[#faf7f0] px-1">
+                        <input
+                          type="number"
+                          min={0.4}
+                          max={18}
+                          step={0.1}
+                          value={depthDraft}
+                          onChange={(e) => applyDimensionValue("depth", e.target.value, false)}
+                          onBlur={(e) => applyDimensionValue("depth", e.target.value, true)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              applyDimensionValue("depth", (e.target as HTMLInputElement).value, true);
+                              (e.target as HTMLInputElement).blur();
+                            }
+                          }}
+                          aria-label="Ketik lebar bangunan dalam meter"
+                          className="w-12 bg-transparent py-0.5 text-right font-mono text-[11px] font-semibold text-[#1e2230] focus:outline-none"
+                        />
+                        <span className="font-mono text-[10px] text-[#5c554b] pl-0.5">m</span>
                       </span>
                     </label>
+                    <div
+                      className="inline-flex items-center gap-0.5 rounded-md border border-[#cfc8b8] bg-white px-1 py-0.5"
+                      title="Geser halus 0.1m (panah keyboard, tahan Shift = 0.02m)"
+                      aria-label="Geser halus posisi bangunan"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => nudgeSelectedCampusItem(-0.1, 0)}
+                        aria-label="Geser kiri sedikit"
+                        className="rounded p-1 text-[#1e2230] hover:bg-[#f3efe6]"
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => nudgeSelectedCampusItem(0, -0.1)}
+                        aria-label="Geser atas sedikit"
+                        className="rounded p-1 text-[#1e2230] hover:bg-[#f3efe6]"
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => nudgeSelectedCampusItem(0, 0.1)}
+                        aria-label="Geser bawah sedikit"
+                        className="rounded p-1 text-[#1e2230] hover:bg-[#f3efe6]"
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => nudgeSelectedCampusItem(0.1, 0)}
+                        aria-label="Geser kanan sedikit"
+                        className="rounded p-1 text-[#1e2230] hover:bg-[#f3efe6]"
+                      >
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                     <button
                       type="button"
                       onClick={() =>
@@ -793,6 +955,19 @@ export const DenahWorkspaceSection: React.FC<DenahWorkspaceSectionProps> = ({
                     >
                       <Trees className="h-3.5 w-3.5" />
                       + Bangunan / Taman
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLayoutMode(false);
+                        officeRef.current?.summonMbg();
+                        onNotify?.("Mobil MBG sedang menuju gerbang sekolah!");
+                      }}
+                      title="Panggil & arahkan kamera ke Mobil MBG (Makan Bergizi Gratis)"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#059669] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#047857] whitespace-nowrap transition"
+                    >
+                      <Truck className="h-3.5 w-3.5" />
+                      Mobil MBG
                     </button>
                   </div>
 

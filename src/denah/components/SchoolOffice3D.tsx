@@ -33,6 +33,7 @@ export interface SchoolOffice3DHandle {
   startCampusTour: () => void;
   stopCampusTour: () => void;
   nextTourStop: () => void;
+  summonMbg: () => void;
 }
 
 interface SchoolOffice3DProps {
@@ -434,6 +435,7 @@ export const SchoolOffice3D = React.forwardRef<SchoolOffice3DHandle, SchoolOffic
       startCampusTour: () => void;
       stopCampusTour: () => void;
       nextTourStop: () => void;
+      summonMbg: () => void;
     } | null>(null);
     const didMountRebuildRef = useRef(false);
 
@@ -504,6 +506,13 @@ export const SchoolOffice3D = React.forwardRef<SchoolOffice3DHandle, SchoolOffic
       },
       nextTourStop: () => {
         sceneApiRef.current?.nextTourStop();
+      },
+      summonMbg: () => {
+        const api = sceneApiRef.current;
+        if (!api) return;
+        api.stopCampusTour();
+        propsRef.current.onExitFollow();
+        api.summonMbg();
       },
     }));
 
@@ -1429,6 +1438,431 @@ export const SchoolOffice3D = React.forwardRef<SchoolOffice3DHandle, SchoolOffic
         sceneryGroup.add(vg);
         roadVehicles.push({ group: vg, speed: vs.speed, dir: vs.dir });
       }
+
+      // 1b) Mobil MBG (Makan Bergizi Gratis) — composite delivery box truck arriving through the school gate
+      const mbgTexList: THREE.CanvasTexture[] = [];
+      const drawMbgSideLivery = (mirror: boolean) => {
+        const c = document.createElement('canvas');
+        c.width = 512;
+        c.height = 256;
+        const ctx = c.getContext('2d');
+        if (ctx) {
+          ctx.fillStyle = '#fdfefe';
+          ctx.fillRect(0, 0, c.width, c.height);
+
+          // Diagonal emerald & sky accent stripes
+          ctx.fillStyle = '#0ea5e9';
+          ctx.beginPath();
+          ctx.moveTo(0, 198);
+          ctx.lineTo(512, 168);
+          ctx.lineTo(512, 256);
+          ctx.lineTo(0, 256);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = '#10b981';
+          ctx.beginPath();
+          ctx.moveTo(0, 214);
+          ctx.lineTo(512, 188);
+          ctx.lineTo(512, 256);
+          ctx.lineTo(0, 256);
+          ctx.closePath();
+          ctx.fill();
+
+          // Top emerald header band
+          ctx.fillStyle = '#047857';
+          ctx.fillRect(0, 0, 512, 26);
+
+          // Rounded bowl/leaf meal badge on left
+          const cx = mirror ? 426 : 86;
+          const cy = 108;
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(cx, cy, 52, 0, Math.PI * 2);
+          ctx.fillStyle = '#ecfdf5';
+          ctx.fill();
+          ctx.lineWidth = 6;
+          ctx.strokeStyle = '#10b981';
+          ctx.stroke();
+          // Bowl
+          ctx.fillStyle = '#0284c7';
+          ctx.beginPath();
+          ctx.arc(cx, cy + 4, 30, 0, Math.PI, false);
+          ctx.closePath();
+          ctx.fill();
+          // Rice dome + veggies
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(cx - 6, cy + 2, 14, Math.PI, 0, false);
+          ctx.fill();
+          ctx.fillStyle = '#f59e0b';
+          ctx.beginPath();
+          ctx.arc(cx + 12, cy - 2, 8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#22c55e';
+          ctx.beginPath();
+          ctx.ellipse(cx + 10, cy - 22, 11, 6, -0.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          // Crisp MBG typography
+          ctx.fillStyle = '#0f172a';
+          ctx.textAlign = mirror ? 'right' : 'left';
+          const tx = mirror ? 356 : 156;
+          ctx.font = '900 58px system-ui, -apple-system, sans-serif';
+          ctx.fillText('MBG', tx, 94);
+          ctx.fillStyle = '#047857';
+          ctx.font = '800 22px system-ui, -apple-system, sans-serif';
+          ctx.fillText('MAKAN BERGIZI', tx, 126);
+          ctx.fillText('GRATIS', tx, 152);
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '700 18px system-ui, -apple-system, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('PROGRAM SEKOLAH SEHAT', 256, 232);
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        mbgTexList.push(tex);
+        return tex;
+      };
+
+      const makeMbgBannerTex = (text: string, bg: string, fg: string) => {
+        const c = document.createElement('canvas');
+        c.width = 512;
+        c.height = 112;
+        const ctx = c.getContext('2d');
+        if (ctx) {
+          ctx.clearRect(0, 0, c.width, c.height);
+          ctx.fillStyle = bg;
+          ctx.beginPath();
+          ctx.roundRect(10, 14, 492, 84, 42);
+          ctx.fill();
+          ctx.lineWidth = 5;
+          ctx.strokeStyle = '#ffffff';
+          ctx.stroke();
+          ctx.fillStyle = fg;
+          ctx.font = '800 32px system-ui, -apple-system, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(text, 256, 56);
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        mbgTexList.push(tex);
+        return tex;
+      };
+
+      const mbgSideTexA = drawMbgSideLivery(false);
+      const mbgSideTexB = drawMbgSideLivery(true);
+      const mbgBannerDriveTex = makeMbgBannerTex('MBG · Makan Bergizi Gratis', '#0284c7', '#ffffff');
+      const mbgBannerArriveTex = makeMbgBannerTex('MBG Tiba! Antar Makanan', '#059669', '#ffffff');
+
+      const mbgWhiteMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3, metalness: 0.08 }),
+      );
+      const mbgEmeraldMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x059669, roughness: 0.34, metalness: 0.12 }),
+      );
+      const mbgSkyMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.36, metalness: 0.12 }),
+      );
+      const mbgChassisMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x26303d, roughness: 0.58, metalness: 0.32 }),
+      );
+      const mbgRimMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.24, metalness: 0.68 }),
+      );
+      const mbgBeaconMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xfbbf24,
+          emissive: 0xf59e0b,
+          emissiveIntensity: 0.4,
+          roughness: 0.2,
+          toneMapped: false,
+        }),
+      );
+      const mbgRearDoorMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.38, metalness: 0.14 }),
+      );
+      const mbgLiveryMatL = trackMat(
+        new THREE.MeshStandardMaterial({ map: mbgSideTexA, roughness: 0.36, metalness: 0.04 }),
+      );
+      const mbgLiveryMatR = trackMat(
+        new THREE.MeshStandardMaterial({ map: mbgSideTexB, roughness: 0.36, metalness: 0.04 }),
+      );
+
+      // Local forward is +X, bottom of tires sits at y = 0
+      const mbgTruck = new THREE.Group();
+      mbgTruck.name = 'mobil_mbg';
+
+      // Chassis frame & bumpers
+      const mbgChassis = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.55, 0.22, 1.56)), mbgChassisMat);
+      mbgChassis.position.set(0, 0.4, 0);
+      mbgChassis.castShadow = true;
+      mbgTruck.add(mbgChassis);
+      const mbgFrontBumper = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.26, 1.72)), mbgChassisMat);
+      mbgFrontBumper.position.set(2.3, 0.44, 0);
+      const mbgRearBumper = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.16, 0.22, 1.72)), mbgChassisMat);
+      mbgRearBumper.position.set(-2.32, 0.42, 0);
+      mbgTruck.add(mbgFrontBumper, mbgRearBumper);
+
+      // Cab (+X front)
+      const mbgCab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.42, 1.18, 1.62)), mbgWhiteMat);
+      mbgCab.position.set(1.52, 1.09, 0);
+      mbgCab.castShadow = true;
+      mbgTruck.add(mbgCab);
+      const mbgCabStripe = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.45, 0.14, 1.65)), mbgSkyMat);
+      mbgCabStripe.position.set(1.52, 0.72, 0);
+      const mbgCabRoof = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.3, 0.14, 1.56)), mbgEmeraldMat);
+      mbgCabRoof.position.set(1.48, 1.72, 0);
+      mbgTruck.add(mbgCabStripe, mbgCabRoof);
+
+      // Windshield + side windows + mirrors + grille
+      const mbgWindshield = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 0.56, 1.38)), carGlassMat);
+      mbgWindshield.position.set(2.21, 1.28, 0);
+      mbgTruck.add(mbgWindshield);
+      for (const sz of [-0.82, 0.82]) {
+        const sw = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 0.46, 0.06)), carGlassMat);
+        sw.position.set(1.68, 1.26, sz);
+        const mir = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 0.24, 0.14)), mbgChassisMat);
+        mir.position.set(2.04, 1.24, sz * 1.15);
+        mbgTruck.add(sw, mir);
+      }
+      const mbgGrille = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 0.3, 0.92)), mbgChassisMat);
+      mbgGrille.position.set(2.24, 0.74, 0);
+      mbgTruck.add(mbgGrille);
+
+      // Amber roof beacon lights
+      for (const bz of [-0.36, 0.36]) {
+        const beacon = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.09, 0.11, 0.14, 10)), mbgBeaconMat);
+        beacon.position.set(1.6, 1.85, bz);
+        mbgTruck.add(beacon);
+      }
+
+      // Cargo insulated box (-X rear) with custom side livery panels
+      const mbgBoxW = 1.76;
+      const mbgBoxH = 1.72;
+      const mbgBoxL = 2.95;
+      const mbgBoxCenterX = -0.76;
+      const mbgBox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(mbgBoxL, mbgBoxH, mbgBoxW)), mbgWhiteMat);
+      mbgBox.position.set(mbgBoxCenterX, 0.52 + mbgBoxH / 2, 0);
+      mbgBox.castShadow = true;
+      mbgBox.receiveShadow = true;
+      mbgTruck.add(mbgBox);
+
+      const mbgRoofTrim = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(mbgBoxL + 0.06, 0.12, mbgBoxW + 0.06)),
+        mbgEmeraldMat,
+      );
+      mbgRoofTrim.position.set(mbgBoxCenterX, 0.52 + mbgBoxH + 0.04, 0);
+      mbgTruck.add(mbgRoofTrim);
+
+      // Dark cargo interior recess visible when rear doors swing open
+      const mbgInterior = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.12, mbgBoxH - 0.18, mbgBoxW - 0.18)),
+        mbgChassisMat,
+      );
+      mbgInterior.position.set(mbgBoxCenterX - mbgBoxL / 2 + 0.04, 0.52 + mbgBoxH / 2, 0);
+      mbgTruck.add(mbgInterior);
+
+      // Side Livery Decals (+Z and -Z faces)
+      const liveryGeo = trackGeo(new THREE.PlaneGeometry(mbgBoxL - 0.06, mbgBoxH - 0.06));
+      const livPosZ = new THREE.Mesh(liveryGeo, mbgLiveryMatL);
+      livPosZ.position.set(mbgBoxCenterX, 0.52 + mbgBoxH / 2, mbgBoxW / 2 + 0.012);
+      const livNegZ = new THREE.Mesh(liveryGeo, mbgLiveryMatR);
+      livNegZ.rotation.y = Math.PI;
+      livNegZ.position.set(mbgBoxCenterX, 0.52 + mbgBoxH / 2, -mbgBoxW / 2 - 0.012);
+      mbgTruck.add(livPosZ, livNegZ);
+
+      // Hinged Rear Cargo Doors (left & right pivot at outer edges)
+      const mbgDoorW = mbgBoxW / 2 - 0.05;
+      const mbgDoorGeo = trackGeo(new THREE.BoxGeometry(0.08, mbgBoxH - 0.14, mbgDoorW));
+      const mbgDoorStripeGeo = trackGeo(new THREE.BoxGeometry(0.1, 0.18, mbgDoorW - 0.06));
+      const mbgDoorLeftPivot = new THREE.Group();
+      mbgDoorLeftPivot.position.set(mbgBoxCenterX - mbgBoxL / 2, 0.52 + mbgBoxH / 2, -mbgBoxW / 2 + 0.04);
+      const mbgDoorLeft = new THREE.Mesh(mbgDoorGeo, mbgRearDoorMat);
+      mbgDoorLeft.position.set(0, 0, mbgDoorW / 2);
+      const mbgDoorLeftBar = new THREE.Mesh(mbgDoorStripeGeo, mbgSkyMat);
+      mbgDoorLeftBar.position.set(-0.01, -0.35, mbgDoorW / 2);
+      mbgDoorLeftPivot.add(mbgDoorLeft, mbgDoorLeftBar);
+
+      const mbgDoorRightPivot = new THREE.Group();
+      mbgDoorRightPivot.position.set(mbgBoxCenterX - mbgBoxL / 2, 0.52 + mbgBoxH / 2, mbgBoxW / 2 - 0.04);
+      const mbgDoorRight = new THREE.Mesh(mbgDoorGeo, mbgRearDoorMat);
+      mbgDoorRight.position.set(0, 0, -mbgDoorW / 2);
+      const mbgDoorRightBar = new THREE.Mesh(mbgDoorStripeGeo, mbgEmeraldMat);
+      mbgDoorRightBar.position.set(-0.01, -0.35, -mbgDoorW / 2);
+      mbgDoorRightPivot.add(mbgDoorRight, mbgDoorRightBar);
+      mbgTruck.add(mbgDoorLeftPivot, mbgDoorRightPivot);
+
+      // 4 Spinning Wheels with rims (bottom flush at y = 0)
+      const mbgWheels: THREE.Group[] = [];
+      const mbgTireGeo = trackGeo(new THREE.CylinderGeometry(0.35, 0.35, 0.22, 14));
+      const mbgRimGeo = trackGeo(new THREE.CylinderGeometry(0.2, 0.2, 0.24, 12));
+      for (const [wx, wz] of [
+        [1.46, -0.78],
+        [1.46, 0.78],
+        [-1.32, -0.78],
+        [-1.32, 0.78],
+      ]) {
+        const wg = new THREE.Group();
+        wg.position.set(wx, 0.35, wz);
+        const tire = new THREE.Mesh(mbgTireGeo, tireMat);
+        tire.rotation.x = Math.PI / 2;
+        tire.castShadow = true;
+        const rim = new THREE.Mesh(mbgRimGeo, mbgRimMat);
+        rim.rotation.x = Math.PI / 2;
+        const lug = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.26, 0.05, 0.26)), mbgChassisMat);
+        wg.add(tire, rim, lug);
+        mbgTruck.add(wg);
+        mbgWheels.push(wg);
+      }
+
+      // Headlights, Taillights & Night Beam
+      const mbgHlGeo = trackGeo(new THREE.BoxGeometry(0.1, 0.2, 0.28));
+      for (const lz of [-0.56, 0.56]) {
+        const hl = new THREE.Mesh(mbgHlGeo, carHeadMat);
+        hl.position.set(2.26, 0.7, lz);
+        const tl = new THREE.Mesh(mbgHlGeo, carTailMat);
+        tl.position.set(-2.31, 0.62, lz);
+        mbgTruck.add(hl, tl);
+      }
+      const mbgBeam = new THREE.Mesh(beamPlaneGeo, carBeamMat);
+      mbgBeam.rotation.x = -Math.PI / 2;
+      mbgBeam.position.set(5.2, 0.04, 0);
+      mbgBeam.visible = false;
+      vehicleBeams.push(mbgBeam);
+      mbgTruck.add(mbgBeam);
+
+      // Floating 3D Banner Sprite above roof
+      const mbgBannerMat = trackMat(
+        new THREE.SpriteMaterial({ map: mbgBannerDriveTex, transparent: true, depthTest: false }),
+      );
+      const mbgBanner = new THREE.Sprite(mbgBannerMat);
+      mbgBanner.scale.set(3.4, 0.74, 1);
+      mbgBanner.position.set(-0.2, 3.05, 0);
+      mbgTruck.add(mbgBanner);
+
+      // Unloading trolley with colorful MBG meal crates (ompreng) + Petugas MBG behind rear doors
+      const mbgUnloadGroup = new THREE.Group();
+      mbgUnloadGroup.visible = false;
+      const trolleyMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.3, metalness: 0.7 }),
+      );
+      const trolleyDeck = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.86, 0.08, 0.96)), trolleyMat);
+      trolleyDeck.position.set(0, 0.24, 0);
+      trolleyDeck.castShadow = true;
+      const trolleyHandle = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, 0.78, 0.9)), trolleyMat);
+      trolleyHandle.position.set(-0.4, 0.6, 0);
+      mbgUnloadGroup.add(trolleyDeck, trolleyHandle);
+      for (const [cx, cz] of [[-0.32, -0.36], [-0.32, 0.36], [0.32, -0.36], [0.32, 0.36]]) {
+        const cw = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.09, 0.09, 0.08, 8)), tireMat);
+        cw.rotation.x = Math.PI / 2;
+        cw.position.set(cx, 0.09, cz);
+        mbgUnloadGroup.add(cw);
+      }
+      const crateColors = [0x0284c7, 0x10b981, 0xf59e0b];
+      for (let ci = 0; ci < 6; ci++) {
+        const col = Math.floor(ci / 3);
+        const row = ci % 3;
+        const crate = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(0.36, 0.2, 0.42)),
+          trackMat(new THREE.MeshStandardMaterial({ color: crateColors[(ci + row) % 3], roughness: 0.42 })),
+        );
+        crate.position.set(-0.18 + col * 0.38, 0.38 + row * 0.21, 0.16 * (col % 2 === 0 ? -1 : 1));
+        crate.castShadow = true;
+        mbgUnloadGroup.add(crate);
+      }
+      // Petugas MBG in blue vest & cap
+      const staffGroup = new THREE.Group();
+      staffGroup.position.set(0.62, 0, -0.18);
+      const staffPants = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.28, 0.56, 0.22)),
+        mbgChassisMat,
+      );
+      staffPants.position.y = 0.28;
+      const staffTorso = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.36, 0.52, 0.24)),
+        mbgSkyMat,
+      );
+      staffTorso.position.y = 0.8;
+      const staffHead = new THREE.Mesh(
+        trackGeo(new THREE.SphereGeometry(0.18, 12, 10)),
+        trackMat(new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.65 })),
+      );
+      staffHead.position.y = 1.24;
+      const staffCap = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.19, 0.2, 0.12, 12)),
+        mbgEmeraldMat,
+      );
+      staffCap.position.y = 1.37;
+      const staffArm = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.12, 0.4, 0.12)),
+        mbgWhiteMat,
+      );
+      staffArm.position.set(-0.24, 0.94, 0.1);
+      staffGroup.add(staffPants, staffTorso, staffHead, staffCap, staffArm);
+      mbgUnloadGroup.add(staffGroup);
+      mbgUnloadGroup.position.set(-3.25, 0, 0);
+      mbgTruck.add(mbgUnloadGroup);
+
+      // Path waypoints (approach on road z=25.8 -> turn right through Gapura Gerbang x=0,z=18 -> park z=11.2)
+      const mbgInCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(48, 0, 25.8),
+        new THREE.Vector3(16, 0, 25.8),
+        new THREE.Vector3(5.6, 0, 25.6),
+        new THREE.Vector3(2.0, 0, 24.0),
+        new THREE.Vector3(0.3, 0, 21.6),
+        new THREE.Vector3(0, 0, 18.0),
+        new THREE.Vector3(0, 0, 11.2),
+      ]);
+      const mbgOutCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0, 11.2),
+        new THREE.Vector3(0, 0, 18.2),
+        new THREE.Vector3(-0.3, 0, 21.8),
+        new THREE.Vector3(-2.0, 0, 24.2),
+        new THREE.Vector3(-5.8, 0, 25.6),
+        new THREE.Vector3(-18, 0, 25.8),
+        new THREE.Vector3(-56, 0, 25.8),
+      ]);
+
+      const mbgState = {
+        phase: 'waiting' as 'waiting' | 'drive_in' | 'unloading' | 'drive_out',
+        timer: 3.5, // arrive shortly after scene loads
+        u: 0,
+        doorAngle: 0,
+        wheelRot: 0,
+        lastX: 48,
+        lastZ: 25.8,
+      };
+      mbgTruck.visible = false;
+      mbgTruck.position.set(48, -0.13, 25.8);
+      mbgTruck.rotation.y = Math.PI;
+      sceneryGroup.add(mbgTruck);
+
+      const mbgTmpPos = new THREE.Vector3();
+      const mbgTmpTan = new THREE.Vector3();
+      const updateMbgGroundY = (z: number) =>
+        THREE.MathUtils.lerp(-0.13, 0.0, 1 - THREE.MathUtils.smoothstep(z, 22.6, 24.4));
+
+      const summonMbgNow = () => {
+        if (mbgState.phase === 'waiting' || mbgState.phase === 'drive_out') {
+          mbgState.phase = 'drive_in';
+          mbgState.u = 0.56; // start right near the school entrance so user sees it arrive quickly!
+          mbgState.doorAngle = 0;
+          mbgState.timer = 0;
+          const startPt = mbgInCurve.getPointAt(mbgState.u);
+          mbgState.lastX = startPt.x;
+          mbgState.lastZ = startPt.z;
+          mbgTruck.visible = true;
+          mbgUnloadGroup.visible = false;
+          mbgBannerMat.map = mbgBannerDriveTex;
+          mbgBannerMat.needsUpdate = true;
+          focusPoint(0, 19.0, 20.0);
+        } else {
+          focusPoint(mbgTruck.position.x, mbgTruck.position.z, 15.0);
+        }
+      };
 
       // 2) Kecamatan Horizon Background: Terraced Rice Fields (Petak Sawah), Countryside Hamlets (Dusun),
       //    Hilltop Relay Beacon, 360-Degree Layered Foothills, Volcanic Peaks & Forest Groves
@@ -7199,6 +7633,7 @@ export const SchoolOffice3D = React.forwardRef<SchoolOffice3DHandle, SchoolOffic
         startCampusTour,
         stopCampusTour,
         nextTourStop,
+        summonMbg: summonMbgNow,
       };
 
       const raycaster = new THREE.Raycaster();
@@ -8104,6 +8539,119 @@ export const SchoolOffice3D = React.forwardRef<SchoolOffice3DHandle, SchoolOffic
             if (rv.dir === -1 && rv.group.position.x < -118) rv.group.position.x = 118;
           }
 
+          // Animate Mobil MBG delivery cycle (road -> through school gate -> unload -> reverse back to road)
+          if (mbgState.phase === 'waiting') {
+            mbgState.timer -= delta;
+            if (mbgState.timer <= 0) {
+              mbgState.phase = 'drive_in';
+              mbgState.u = 0;
+              mbgState.doorAngle = 0;
+              mbgTruck.visible = true;
+              mbgUnloadGroup.visible = false;
+              mbgBannerMat.map = mbgBannerDriveTex;
+              mbgBannerMat.needsUpdate = true;
+              const startPt = mbgInCurve.getPoint(0);
+              mbgState.lastX = startPt.x;
+              mbgState.lastZ = startPt.z;
+            }
+          } else if (mbgState.phase === 'drive_in') {
+            const speedFactor = mbgState.u > 0.78 ? 0.042 : 0.088;
+            mbgState.u = Math.min(1, mbgState.u + delta * speedFactor);
+            mbgInCurve.getPointAt(mbgState.u, mbgTmpPos);
+            mbgInCurve.getTangentAt(mbgState.u, mbgTmpTan);
+            const moved = Math.hypot(mbgTmpPos.x - mbgState.lastX, mbgTmpPos.z - mbgState.lastZ);
+            mbgState.lastX = mbgTmpPos.x;
+            mbgState.lastZ = mbgTmpPos.z;
+            mbgState.wheelRot -= moved / 0.35;
+            for (const wg of mbgWheels) wg.rotation.z = mbgState.wheelRot;
+            mbgTruck.position.set(
+              mbgTmpPos.x,
+              updateMbgGroundY(mbgTmpPos.z) + Math.sin(simClock * 16) * 0.008,
+              mbgTmpPos.z,
+            );
+            mbgTruck.rotation.y = Math.atan2(-mbgTmpTan.z, mbgTmpTan.x);
+            mbgBeaconMat.emissiveIntensity = 0.55 + Math.abs(Math.sin(simClock * 7.2)) * 2.1;
+            if (mbgState.u >= 1) {
+              mbgState.phase = 'unloading';
+              mbgState.timer = 16.0;
+              mbgUnloadGroup.visible = true;
+              mbgBannerMat.map = mbgBannerArriveTex;
+              mbgBannerMat.needsUpdate = true;
+            }
+          } else if (mbgState.phase === 'unloading') {
+            mbgState.timer -= delta;
+            mbgState.doorAngle = Math.min(1.75, mbgState.doorAngle + delta * 2.8);
+            mbgDoorLeftPivot.rotation.y = mbgState.doorAngle;
+            mbgDoorRightPivot.rotation.y = -mbgState.doorAngle;
+            mbgBeaconMat.emissiveIntensity = 0.4 + Math.abs(Math.sin(simClock * 6.5)) * 2.4;
+            staffGroup.position.y = Math.abs(Math.sin(simClock * 4.2)) * 0.04;
+            staffArm.rotation.z = Math.sin(simClock * 5.2) * 0.45 + 0.4;
+            mbgBanner.position.y = 3.08 + Math.sin(simClock * 3.0) * 0.08;
+            if (mbgState.timer <= 0.9) {
+              mbgUnloadGroup.visible = false;
+              mbgState.doorAngle = Math.max(0, mbgState.doorAngle - delta * 2.6);
+              mbgDoorLeftPivot.rotation.y = mbgState.doorAngle;
+              mbgDoorRightPivot.rotation.y = -mbgState.doorAngle;
+            }
+            if (mbgState.timer <= 0) {
+              mbgState.phase = 'drive_out';
+              mbgState.u = 0;
+              mbgState.doorAngle = 0;
+              mbgDoorLeftPivot.rotation.y = 0;
+              mbgDoorRightPivot.rotation.y = 0;
+              mbgBannerMat.map = mbgBannerDriveTex;
+              mbgBannerMat.needsUpdate = true;
+              const outPt = mbgOutCurve.getPoint(0);
+              mbgState.lastX = outPt.x;
+              mbgState.lastZ = outPt.z;
+            }
+          } else if (mbgState.phase === 'drive_out') {
+            const speedFactor = mbgState.u < 0.48 ? 0.058 : 0.095;
+            mbgState.u = Math.min(1, mbgState.u + delta * speedFactor);
+            let px = 0;
+            let pz = 25.8;
+            let heading = Math.PI;
+            let reversing = false;
+            if (mbgState.u < 0.34) {
+              // Back straight out through the Gapura Gerbang onto the main road lane
+              const t = mbgState.u / 0.34;
+              px = 0;
+              pz = THREE.MathUtils.lerp(11.2, 25.8, t);
+              heading = Math.PI / 2;
+              reversing = true;
+            } else if (mbgState.u < 0.52) {
+              // Swing front nose cleanly from -Z (+PI/2) to -X (+PI) onto the westbound lane
+              const t = (mbgState.u - 0.34) / 0.18;
+              const ease = THREE.MathUtils.smoothstep(t, 0, 1);
+              px = THREE.MathUtils.lerp(0, -6.0, ease);
+              pz = 25.8;
+              heading = THREE.MathUtils.lerp(Math.PI / 2, Math.PI, ease);
+            } else {
+              // Cruise west off-screen along Jalan Raya Utama
+              const t = (mbgState.u - 0.52) / 0.48;
+              px = THREE.MathUtils.lerp(-6.0, -56, t);
+              pz = 25.8;
+              heading = Math.PI;
+            }
+            const moved = Math.hypot(px - mbgState.lastX, pz - mbgState.lastZ);
+            mbgState.lastX = px;
+            mbgState.lastZ = pz;
+            mbgState.wheelRot += reversing ? moved / 0.35 : -moved / 0.35;
+            for (const wg of mbgWheels) wg.rotation.z = mbgState.wheelRot;
+            mbgTruck.position.set(
+              px,
+              updateMbgGroundY(pz) + Math.sin(simClock * 16) * 0.008,
+              pz,
+            );
+            mbgTruck.rotation.y = heading;
+            mbgBeaconMat.emissiveIntensity = 0.5 + Math.abs(Math.sin(simClock * 6.5)) * 1.9;
+            if (mbgState.u >= 1) {
+              mbgState.phase = 'waiting';
+              mbgState.timer = 38.0;
+              mbgTruck.visible = false;
+            }
+          }
+
           for (const ml of mistLayers) {
             if (ml.mesh.visible) {
               ml.mesh.position.x = ml.baseX + Math.sin(simClock * 0.18 + ml.phase) * 7.5;
@@ -8455,6 +9003,7 @@ export const SchoolOffice3D = React.forwardRef<SchoolOffice3DHandle, SchoolOffic
         mistTex.dispose();
         beamTex.dispose();
         pjuPoolTex.dispose();
+        mbgTexList.forEach((t) => t.dispose());
         sceneryGeos.forEach((g) => g.dispose());
         sceneryMats.forEach((m) => m.dispose());
         renderer.dispose();
