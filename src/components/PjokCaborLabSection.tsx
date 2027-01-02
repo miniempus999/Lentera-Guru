@@ -14,7 +14,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { MateriLabId } from "../types";
+import { MateriLabId, UserRole } from "../types";
 import type { SportId } from "../pjok2/types/pjok";
 import { formatFileNameToTitle, type CustomModelRecord } from "../utils/customModels";
 import {
@@ -40,6 +40,7 @@ import { GlbModelViewer } from "./labs/GlbModelViewer";
 import { KebugaranKesehatanPjokLab } from "./labs/KebugaranKesehatanPjokLab";
 import { PencakSilat3DLab } from "./labs/PencakSilat3DLab";
 import { PermainanOlahragaPjokLab } from "./labs/PermainanOlahragaPjokLab";
+import { PjokVideoNarratorPlayer } from "./PjokVideoNarratorPlayer";
 
 type PjokBaseLabKey = "gerak_dasar" | "pjok_permainan" | "pjok_kebugaran" | "pjok_pencak_silat";
 
@@ -82,6 +83,7 @@ interface PjokCaborLabSectionProps {
   initialBaseLab?: PjokBaseLabKey | null;
   onOpenLapangan: (sport?: SportId) => void;
   onPresentLab: (labId: Exclude<MateriLabId, "none">) => void;
+  userRole?: UserRole;
   getAuthToken?: () => Promise<string | null>;
   onNotify: (text: string, type?: "success" | "error" | "info") => void;
 }
@@ -90,11 +92,23 @@ export const PjokCaborLabSection: React.FC<PjokCaborLabSectionProps> = ({
   initialBaseLab = null,
   onOpenLapangan,
   onPresentLab,
+  userRole,
   getAuthToken,
   onNotify,
 }) => {
   const [localItems, setLocalItems] = useState<PjokCaborMediaItem[]>(() => loadPjokCaborMedia());
   const [serverModels, setServerModels] = useState<CustomModelRecord[]>([]);
+  const [serverVideos, setServerVideos] = useState<
+    Array<{
+      id: string;
+      cabor: PjokCaborId;
+      fileName: string;
+      title: string;
+      url: string;
+      sizeBytes?: number;
+      description?: string;
+    }>
+  >([]);
   const [hiddenServerNames, setHiddenServerNames] = useState<string[]>(() =>
     loadHiddenServerModelNames()
   );
@@ -152,6 +166,38 @@ export const PjokCaborLabSection: React.FC<PjokCaborLabSectionProps> = ({
     };
   }, []);
 
+  // Auto-discover PJOK .mp4 videos stored permanently on GitHub (public/video/) via /api/pjok/videos
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/pjok/videos")
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            ok?: boolean;
+            videos?: Array<{
+              id: string;
+              cabor: PjokCaborId;
+              fileName: string;
+              title: string;
+              url: string;
+              sizeBytes?: number;
+              description?: string;
+            }>;
+          } | null
+        ) => {
+          if (cancelled || !data?.ok || !Array.isArray(data.videos)) return;
+          setServerVideos(data.videos);
+        }
+      )
+      .catch(() => {
+        // Ignore network errors cleanly; local items still work
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const items = useMemo<PjokCaborMediaItem[]>(() => {
     const localFileNames = new Set(
       localItems.map((it) => (it.fileName || "").trim().toLowerCase()).filter(Boolean)
@@ -198,8 +244,30 @@ export const PjokCaborLabSection: React.FC<PjokCaborLabSectionProps> = ({
       });
     }
 
+    for (const vid of serverVideos) {
+      const lowerFile = (vid.fileName || "").trim().toLowerCase();
+      if (!lowerFile.endsWith(".mp4")) continue;
+      if (hiddenSet.has(lowerFile)) continue;
+      if (localFileNames.has(lowerFile)) continue;
+      if (vid.url && localUrls.has(vid.url.trim())) continue;
+
+      syncedFromServer.push({
+        id: `srv_${vid.id}`,
+        cabor: vid.cabor,
+        kind: "mp4",
+        source: "link",
+        title: vid.title || formatFileNameToTitle(vid.fileName),
+        description: vid.description || "",
+        fileName: vid.fileName,
+        url: vid.url,
+        sizeBytes: vid.sizeBytes,
+        createdAt: new Date().toISOString(),
+        autoSynced: true,
+      });
+    }
+
     return [...localItems, ...syncedFromServer];
-  }, [localItems, serverModels, hiddenServerNames]);
+  }, [localItems, serverModels, serverVideos, hiddenServerNames]);
 
   // On initial load, if Bola Voli is empty and another cabor has synced models (e.g. Bola Basket), jump to it once
   useEffect(() => {
@@ -288,6 +356,7 @@ export const PjokCaborLabSection: React.FC<PjokCaborLabSectionProps> = ({
       bola_voli: { glb: 0, mp4: 0 },
       sepak_bola: { glb: 0, mp4: 0 },
       bola_basket: { glb: 0, mp4: 0 },
+      bulu_tangkis: { glb: 0, mp4: 0 },
     };
     for (const item of items) {
       if (map[item.cabor]) {
@@ -547,8 +616,8 @@ export const PjokCaborLabSection: React.FC<PjokCaborLabSectionProps> = ({
 
   return (
     <div className="space-y-8">
-      {/* 3 Cabor Selector Cards: Bola Voli, Sepak Bola, Bola Basket */}
-      <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      {/* 4 Cabor Selector Cards: Bola Voli, Sepak Bola, Bola Basket, Bulu Tangkis */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {PJOK_CABOR_LIST.map((cabor) => {
           const active = activeCabor === cabor.id;
           const cnt = countsByCabor[cabor.id];
@@ -884,7 +953,7 @@ export const PjokCaborLabSection: React.FC<PjokCaborLabSectionProps> = ({
               {/* Cabor selection */}
               <div className="space-y-1.5">
                 <span className="text-xs font-semibold text-ink block">Cabang Olahraga</span>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {PJOK_CABOR_LIST.map((c) => (
                     <button
                       key={c.id}
@@ -1135,6 +1204,7 @@ export const PjokCaborLabSection: React.FC<PjokCaborLabSectionProps> = ({
                 <GlbModelViewer
                   model={viewerModelRecord}
                   sidePanel
+                  userRole={userRole}
                   getAuthToken={getAuthToken}
                   onNotify={onNotify}
                 />
@@ -1149,18 +1219,22 @@ export const PjokCaborLabSection: React.FC<PjokCaborLabSectionProps> = ({
                   />
                 </div>
               ) : viewerItem.kind === "mp4" && viewerUrl ? (
-                <div className="rounded-xl overflow-hidden bg-black">
-                  <video
-                    src={viewerUrl}
-                    controls
-                    autoPlay
-                    playsInline
-                    className="w-full max-h-[70vh] mx-auto"
-                  />
-                </div>
+                <PjokVideoNarratorPlayer
+                  videoUrl={viewerUrl}
+                  title={viewerItem.title}
+                  fileName={viewerItem.fileName}
+                  cabor={viewerItem.cabor}
+                  caborLabel={
+                    PJOK_CABOR_LIST.find((c) => c.id === viewerItem.cabor)?.label || "PJOK"
+                  }
+                  description={viewerItem.description}
+                  userRole={userRole}
+                  getAuthToken={getAuthToken}
+                  onNotify={onNotify}
+                />
               ) : null}
 
-              {viewerItem.kind !== "glb" && viewerItem.description && (
+              {viewerItem.kind === "mp4" && activeYouTubeId && viewerItem.description && (
                 <p className="mt-4 text-xs sm:text-sm text-slate-300 leading-relaxed">
                   {viewerItem.description}
                 </p>

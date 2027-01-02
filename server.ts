@@ -3,6 +3,8 @@ import express from "express";
 import path from "path";
 import fs from "fs";
 import crypto from "crypto";
+import os from "os";
+import { execFileSync } from "child_process";
 import { fileURLToPath } from "url";
 import { GoogleGenAI } from "@google/genai";
 import {
@@ -15,8 +17,10 @@ import {
   matchIndonesianPart,
 } from "./src/utils/glbGlossary.ts";
 import {
+  fetchCollectionFromFirestore,
   initServerFirestore,
   syncLocalStoreToFirestore,
+  upsertPresenceDocToFirestore,
 } from "./serverFirestore.ts";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -76,6 +80,8 @@ const PORT = Number(process.env.PORT) || 3000;
 const MAX_PROMPT_LENGTH = 8000;
 const MAX_SYSTEM_LENGTH = 6000;
 const SUPER_ADMIN_EMAILS = new Set(["miniempus00@gmail.com", "miniempus@gmail.com"]);
+const SUPER_ADMIN_SCHOOL_ID = "sdn-sukomoro-1";
+const SUPER_ADMIN_SCHOOL_NAME = "SDN SUKOMORO 1";
 
 const USERNAME_PATTERN = /^[a-z0-9._-]{3,40}$/;
 const SCHOOL_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,49}$/;
@@ -101,6 +107,7 @@ interface StudentStored {
 const DATA_DIR = path.resolve(__dirname, ".data");
 const SCHOOLS_FILE = path.join(DATA_DIR, "schools.json");
 const SCHOOL_PROFILES_FILE = path.join(DATA_DIR, "school_profiles.json");
+const SCHOOL_DRIVE_FILE = path.join(DATA_DIR, "school_drive_settings.json");
 const STAFF_PROFILES_FILE = path.join(DATA_DIR, "staff_profiles.json");
 const LOCAL_USERS_FILE = path.join(DATA_DIR, "local_users.json");
 const STUDENTS_FILE = path.join(DATA_DIR, "students.json");
@@ -109,6 +116,11 @@ const CBT_SETTINGS_FILE = path.join(DATA_DIR, "cbt_settings.json");
 const CBT_PACKETS_FILE = path.join(DATA_DIR, "cbt_packets.json");
 const CBT_LIVE_FILE = path.join(DATA_DIR, "cbt_live.json");
 const CUSTOM_MODELS_FILE = path.join(DATA_DIR, "custom_models.json");
+const PJOK_VIDEO_NARRATIONS_FILE = path.join(DATA_DIR, "pjok_video_narrations.json");
+const USER_PRESENCE_FILE = path.join(DATA_DIR, "user_presence.json");
+const PRESENCE_ONLINE_TTL_MS = 90_000;
+const PRESENCE_PERSIST_THROTTLE_MS = 20_000;
+const PRESENCE_MAX_ENTRIES = 500;
 const BRAND_SETTINGS_FILE = path.join(DATA_DIR, "brand_settings.json");
 const BRAND_LOADING_SETTINGS_FILE = path.join(DATA_DIR, "brand_loading_settings.json");
 const DEFAULT_BRAND_LOGO_URL = "/assets/aistudio/logo-lentera-persegi-ukir_82680b5e.png";
@@ -123,6 +135,8 @@ const BRAND_LOGO_MIME_BY_EXT: Record<BrandLogoExt, string> = {
   webp: "image/webp",
 };
 const MODELS_DIR = path.resolve(__dirname, "public", "models");
+const VIDEOS_DIR = path.resolve(__dirname, "public", "video");
+const AUDIO_DIR = path.resolve(__dirname, "public", "audio");
 const MAX_GLB_BYTES = 35 * 1024 * 1024;
 const ALLOWED_MODEL_MAPELS = new Set([
   "IPAS",
@@ -258,13 +272,34 @@ const FIRESTORE_DATABASE_ID = firebaseConfig.firestoreDatabaseId || "";
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || "").trim();
 const GROQ_API_KEY = (process.env.GROQ_API_KEY || "").trim();
 
-function parseSchoolKeyMap(rawEnv: string | undefined): Map<string, string> {
+type SchoolKeyEnvStatus = "empty" | "ok" | "invalid_json";
+
+function parseSchoolKeyMapDetailed(rawEnv: string | undefined): {
+  map: Map<string, string>;
+  status: SchoolKeyEnvStatus;
+} {
   const map = new Map<string, string>();
-  const trimmed = (rawEnv || "").trim();
-  if (!trimmed) return map;
+  let trimmed = (rawEnv || "").trim();
+  if (!trimmed) return { map, status: "empty" };
+
+  // Tolerate accidental outer single/double quotes pasted in Secrets UI
+  if (
+    (trimmed.startsWith("'") && trimmed.endsWith("'")) ||
+    (trimmed.startsWith('"') && trimmed.endsWith('"'))
+  ) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
+  // Normalize smart/curly quotes and accidental trailing comma before closing brace
+  const normalized = trimmed
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/,\s*}/g, "}");
+
   try {
-    const parsed = JSON.parse(trimmed) as Record<string, unknown>;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return map;
+    const parsed = JSON.parse(normalized) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { map, status: "invalid_json" };
+    }
     for (const [k, v] of Object.entries(parsed)) {
       const cleanId = k.trim().toLowerCase();
       const cleanKey = typeof v === "string" ? v.trim() : "";
@@ -272,14 +307,19 @@ function parseSchoolKeyMap(rawEnv: string | undefined): Map<string, string> {
         map.set(cleanId, cleanKey);
       }
     }
+    return { map, status: "ok" };
   } catch {
     console.warn("Invalid JSON in school AI key environment map.");
+    return { map, status: "invalid_json" };
   }
-  return map;
 }
 
-const SCHOOL_GEMINI_KEYS = parseSchoolKeyMap(process.env.SCHOOL_GEMINI_KEYS_JSON);
-const SCHOOL_GROQ_KEYS = parseSchoolKeyMap(process.env.SCHOOL_GROQ_KEYS_JSON);
+const SCHOOL_GEMINI_KEYS_RESULT = parseSchoolKeyMapDetailed(process.env.SCHOOL_GEMINI_KEYS_JSON);
+const SCHOOL_GROQ_KEYS_RESULT = parseSchoolKeyMapDetailed(process.env.SCHOOL_GROQ_KEYS_JSON);
+const SCHOOL_GEMINI_KEYS = SCHOOL_GEMINI_KEYS_RESULT.map;
+const SCHOOL_GROQ_KEYS = SCHOOL_GROQ_KEYS_RESULT.map;
+const SCHOOL_GEMINI_KEYS_STATUS = SCHOOL_GEMINI_KEYS_RESULT.status;
+const SCHOOL_GROQ_KEYS_STATUS = SCHOOL_GROQ_KEYS_RESULT.status;
 
 const ai = GEMINI_API_KEY
   ? new GoogleGenAI({
@@ -522,6 +562,161 @@ function saveSchoolProfiles(items: SchoolSharedProfileStored[]): void {
   fs.writeFileSync(tmpFile, JSON.stringify(items, null, 2), { encoding: "utf-8", mode: 0o600 });
   fs.renameSync(tmpFile, SCHOOL_PROFILES_FILE);
   syncLocalStoreToFirestore(SCHOOL_PROFILES_FILE, items);
+}
+
+interface SchoolDriveConfigStored {
+  schoolId: string;
+  scriptUrl: string;
+  secretToken: string;
+  rootFolderName: string;
+  rootFolderUrl: string;
+  enabled: boolean;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+const MAX_SCHOOL_DRIVE_HTML_BYTES = 5 * 1024 * 1024;
+const ALLOWED_APPS_SCRIPT_HOSTS = new Set([
+  "script.google.com",
+  "script.googleusercontent.com",
+]);
+
+function loadSchoolDriveConfigs(): SchoolDriveConfigStored[] {
+  try {
+    if (!fs.existsSync(SCHOOL_DRIVE_FILE)) return [];
+    const raw = fs.readFileSync(SCHOOL_DRIVE_FILE, "utf-8");
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as SchoolDriveConfigStored[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveSchoolDriveConfigs(items: SchoolDriveConfigStored[]): void {
+  ensureDataDir();
+  const tmpFile = `${SCHOOL_DRIVE_FILE}.tmp`;
+  fs.writeFileSync(tmpFile, JSON.stringify(items, null, 2), { encoding: "utf-8", mode: 0o600 });
+  fs.renameSync(tmpFile, SCHOOL_DRIVE_FILE);
+  syncLocalStoreToFirestore(SCHOOL_DRIVE_FILE, items);
+}
+
+function validateAppsScriptExecUrl(rawUrl: string): string | null {
+  try {
+    const u = new URL(rawUrl.trim());
+    if (u.protocol !== "https:") return null;
+    if (u.hostname.toLowerCase() !== "script.google.com") return null;
+    if (!/^\/macros\/s\/[A-Za-z0-9_-]+\/exec\/?$/.test(u.pathname)) return null;
+    u.hash = "";
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
+function sanitizeDriveFolderName(raw: string, fallback = "Dokumen"): string {
+  const cleaned = String(raw || "")
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 60);
+  return cleaned || fallback;
+}
+
+function sanitizeDriveFolderSegments(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((s) => sanitizeDriveFolderName(String(s || ""), ""))
+    .filter(Boolean)
+    .slice(0, 4);
+}
+
+function maskAppsScriptUrl(url: string): string {
+  const m = url.match(/^(https:\/\/script\.google\.com\/macros\/s\/)([A-Za-z0-9_-]{4})([A-Za-z0-9_-]*)([A-Za-z0-9_-]{4})(\/exec\/?)$/);
+  if (!m) return "";
+  return `${m[1]}${m[2]}...${m[4]}${m[5]}`;
+}
+
+async function callSchoolAppsScript(
+  scriptUrl: string,
+  payload: Record<string, unknown>,
+  timeoutMs = 25_000
+): Promise<Record<string, unknown>> {
+  const safeStartUrl = validateAppsScriptExecUrl(scriptUrl);
+  if (!safeStartUrl) {
+    throw new Error("URL Google Apps Script tidak valid (wajib https://script.google.com/macros/s/.../exec).");
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    let currentUrl = safeStartUrl;
+    let res = await fetch(currentUrl, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(payload),
+      redirect: "manual",
+      signal: controller.signal,
+    });
+
+    // Follow Google Apps Script redirect chain safely (strict host allowlist)
+    let hops = 0;
+    while ([301, 302, 303, 307, 308].includes(res.status) && hops < 4) {
+      const location = res.headers.get("location");
+      if (!location) break;
+      const nextUrl = new URL(location, currentUrl);
+      if (
+        nextUrl.protocol !== "https:" ||
+        !ALLOWED_APPS_SCRIPT_HOSTS.has(nextUrl.hostname.toLowerCase())
+      ) {
+        throw new Error("Pengalihan URL Google Apps Script tidak diizinkan.");
+      }
+      currentUrl = nextUrl.toString();
+      res = await fetch(currentUrl, {
+        method: "GET",
+        redirect: "manual",
+        signal: controller.signal,
+      });
+      hops++;
+    }
+
+    const rawText = await res.text();
+    let parsed: Record<string, unknown> | null = null;
+    try {
+      parsed = JSON.parse(rawText) as Record<string, unknown>;
+    } catch {
+      parsed = null;
+    }
+
+    if (!res.ok) {
+      throw new Error(
+        (parsed && typeof parsed.error === "string" && parsed.error) ||
+          `Google Drive Sekolah merespons HTTP ${res.status}. Pastikan akses Web App disetel ke "Anyone / Siapa saja".`
+      );
+    }
+
+    if (!parsed) {
+      throw new Error(
+        'Respons Google Apps Script bukan JSON. Pastikan kode terbaru sudah di-Deploy ulang sebagai Web App dengan akses "Anyone / Siapa saja".'
+      );
+    }
+
+    if (parsed.ok === false) {
+      throw new Error(
+        typeof parsed.error === "string"
+          ? parsed.error
+          : "Google Apps Script menolak permintaan."
+      );
+    }
+
+    return parsed;
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new Error("Waktu koneksi ke Google Drive Sekolah habis. Coba ulangi beberapa saat lagi.");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function loadStaffProfiles(): StaffProfileStored[] {
@@ -1269,7 +1464,7 @@ async function verifyAuthorizedUser(req: express.Request): Promise<AuthCheckResu
     };
   }
 
-  // Primary bootstrap SuperAdmins are always authorized
+  // Primary bootstrap SuperAdmins are always authorized (home school: SDN SUKOMORO 1)
   if (SUPER_ADMIN_EMAILS.has(decoded.email)) {
     return {
       ok: true,
@@ -1278,6 +1473,8 @@ async function verifyAuthorizedUser(req: express.Request): Promise<AuthCheckResu
         email: decoded.email,
         name: decoded.name,
         role: "superadmin",
+        schoolId: SUPER_ADMIN_SCHOOL_ID,
+        schoolName: SUPER_ADMIN_SCHOOL_NAME,
         provider: "google",
         idToken: token,
       },
@@ -1693,6 +1890,38 @@ app.use(
     },
   })
 );
+if (fs.existsSync(VIDEOS_DIR)) {
+  app.use(
+    "/video",
+    express.static(VIDEOS_DIR, {
+      index: false,
+      dotfiles: "deny",
+      maxAge: "7d",
+      setHeaders: (res, filePath) => {
+        if (filePath.toLowerCase().endsWith(".mp4")) {
+          res.setHeader("Content-Type", "video/mp4");
+        }
+        res.setHeader("X-Content-Type-Options", "nosniff");
+      },
+    })
+  );
+}
+if (fs.existsSync(AUDIO_DIR)) {
+  app.use(
+    "/audio",
+    express.static(AUDIO_DIR, {
+      index: false,
+      dotfiles: "deny",
+      maxAge: "1h",
+      setHeaders: (res, filePath) => {
+        if (filePath.toLowerCase().endsWith(".mp3")) {
+          res.setHeader("Content-Type", "audio/mpeg");
+        }
+        res.setHeader("X-Content-Type-Options", "nosniff");
+      },
+    })
+  );
+}
 
 function sanitizeGlbFileName(rawName: string): string {
   const base = path.basename(String(rawName || "model.glb")).replace(/[^a-zA-Z0-9._-]/g, "_");
@@ -1853,27 +2082,49 @@ function loadSyncedCustomModels(): CustomModelRecord[] {
     { fileName: "gerhana_bulan.glb", sizeBytes: 6277744 },
     { fileName: "gerhana_bulan_total_by_agung_surya.glb", sizeBytes: 2136996 },
     { fileName: "gigi_manusia_zick.glb", sizeBytes: 2374220 },
+    { fileName: "heading bola sepak lapangan.glb", sizeBytes: 1376328 },
+    { fileName: "heading bola sepak penjelasan.glb", sizeBytes: 3088928 },
     { fileName: "holy_kaaba_-_mecca_-_low_poly.glb", sizeBytes: 2917816 },
     { fileName: "layers_of_the_earth.glb", sizeBytes: 4422084 },
     { fileName: "life_cycle_of_a_butterfly.glb", sizeBytes: 4238340 },
     { fileName: "life_cycle_of_a_frog.glb", sizeBytes: 5401004 },
     { fileName: "limas_alas_segiempat.glb", sizeBytes: 550440 },
+    { fileName: "lob badminton penjelasan.glb", sizeBytes: 3039204 },
     { fileName: "low-poly_3d_abacussempoa.glb", sizeBytes: 152588 },
     { fileName: "magnets_attracting_field.glb", sizeBytes: 1040288 },
     { fileName: "matematika.glb", sizeBytes: 70224 },
+    { fileName: "menghentikan bola sepak lapangan.glb", sizeBytes: 1377456 },
+    { fileName: "menghentikan bola sepak penjelasan.glb", sizeBytes: 3089396 },
+    { fileName: "mengoper bola sepak lapangan.glb", sizeBytes: 1379028 },
+    { fileName: "mengoper bola sepak penjelasan.glb", sizeBytes: 3067548 },
     { fileName: "monumen_nasional__monas.glb", sizeBytes: 354680 },
     { fileName: "mosque.glb", sizeBytes: 6873940 },
     { fileName: "muslim_prayer_islam_salah.glb", sizeBytes: 9292348 },
     { fileName: "organ_tubuh-sistem_pencernaan.glb", sizeBytes: 1926036 },
     { fileName: "overhead pass basket lapangan.glb", sizeBytes: 1455376 },
+    { fileName: "overhead pass basket penjelasan.glb", sizeBytes: 3536688 },
     { fileName: "paru-paru.glb", sizeBytes: 2629800 },
+    { fileName: "passing atas voli lapangan.glb", sizeBytes: 1753572 },
+    { fileName: "passing atas voli penjelasan.glb", sizeBytes: 4694156 },
+    { fileName: "passing bawah voli lapangan.glb", sizeBytes: 1256048 },
+    { fileName: "passing bawah voli penjelasan.glb", sizeBytes: 2565112 },
     { fileName: "pizza.glb", sizeBytes: 14268584 },
     { fileName: "retro_soroban_-_japanese_abacus.glb", sizeBytes: 352960 },
     { fileName: "rumah_gadang_sumatra_barat_indonesia.glb", sizeBytes: 845360 },
     { fileName: "sasando.glb", sizeBytes: 3403320 },
     { fileName: "scales.glb", sizeBytes: 1289112 },
+    { fileName: "servis atas voli lapangan.glb", sizeBytes: 1502632 },
+    { fileName: "servis atas voli penjelasan.glb", sizeBytes: 3883976 },
+    { fileName: "servis bawah voli lapangan.glb", sizeBytes: 1502632 },
+    { fileName: "servis bawah voli penjelasan.glb", sizeBytes: 3903692 },
+    { fileName: "servis panjang badminton penjelasan.glb", sizeBytes: 2937420 },
+    { fileName: "servis pendek badminton penjelasan.glb", sizeBytes: 2814876 },
     { fileName: "shooting basket lapangan.glb", sizeBytes: 1639212 },
+    { fileName: "shooting basket penjelasan.glb", sizeBytes: 3696444 },
+    { fileName: "shooting bola sepak lapangan.glb", sizeBytes: 1415420 },
+    { fileName: "shooting bola sepak penjelasan.glb", sizeBytes: 3045436 },
     { fileName: "skeleton.glb", sizeBytes: 8121632 },
+    { fileName: "smash badminton penjelasan.glb", sizeBytes: 3026816 },
     { fileName: "struktur_lapisan_bumi.glb", sizeBytes: 3161528 },
     { fileName: "tata_surya.glb", sizeBytes: 6788632 },
     { fileName: "turbin_angin.glb", sizeBytes: 181320 },
@@ -1881,6 +2132,9 @@ function loadSyncedCustomModels(): CustomModelRecord[] {
     { fileName: "watermill.glb", sizeBytes: 13461424 },
     { fileName: "wind_turbine.glb", sizeBytes: 5377028 },
     { fileName: "ww1_vintage_compass.glb", sizeBytes: 4639296 },
+    { fileName: "bounce pass basket penjelasan.glb", sizeBytes: 3539088 },
+    { fileName: "chest pass basket penjelasan.glb", sizeBytes: 3535804 },
+    { fileName: "dribel basket penjelasan.glb", sizeBytes: 1958152 },
   ];
   const activeGhFileSet = new Set(GITHUB_LARGE_MODELS.map((g) => g.fileName));
 
@@ -2050,14 +2304,254 @@ app.get("/api/config", (_req, res) => {
     aiConfigured: {
       gemini: Boolean(ai),
       groq: Boolean(GROQ_API_KEY),
+      tts: Boolean(audioAiDefault) || schoolAudioAiClients.size > 0,
     },
   });
 });
 
-// List permanently stored & auto-discovered 3D GLB models
-app.get("/api/models", (_req, res) => {
+// Live GitHub catalog discovery cache (10 min TTL) so newly uploaded .glb/.mp4 files appear for all schools automatically
+const GITHUB_REPO_OWNER = "miniempus999";
+const GITHUB_REPO_NAME = "Lentera-Guru";
+const GITHUB_REPO_BRANCH = "main";
+const GITHUB_SYNC_TTL_MS = 10 * 60 * 1000;
+
+interface GithubMediaEntry {
+  fileName: string;
+  sizeBytes: number;
+  dir: string;
+}
+
+const GITHUB_CURATED_VIDEOS: GithubMediaEntry[] = [
+  { fileName: "bounce pass basket 3D.mp4", sizeBytes: 716289, dir: "public/video" },
+  { fileName: "chest pass basket 3D.mp4", sizeBytes: 688379, dir: "public/video" },
+  { fileName: "dribel basket 3D.mp4", sizeBytes: 875310, dir: "public/video" },
+  { fileName: "heading bola sepak 3D.mp4", sizeBytes: 1479929, dir: "public/video" },
+  { fileName: "menghentikan bola sepak 3D.mp4", sizeBytes: 1387143, dir: "public/video" },
+  { fileName: "mengoper bola sepak 3D.mp4", sizeBytes: 1562689, dir: "public/video" },
+  { fileName: "overhead pass basket 3D.mp4", sizeBytes: 709107, dir: "public/video" },
+  { fileName: "passing atas voli 3D.mp4", sizeBytes: 1125936, dir: "public/video" },
+  { fileName: "passing bawah voli 3D.mp4", sizeBytes: 1476668, dir: "public/video" },
+  { fileName: "servis atas voli 3D.mp4", sizeBytes: 1150194, dir: "public/video" },
+  { fileName: "servis bawah voli 3D.mp4", sizeBytes: 1187656, dir: "public/video" },
+  { fileName: "shooting basket 3D.mp4", sizeBytes: 686841, dir: "public/video" },
+  { fileName: "shooting bola sepak 3D.mp4", sizeBytes: 1792282, dir: "public/video" },
+];
+
+let githubModelsCache: { fetchedAt: number; entries: GithubMediaEntry[] } = {
+  fetchedAt: 0,
+  entries: [],
+};
+let githubVideosCache: { fetchedAt: number; entries: GithubMediaEntry[] } = {
+  fetchedAt: 0,
+  entries: [...GITHUB_CURATED_VIDEOS],
+};
+
+function isDuplicateCopyFileName(fileName: string): boolean {
+  return /\s*\(\d+\)\.(glb|mp4)$/i.test(fileName);
+}
+
+function buildGithubRawUrl(dir: string, fileName: string): string {
+  return `https://raw.githubusercontent.com/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}/${GITHUB_REPO_BRANCH}/${dir}/${encodeURIComponent(fileName)}`;
+}
+
+function formatVideoTitle(fileName: string): string {
+  return fileName
+    .replace(/\.mp4$/i, "")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\b\w/g, (ch) => ch.toUpperCase())
+    .replace(/\b3d\b/gi, "3D");
+}
+
+function detectPjokCaborServer(text: string): "bola_basket" | "bulu_tangkis" | "bola_voli" | "sepak_bola" | null {
+  const lower = text.toLowerCase();
+  if (
+    /\bbasket\b|basketball|drib(?:el|ble)|lay.?up|chest.?pass|bounce.?pass|overhead.?pass|shooting.?basket|slam.?dunk/.test(
+      lower
+    )
+  ) {
+    return "bola_basket";
+  }
+  if (/badminton|bulu.?tangkis|\blob\b|raket|servis.?(panjang|pendek)/.test(lower)) {
+    return "bulu_tangkis";
+  }
+  if (/\bvoli\b|volley|volleyball|spike|passing.?(bawah|atas)|servis.?(atas|bawah)|blocking.?voli/.test(lower)) {
+    return "bola_voli";
+  }
+  if (
+    /sepak.?bola|bola.?sepak|soccer|football|futsal|kiper|goalkeep|penalti|sundul|heading|tendang.?bola|menghentikan.?bola|mengoper.?bola/.test(
+      lower
+    )
+  ) {
+    return "sepak_bola";
+  }
+  return null;
+}
+
+async function fetchGithubDirListing(dir: string, ext: ".glb" | ".mp4"): Promise<GithubMediaEntry[] | null> {
+  try {
+    const res = await fetch(
+      `https://api.github.com/repos/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}/contents/${dir}?ref=${GITHUB_REPO_BRANCH}`,
+      {
+        headers: {
+          "User-Agent": "Lentera-Guru-Media-Sync",
+          Accept: "application/vnd.github+json",
+        },
+        signal: AbortSignal.timeout(6000),
+      }
+    );
+    if (!res.ok) return null;
+    const raw = (await res.json()) as unknown;
+    if (!Array.isArray(raw)) return null;
+    const out: GithubMediaEntry[] = [];
+    for (const item of raw) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as { type?: unknown; name?: unknown; size?: unknown };
+      if (rec.type !== "file" || typeof rec.name !== "string") continue;
+      const name = path.basename(rec.name.trim());
+      if (!name || !name.toLowerCase().endsWith(ext)) continue;
+      if (name === "water_cycle (1).glb") continue;
+      if (ext === ".mp4" && isDuplicateCopyFileName(name)) continue;
+      out.push({
+        fileName: name,
+        sizeBytes: typeof rec.size === "number" && rec.size >= 0 ? rec.size : 0,
+        dir,
+      });
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+async function getDiscoveredGithubModels(): Promise<GithubMediaEntry[]> {
+  if (Date.now() - githubModelsCache.fetchedAt < GITHUB_SYNC_TTL_MS) {
+    return githubModelsCache.entries;
+  }
+  const listing = await fetchGithubDirListing("public/models", ".glb");
+  githubModelsCache = {
+    fetchedAt: Date.now(),
+    entries: listing ?? githubModelsCache.entries,
+  };
+  return githubModelsCache.entries;
+}
+
+async function getDiscoveredGithubVideos(): Promise<GithubMediaEntry[]> {
+  if (Date.now() - githubVideosCache.fetchedAt < GITHUB_SYNC_TTL_MS && githubVideosCache.entries.length > 0) {
+    return githubVideosCache.entries;
+  }
+  const [videoDir, videosDir] = await Promise.all([
+    fetchGithubDirListing("public/video", ".mp4"),
+    fetchGithubDirListing("public/videos", ".mp4"),
+  ]);
+  const merged = new Map<string, GithubMediaEntry>();
+  for (const base of GITHUB_CURATED_VIDEOS) {
+    merged.set(base.fileName.toLowerCase(), base);
+  }
+  for (const live of [...(videoDir || []), ...(videosDir || [])]) {
+    merged.set(live.fileName.toLowerCase(), live);
+  }
+  const list = Array.from(merged.values()).sort((a, b) => a.fileName.localeCompare(b.fileName, "id"));
+  githubVideosCache = {
+    fetchedAt: Date.now(),
+    entries: list,
+  };
+  return list;
+}
+
+// List permanently stored & auto-discovered 3D GLB models (synced with GitHub public/models/)
+app.get("/api/models", async (_req, res) => {
   const models = loadSyncedCustomModels();
-  res.json({ ok: true, models });
+  const existingFiles = new Set(models.map((m) => path.basename(m.fileName || "").toLowerCase()));
+  const remoteEntries = await getDiscoveredGithubModels();
+  const merged: CustomModelRecord[] = [...models];
+
+  for (const entry of remoteEntries) {
+    const lower = entry.fileName.toLowerCase();
+    if (existingFiles.has(lower) || isDuplicateCopyFileName(entry.fileName)) continue;
+    const suggested = suggestModelMeta(entry.fileName);
+    merged.push({
+      id: `mdl_gh_${crypto.createHash("sha1").update(entry.fileName).digest("hex").slice(0, 12)}`,
+      title: suggested.title,
+      fileName: entry.fileName,
+      url: buildGithubRawUrl(entry.dir, entry.fileName),
+      source: "link",
+      mapel: suggested.mapel,
+      ...(suggested.topic ? { topic: suggested.topic } : {}),
+      kelasList: suggested.kelasList,
+      description: suggested.description,
+      funFact: suggested.funFact,
+      ...(suggested.parts && suggested.parts.length > 0 ? { parts: suggested.parts } : {}),
+      sizeBytes: entry.sizeBytes,
+      createdAt: new Date().toLocaleDateString("id-ID"),
+    });
+    existingFiles.add(lower);
+  }
+
+  res.json({ ok: true, models: merged });
+});
+
+// List PJOK 3D MP4 videos (prefers local public/video/ files, falls back to GitHub repo entries)
+app.get("/api/pjok/videos", async (_req, res) => {
+  const seen = new Set<string>();
+  const videos: Array<{
+    id: string;
+    cabor: "bola_basket" | "bulu_tangkis" | "bola_voli" | "sepak_bola";
+    fileName: string;
+    title: string;
+    url: string;
+    sizeBytes: number;
+    description: string;
+  }> = [];
+
+  if (fs.existsSync(VIDEOS_DIR)) {
+    try {
+      const localFiles = fs.readdirSync(VIDEOS_DIR);
+      for (const rawName of localFiles) {
+        const name = path.basename(rawName);
+        if (!name.toLowerCase().endsWith(".mp4") || isDuplicateCopyFileName(name)) continue;
+        const cabor = detectPjokCaborServer(name);
+        if (!cabor) continue;
+        const stat = fs.statSync(path.join(VIDEOS_DIR, name));
+        if (!stat.isFile()) continue;
+        const lower = name.toLowerCase();
+        seen.add(lower);
+        videos.push({
+          id: `vid_loc_${crypto.createHash("sha1").update(name).digest("hex").slice(0, 12)}`,
+          cabor,
+          fileName: name,
+          title: formatVideoTitle(name),
+          url: `/video/${encodeURIComponent(name)}`,
+          sizeBytes: stat.size,
+          description: `Video 3D teknik ${formatVideoTitle(name)} untuk pembelajaran PJOK semua sekolah.`,
+        });
+      }
+    } catch {
+      // Ignore local directory read errors and continue with remote entries
+    }
+  }
+
+  const entries = await getDiscoveredGithubVideos();
+  for (const entry of entries) {
+    const lower = entry.fileName.toLowerCase();
+    if (seen.has(lower)) continue;
+    const cabor = detectPjokCaborServer(entry.fileName);
+    if (!cabor) continue;
+    seen.add(lower);
+    videos.push({
+      id: `vid_gh_${crypto.createHash("sha1").update(entry.fileName).digest("hex").slice(0, 12)}`,
+      cabor,
+      fileName: entry.fileName,
+      title: formatVideoTitle(entry.fileName),
+      url: buildGithubRawUrl(entry.dir, entry.fileName),
+      sizeBytes: entry.sizeBytes,
+      description: `Video 3D teknik ${formatVideoTitle(entry.fileName)} untuk pembelajaran PJOK semua sekolah.`,
+    });
+  }
+
+  videos.sort((a, b) => a.title.localeCompare(b.title));
+  res.json({ ok: true, videos });
 });
 
 // Upload a binary GLB file directly into public/models/ (persistent across refreshes & ready for GitHub sync)
@@ -2522,6 +3016,29 @@ app.get("/api/admin/schools", requireAdminOrSuperAdmin, (req, res) => {
     return;
   }
   res.json({ ok: true, schools: all.map(sanitizeSchool) });
+});
+
+// Admin / SuperAdmin: Boolean-only status of server-side school AI keys (never returns key values)
+app.get("/api/admin/schools/key-status", requireAdminOrSuperAdmin, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  if (authUser.role === "admin_sekolah") {
+    const ownId = (authUser.schoolId || "").trim().toLowerCase();
+    res.json({
+      ok: true,
+      geminiEnvStatus: SCHOOL_GEMINI_KEYS_STATUS,
+      groqEnvStatus: SCHOOL_GROQ_KEYS_STATUS,
+      geminiSchoolIds: ownId && SCHOOL_GEMINI_KEYS.has(ownId) ? [ownId] : [],
+      groqSchoolIds: ownId && SCHOOL_GROQ_KEYS.has(ownId) ? [ownId] : [],
+    });
+    return;
+  }
+  res.json({
+    ok: true,
+    geminiEnvStatus: SCHOOL_GEMINI_KEYS_STATUS,
+    groqEnvStatus: SCHOOL_GROQ_KEYS_STATUS,
+    geminiSchoolIds: Array.from(SCHOOL_GEMINI_KEYS.keys()),
+    groqSchoolIds: Array.from(SCHOOL_GROQ_KEYS.keys()),
+  });
 });
 
 // SuperAdmin: Create or update school record (AI keys stay strictly in server Secrets / env)
@@ -3251,6 +3768,307 @@ app.post("/api/school/identity", requireAdminOrSuperAdmin, (req, res) => {
     message: `Identitas bersama "${record.sekolah}" berhasil disimpan untuk seluruh akun sekolah ini.`,
     profile: record,
   });
+});
+
+// --- School-Shared Google Drive (Admin-Configured Apps Script Bridge) ---
+app.get("/api/school/drive/status", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const isSuper = authUser.role === "superadmin";
+  const isAdmin = isSuper || authUser.role === "admin_sekolah";
+  const requestedSchoolId = isSuper ? normalizeSchoolId(req.query.schoolId) : "";
+  const effectiveSchoolId = (requestedSchoolId || authUser.schoolId || "").trim().toLowerCase();
+
+  const schoolRecord = effectiveSchoolId
+    ? loadSchools().find((s) => s.schoolId === effectiveSchoolId) || null
+    : null;
+  const profileRecord = effectiveSchoolId
+    ? loadSchoolProfiles().find((p) => p.schoolId === effectiveSchoolId) || null
+    : null;
+  const config = effectiveSchoolId
+    ? loadSchoolDriveConfigs().find((c) => c.schoolId === effectiveSchoolId) || null
+    : null;
+
+  const schools = isSuper
+    ? loadSchools()
+        .map((s) => ({ schoolId: s.schoolId, schoolName: s.schoolName }))
+        .sort((a, b) => a.schoolName.localeCompare(b.schoolName))
+    : undefined;
+
+  const defaultRootFolderName = sanitizeDriveFolderName(
+    `Lentera Guru - ${profileRecord?.sekolah || schoolRecord?.schoolName || effectiveSchoolId || "Sekolah"}`,
+    "Lentera Guru - Sekolah"
+  );
+
+  res.json({
+    ok: true,
+    schoolId: effectiveSchoolId,
+    schoolName: profileRecord?.sekolah || schoolRecord?.schoolName || "",
+    canConfigure: isAdmin,
+    configured: Boolean(config && config.scriptUrl && config.enabled),
+    enabled: Boolean(config?.enabled),
+    rootFolderName: config?.rootFolderName || defaultRootFolderName,
+    rootFolderUrl: config?.rootFolderUrl || "",
+    hasSecret: Boolean(config?.secretToken),
+    updatedAt: config?.updatedAt || "",
+    updatedBy: isAdmin ? config?.updatedBy || "" : "",
+    maskedScriptUrl: isAdmin && config?.scriptUrl ? maskAppsScriptUrl(config.scriptUrl) : "",
+    ...(schools ? { schools } : {}),
+  });
+});
+
+app.post("/api/school/drive/config", requireAdminOrSuperAdmin, async (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const isSuper = authUser.role === "superadmin";
+  const schoolId = isSuper
+    ? normalizeSchoolId(req.body?.schoolId)
+    : (authUser.schoolId || "").trim().toLowerCase();
+
+  if (!schoolId || !SCHOOL_ID_PATTERN.test(schoolId)) {
+    res.status(400).json({
+      ok: false,
+      error: isSuper
+        ? "Pilih sekolah tujuan terlebih dahulu."
+        : "Akun Admin Sekolah belum terhubung ke ID sekolah yang valid.",
+    });
+    return;
+  }
+
+  const items = loadSchoolDriveConfigs();
+  const existing = items.find((c) => c.schoolId === schoolId) || null;
+
+  const rawScriptUrl = String(req.body?.scriptUrl || "").trim();
+  const effectiveScriptUrl = rawScriptUrl || existing?.scriptUrl || "";
+  const validatedUrl = validateAppsScriptExecUrl(effectiveScriptUrl);
+  if (!validatedUrl) {
+    res.status(400).json({
+      ok: false,
+      error: "URL Web App Google Apps Script tidak valid. Pastikan diawali https://script.google.com/macros/s/ dan diakhiri /exec.",
+    });
+    return;
+  }
+
+  const rawSecret = String(req.body?.secretToken || "").trim();
+  const effectiveSecret = rawSecret || existing?.secretToken || "";
+  if (effectiveSecret.length < 8 || effectiveSecret.length > 128) {
+    res.status(400).json({
+      ok: false,
+      error: "Kode rahasia penghubung wajib diisi minimal 8 karakter (samakan dengan di Google Apps Script).",
+    });
+    return;
+  }
+
+  const profileRecord = loadSchoolProfiles().find((p) => p.schoolId === schoolId) || null;
+  const schoolRecord = loadSchools().find((s) => s.schoolId === schoolId) || null;
+  const rootFolderName = sanitizeDriveFolderName(
+    String(
+      req.body?.rootFolderName ||
+        existing?.rootFolderName ||
+        `Lentera Guru - ${profileRecord?.sekolah || schoolRecord?.schoolName || schoolId}`
+    ),
+    "Lentera Guru - Sekolah"
+  );
+  const enabled = req.body?.enabled !== false;
+
+  let rootFolderUrl = existing?.rootFolderUrl || "";
+  try {
+    const pingRes = await callSchoolAppsScript(validatedUrl, {
+      action: "ping",
+      secret: effectiveSecret,
+      rootFolderName,
+    });
+    if (typeof pingRes.folderUrl === "string" && /^https:\/\/drive\.google\.com\//i.test(pingRes.folderUrl)) {
+      rootFolderUrl = pingRes.folderUrl;
+    }
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: `Koneksi ke Google Drive Sekolah belum berhasil: ${
+        err instanceof Error ? err.message : "Periksa kembali URL Web App dan kode rahasia."
+      }`,
+    });
+    return;
+  }
+
+  const record: SchoolDriveConfigStored = {
+    schoolId,
+    scriptUrl: validatedUrl,
+    secretToken: effectiveSecret,
+    rootFolderName,
+    rootFolderUrl,
+    enabled,
+    updatedAt: new Date().toISOString(),
+    updatedBy: authUser.email || authUser.username || authUser.uid,
+  };
+
+  const idx = items.findIndex((c) => c.schoolId === schoolId);
+  if (idx === -1) items.push(record);
+  else items[idx] = record;
+  saveSchoolDriveConfigs(items);
+
+  res.json({
+    ok: true,
+    message: `Google Drive Sekolah berhasil terhubung! Folder utama "${record.rootFolderName}" siap dipakai otomatis oleh seluruh guru.`,
+    status: {
+      schoolId: record.schoolId,
+      configured: record.enabled,
+      enabled: record.enabled,
+      rootFolderName: record.rootFolderName,
+      rootFolderUrl: record.rootFolderUrl,
+      hasSecret: true,
+      updatedAt: record.updatedAt,
+      updatedBy: record.updatedBy,
+      maskedScriptUrl: maskAppsScriptUrl(record.scriptUrl),
+    },
+  });
+});
+
+app.post("/api/school/drive/test", requireAdminOrSuperAdmin, async (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const isSuper = authUser.role === "superadmin";
+  const schoolId = isSuper
+    ? normalizeSchoolId(req.body?.schoolId)
+    : (authUser.schoolId || "").trim().toLowerCase();
+
+  if (!schoolId || !SCHOOL_ID_PATTERN.test(schoolId)) {
+    res.status(400).json({ ok: false, error: "ID sekolah tidak valid." });
+    return;
+  }
+
+  const items = loadSchoolDriveConfigs();
+  const existing = items.find((c) => c.schoolId === schoolId) || null;
+  if (!existing) {
+    res.status(404).json({ ok: false, error: "Google Drive Sekolah belum diatur." });
+    return;
+  }
+
+  try {
+    const pingRes = await callSchoolAppsScript(existing.scriptUrl, {
+      action: "ping",
+      secret: existing.secretToken,
+      rootFolderName: existing.rootFolderName,
+    });
+    if (typeof pingRes.folderUrl === "string" && /^https:\/\/drive\.google\.com\//i.test(pingRes.folderUrl)) {
+      existing.rootFolderUrl = pingRes.folderUrl;
+      existing.updatedAt = new Date().toISOString();
+      saveSchoolDriveConfigs(items);
+    }
+    res.json({
+      ok: true,
+      message: `Koneksi Google Drive Sekolah aktif (${existing.rootFolderName}).`,
+      rootFolderUrl: existing.rootFolderUrl,
+      rootFolderName: existing.rootFolderName,
+    });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : "Tes koneksi Google Drive Sekolah gagal.",
+    });
+  }
+});
+
+app.delete("/api/school/drive/config", requireAdminOrSuperAdmin, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const isSuper = authUser.role === "superadmin";
+  const schoolId = isSuper
+    ? normalizeSchoolId(req.query.schoolId || req.body?.schoolId)
+    : (authUser.schoolId || "").trim().toLowerCase();
+
+  if (!schoolId || !SCHOOL_ID_PATTERN.test(schoolId)) {
+    res.status(400).json({ ok: false, error: "ID sekolah tidak valid." });
+    return;
+  }
+
+  const items = loadSchoolDriveConfigs();
+  const filtered = items.filter((c) => c.schoolId !== schoolId);
+  if (filtered.length === items.length) {
+    res.status(404).json({ ok: false, error: "Koneksi Google Drive Sekolah tidak ditemukan." });
+    return;
+  }
+  saveSchoolDriveConfigs(filtered);
+  res.json({ ok: true, message: "Koneksi Google Drive Sekolah berhasil diputus." });
+});
+
+app.post("/api/school/drive/upload", requireAuthorizedUser, async (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser!;
+  const schoolId = (authUser.schoolId || "").trim().toLowerCase();
+  if (!schoolId) {
+    res.status(400).json({
+      ok: false,
+      error: "Akun Anda belum terhubung ke sekolah mana pun.",
+    });
+    return;
+  }
+
+  const config = loadSchoolDriveConfigs().find((c) => c.schoolId === schoolId && c.enabled);
+  if (!config) {
+    res.status(404).json({
+      ok: false,
+      code: "SCHOOL_DRIVE_NOT_CONFIGURED",
+      error: "Google Drive Sekolah belum diaktifkan oleh Admin Sekolah.",
+    });
+    return;
+  }
+
+  const title = sanitizeDriveFolderName(String(req.body?.title || "Dokumen"), "Dokumen");
+  const htmlContent = String(req.body?.htmlContent || "");
+  if (!htmlContent.trim()) {
+    res.status(400).json({ ok: false, error: "Isi dokumen kosong." });
+    return;
+  }
+  if (Buffer.byteLength(htmlContent, "utf8") > MAX_SCHOOL_DRIVE_HTML_BYTES) {
+    res.status(413).json({
+      ok: false,
+      error: "Ukuran dokumen terlalu besar untuk diunggah otomatis (maksimal 5 MB).",
+    });
+    return;
+  }
+
+  const folders = sanitizeDriveFolderSegments(req.body?.folders);
+  const uploader = authUser.username || authUser.email || "Guru";
+
+  try {
+    const result = await callSchoolAppsScript(
+      config.scriptUrl,
+      {
+        action: "upload",
+        secret: config.secretToken,
+        rootFolderName: config.rootFolderName,
+        folders,
+        fileName: title.toLowerCase().endsWith(".doc") ? title : `${title}.doc`,
+        htmlContent,
+        uploadedBy: uploader,
+      },
+      35_000
+    );
+
+    const fileUrl =
+      typeof result.fileUrl === "string" && /^https:\/\/drive\.google\.com\//i.test(result.fileUrl)
+        ? result.fileUrl
+        : typeof result.fileUrl === "string" && /^https:\/\/docs\.google\.com\//i.test(result.fileUrl)
+          ? result.fileUrl
+          : "";
+    const folderUrl =
+      typeof result.folderUrl === "string" && /^https:\/\/drive\.google\.com\//i.test(result.folderUrl)
+        ? result.folderUrl
+        : config.rootFolderUrl;
+    const folderPath = [config.rootFolderName, ...folders].join(" / ");
+
+    res.json({
+      ok: true,
+      fileId: typeof result.fileId === "string" ? result.fileId : "",
+      fileUrl,
+      folderUrl,
+      folderPath,
+      rootFolderName: config.rootFolderName,
+    });
+  } catch (err) {
+    res.status(502).json({
+      ok: false,
+      error: `Gagal mengunggah ke Google Drive Sekolah: ${
+        err instanceof Error ? err.message : "Terjadi kendala koneksi."
+      }`,
+    });
+  }
 });
 
 app.get("/api/me/staff-profile", requireAuthorizedUser, (req, res) => {
@@ -4838,8 +5656,598 @@ app.post("/api/quiz/generate", requireAuthorizedUser, async (req, res) => {
   });
 });
 
+// Automatically analyze a silent PJOK MP4 video (keyframes + metadata) and generate
+// synced Indonesian elementary PE coaching narration via Gemini Interactions API.
+const ALLOWED_VIDEO_NARRATION_CABORS = new Set([
+  "bola_voli",
+  "sepak_bola",
+  "bola_basket",
+  "bulu_tangkis",
+  "atletik",
+  "senam_lantai",
+  "pjok",
+]);
+const ALLOWED_FRAME_MIMES = new Set(["image/jpeg", "image/webp", "image/png"]);
+const BASE64_PATTERN = /^[A-Za-z0-9+/=]+$/;
+
+interface SharedVideoNarrationRecord {
+  videoKey: string;
+  cabor: string;
+  title: string;
+  fileName: string;
+  source: "ai" | "manual";
+  segments: Array<{
+    id: string;
+    label: string;
+    text: string;
+    startPct: number;
+    endPct: number;
+  }>;
+  quiz: Array<{
+    id: string;
+    question: string;
+    options: string[];
+    correctIndex: number;
+    explanation: string;
+  }>;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+function makePjokVideoKey(cabor: string, fileName: string, title: string): string {
+  const normalized = `${cabor.toLowerCase().trim()}:${(fileName || title).toLowerCase().trim()}`;
+  const hash = crypto.createHash("sha256").update(normalized).digest("hex").slice(0, 32);
+  return `v_${hash}`;
+}
+
+function toFirestoreValue(val: unknown): Record<string, unknown> {
+  if (val === null || val === undefined) return { nullValue: null };
+  if (typeof val === "boolean") return { booleanValue: val };
+  if (typeof val === "number") {
+    return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
+  }
+  if (typeof val === "string") return { stringValue: val };
+  if (Array.isArray(val)) {
+    return { arrayValue: { values: val.map((item) => toFirestoreValue(item)) } };
+  }
+  if (typeof val === "object") {
+    const fields: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+      fields[k] = toFirestoreValue(v);
+    }
+    return { mapValue: { fields } };
+  }
+  return { stringValue: String(val) };
+}
+
+function fromFirestoreValue(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return undefined;
+  const obj = raw as Record<string, unknown>;
+  if ("stringValue" in obj) return obj.stringValue;
+  if ("integerValue" in obj) return Number(obj.integerValue);
+  if ("doubleValue" in obj) return Number(obj.doubleValue);
+  if ("booleanValue" in obj) return Boolean(obj.booleanValue);
+  if ("timestampValue" in obj) return obj.timestampValue;
+  if ("nullValue" in obj) return null;
+  if ("arrayValue" in obj) {
+    const arr = (obj.arrayValue as { values?: unknown[] })?.values;
+    return Array.isArray(arr) ? arr.map((v) => fromFirestoreValue(v)) : [];
+  }
+  if ("mapValue" in obj) {
+    const fields = (obj.mapValue as { fields?: Record<string, unknown> })?.fields || {};
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(fields)) {
+      out[k] = fromFirestoreValue(v);
+    }
+    return out;
+  }
+  return undefined;
+}
+
+function sanitizeStoredSharedNarration(raw: unknown): SharedVideoNarrationRecord | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  const videoKey = String(obj.videoKey || "").trim();
+  if (!/^[a-zA-Z0-9_\-]{1,128}$/.test(videoKey)) return null;
+  const segments = Array.isArray(obj.segments)
+    ? obj.segments
+        .slice(0, 5)
+        .map((s, i) => {
+          const item = (s || {}) as Record<string, unknown>;
+          return {
+            id: String(item.id || `ai_${i}`).slice(0, 40),
+            label: String(item.label || `Tahap ${i + 1}`).slice(0, 40),
+            text: String(item.text || "").slice(0, 600),
+            startPct: Number.isFinite(Number(item.startPct)) ? Number(item.startPct) : 0,
+            endPct: Number.isFinite(Number(item.endPct)) ? Number(item.endPct) : 100,
+          };
+        })
+        .filter((s) => s.text.length >= 12)
+    : [];
+  if (segments.length < 2) return null;
+
+  const quiz = Array.isArray(obj.quiz)
+    ? obj.quiz
+        .slice(0, 3)
+        .map((q, i) => {
+          const item = (q || {}) as Record<string, unknown>;
+          const options = Array.isArray(item.options)
+            ? item.options.slice(0, 3).map((o) => String(o || "").slice(0, 120)).filter(Boolean)
+            : [];
+          const ci = Math.round(Number(item.correctIndex));
+          return {
+            id: String(item.id || `ai_q_${i}`).slice(0, 40),
+            question: String(item.question || "").slice(0, 260),
+            options,
+            correctIndex: Number.isFinite(ci) && ci >= 0 && ci < options.length ? ci : 0,
+            explanation: String(item.explanation || "").slice(0, 260),
+          };
+        })
+        .filter((q) => q.question.length >= 8 && q.options.length === 3)
+    : [];
+
+  return {
+    videoKey,
+    cabor: String(obj.cabor || "pjok").slice(0, 40),
+    title: String(obj.title || "").slice(0, 180),
+    fileName: String(obj.fileName || "").slice(0, 180),
+    source: obj.source === "manual" ? "manual" : "ai",
+    segments,
+    quiz,
+    updatedAt: String(obj.updatedAt || new Date().toISOString()),
+    updatedBy: String(obj.updatedBy || "").slice(0, 128),
+  };
+}
+
+function loadSharedNarrationsLocal(): SharedVideoNarrationRecord[] {
+  return loadJsonArray<SharedVideoNarrationRecord>(PJOK_VIDEO_NARRATIONS_FILE);
+}
+
+function saveSharedNarrationLocal(record: SharedVideoNarrationRecord): void {
+  const list = loadSharedNarrationsLocal();
+  const idx = list.findIndex((item) => item.videoKey === record.videoKey);
+  if (idx >= 0) {
+    list[idx] = record;
+  } else {
+    list.push(record);
+  }
+  saveJsonArray(PJOK_VIDEO_NARRATIONS_FILE, list.slice(-200));
+}
+
+async function readSharedNarration(
+  videoKey: string,
+  authUser?: VerifiedUser
+): Promise<SharedVideoNarrationRecord | null> {
+  // Prefer Firestore if configured and caller has a Firebase ID token (zero IAM)
+  if (FIREBASE_PROJECT_ID && FIRESTORE_DATABASE_ID && authUser?.idToken) {
+    try {
+      const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+        FIREBASE_PROJECT_ID
+      )}/databases/${encodeURIComponent(
+        FIRESTORE_DATABASE_ID
+      )}/documents/pjok_video_narrations/${encodeURIComponent(videoKey)}`;
+      const fsRes = await fetch(docUrl, {
+        headers: { Authorization: `Bearer ${authUser.idToken}` },
+      });
+      if (fsRes.ok) {
+        const docData = (await fsRes.json()) as { fields?: Record<string, unknown> };
+        const plain: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(docData.fields || {})) {
+          plain[k] = fromFirestoreValue(v);
+        }
+        const parsed = sanitizeStoredSharedNarration(plain);
+        if (parsed) {
+          saveSharedNarrationLocal(parsed);
+          return parsed;
+        }
+      }
+    } catch {
+      // Gracefully fall back to shared server store
+    }
+  }
+
+  const localHit = loadSharedNarrationsLocal().find((item) => item.videoKey === videoKey);
+  return localHit ? sanitizeStoredSharedNarration(localHit) : null;
+}
+
+async function writeSharedNarration(
+  record: SharedVideoNarrationRecord,
+  authUser?: VerifiedUser
+): Promise<{ savedToCloud: boolean }> {
+  saveSharedNarrationLocal(record);
+
+  if (!FIREBASE_PROJECT_ID || !FIRESTORE_DATABASE_ID || !authUser?.idToken) {
+    return { savedToCloud: false };
+  }
+
+  try {
+    const docPath = `projects/${encodeURIComponent(
+      FIREBASE_PROJECT_ID
+    )}/databases/${encodeURIComponent(
+      FIRESTORE_DATABASE_ID
+    )}/documents/pjok_video_narrations/${encodeURIComponent(record.videoKey)}`;
+    const docUrl = `https://firestore.googleapis.com/v1/${docPath}`;
+
+    const checkRes = await fetch(docUrl, {
+      headers: { Authorization: `Bearer ${authUser.idToken}` },
+    });
+    const exists = checkRes.ok;
+
+    const baseFields: Record<string, unknown> = {
+      title: toFirestoreValue(record.title),
+      fileName: toFirestoreValue(record.fileName),
+      source: toFirestoreValue(record.source),
+      segments: toFirestoreValue(record.segments),
+      quiz: toFirestoreValue(record.quiz),
+      updatedBy: toFirestoreValue(authUser.uid),
+    };
+    const fieldTransforms: Array<Record<string, string>> = [
+      { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" },
+    ];
+    let updateMask: { fieldPaths: string[] } | undefined;
+
+    if (!exists) {
+      baseFields.videoKey = toFirestoreValue(record.videoKey);
+      baseFields.cabor = toFirestoreValue(record.cabor);
+      baseFields.createdBy = toFirestoreValue(authUser.uid);
+      fieldTransforms.push({ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" });
+    } else {
+      updateMask = {
+        fieldPaths: ["title", "fileName", "source", "segments", "quiz", "updatedBy"],
+      };
+    }
+
+    const commitUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      FIREBASE_PROJECT_ID
+    )}/databases/${encodeURIComponent(FIRESTORE_DATABASE_ID)}/documents:commit`;
+    const commitRes = await fetch(commitUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${authUser.idToken}`,
+      },
+      body: JSON.stringify({
+        writes: [
+          {
+            update: {
+              name: docPath,
+              fields: baseFields,
+            },
+            ...(updateMask ? { updateMask } : {}),
+            updateTransforms: fieldTransforms,
+          },
+        ],
+      }),
+    });
+
+    return { savedToCloud: commitRes.ok };
+  } catch {
+    return { savedToCloud: false };
+  }
+}
+
+app.get("/api/pjok/video-narration", requireAuthorizedUser, async (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser;
+  const title = String(req.query?.title || "").replace(/\s+/g, " ").trim().slice(0, 120);
+  const fileName = String(req.query?.fileName || "").replace(/\s+/g, " ").trim().slice(0, 180);
+  const rawCabor = String(req.query?.cabor || "pjok").trim().toLowerCase();
+  const cabor = ALLOWED_VIDEO_NARRATION_CABORS.has(rawCabor) ? rawCabor : "pjok";
+
+  if (!title && !fileName) {
+    res.json({ ok: true, found: false });
+    return;
+  }
+
+  const videoKey = makePjokVideoKey(cabor, fileName, title);
+  const record = await readSharedNarration(videoKey, authUser);
+  if (!record) {
+    res.json({ ok: true, found: false, videoKey });
+    return;
+  }
+
+  res.json({
+    ok: true,
+    found: true,
+    videoKey,
+    narration: record,
+  });
+});
+
+app.post("/api/pjok/video-narrate", requireAuthorizedUser, async (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser;
+  const title = String(req.body?.title || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+  const fileName = String(req.body?.fileName || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 180);
+  const rawCabor = String(req.body?.cabor || "pjok").trim().toLowerCase();
+  const cabor = ALLOWED_VIDEO_NARRATION_CABORS.has(rawCabor) ? rawCabor : "pjok";
+  const rawDuration = Number(req.body?.durationSec);
+  const durationSec =
+    Number.isFinite(rawDuration) && rawDuration > 0
+      ? Math.min(3600, Math.round(rawDuration * 10) / 10)
+      : 0;
+
+  if (!title && !fileName) {
+    res.status(400).json({ ok: false, error: "Judul atau nama file video wajib diisi." });
+    return;
+  }
+
+  const rawFrames = Array.isArray(req.body?.frames) ? req.body.frames.slice(0, 4) : [];
+  const validFrames: Array<{ pct: number; mimeType: string; data: string }> = [];
+  for (const frame of rawFrames) {
+    if (!frame || typeof frame !== "object") continue;
+    const mimeType = String((frame as { mimeType?: unknown }).mimeType || "")
+      .trim()
+      .toLowerCase();
+    const data = String((frame as { data?: unknown }).data || "").trim();
+    const pctRaw = Number((frame as { pct?: unknown }).pct);
+    const pct = Number.isFinite(pctRaw) ? Math.max(0, Math.min(100, Math.round(pctRaw))) : 50;
+    if (
+      ALLOWED_FRAME_MIMES.has(mimeType) &&
+      data.length > 64 &&
+      data.length <= 350000 &&
+      BASE64_PATTERN.test(data)
+    ) {
+      validFrames.push({ pct, mimeType, data });
+    }
+  }
+
+  const { client } = getGeminiClientForSchool(authUser?.schoolId);
+  if (!client) {
+    res.status(503).json({
+      ok: false,
+      error: "Layanan AI belum aktif di server untuk membaca video ini.",
+    });
+    return;
+  }
+
+  const caborName = cabor.replace(/_/g, " ");
+  const promptText = [
+    `Video PJOK SD: "${title || fileName}" (file: "${fileName || title}", cabang: ${caborName}${durationSec > 0 ? `, durasi sekitar ${Math.round(durationSec)} detik` : ""}).`,
+    validFrames.length > 0
+      ? `Berikut ${validFrames.length} cuplikan visual dari awal sampai akhir video (${validFrames.map((f) => `${f.pct}%`).join(", ")}). Amati posisi tubuh, tangan, kaki, bola/alat, dan alur gerakannya secara akurat.`
+      : "Tidak ada cuplikan gambar yang bisa diambil, jadi susun narasi teknik yang akurat berdasarkan judul dan cabang olahraganya.",
+    "Buat tepat 4 segmen narasi suara guru PJOK SD dalam Bahasa Indonesia yang ramah, semangat, singkat, jelas, dan mudah diikuti siswa (masing-masing 2-3 kalimat pendek, tanpa markdown/emoji/simbol aneh).",
+    "Bagi waktu startPct dan endPct secara berurutan dari 0 sampai 100 (misalnya 0-22, 22-50, 50-78, 78-100).",
+    "Buat juga tepat 2 pertanyaan kuis pemahaman singkat khusus siswa SD (Bahasa Indonesia sederhana) dengan 3 pilihan jawaban singkat (options) dan 1 kalimat penjelasan ramah (explanation) serta correctIndex (0, 1, atau 2).",
+  ].join("\n");
+
+  const inputBlocks: Array<
+    | { type: "text"; text: string }
+    | { type: "image"; mime_type: string; data: string }
+  > = validFrames.map((f) => ({
+    type: "image" as const,
+    mime_type: f.mimeType,
+    data: f.data,
+  }));
+  inputBlocks.push({ type: "text", text: promptText });
+
+  const schema = {
+    type: "object",
+    properties: {
+      segments: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            label: { type: "string", description: "Label singkat tahap (contoh: Pembuka, Sikap Awal, Gerak Inti, Sikap Akhir)." },
+            text: { type: "string", description: "Narasi lisan Bahasa Indonesia yang siap dibacakan guru." },
+            startPct: { type: "number", description: "Persen mulai segmen (0-95)." },
+            endPct: { type: "number", description: "Persen selesai segmen (5-100)." },
+          },
+          required: ["label", "text", "startPct", "endPct"],
+        },
+      },
+      quiz: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            question: { type: "string", description: "Pertanyaan singkat dan jelas untuk siswa SD." },
+            options: {
+              type: "array",
+              items: { type: "string" },
+              description: "Tepat 3 pilihan jawaban singkat.",
+            },
+            correctIndex: { type: "number", description: "Indeks jawaban benar: 0, 1, atau 2." },
+            explanation: { type: "string", description: "1 kalimat penjelasan singkat dan ramah untuk siswa SD." },
+          },
+          required: ["question", "options", "correctIndex", "explanation"],
+        },
+      },
+    },
+    required: ["segments", "quiz"],
+  };
+
+  const modelsToTry = ["gemini-helium", "gemini-3.5-flash-lite"];
+  let lastErrMsg = "Model AI tidak merespons.";
+
+  for (const model of modelsToTry) {
+    try {
+      const interaction = await client.interactions.create({
+        model,
+        input: inputBlocks,
+        system_instruction:
+          "Kamu adalah Guru PJOK Sekolah Dasar Indonesia yang ceria, jelas, dan mengutamakan keselamatan gerak siswa. Berikan hanya JSON valid sesuai skema.",
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema,
+        },
+        generation_config: { thinking_level: "low" },
+        store: false,
+      });
+
+      const rawJson = (interaction.output_text || "").trim();
+      const parsed = JSON.parse(rawJson) as {
+        segments?: Array<{
+          label?: unknown;
+          text?: unknown;
+          startPct?: unknown;
+          endPct?: unknown;
+        }>;
+        quiz?: Array<{
+          question?: unknown;
+          options?: unknown;
+          correctIndex?: unknown;
+          explanation?: unknown;
+        }>;
+      };
+      const rawSegs = Array.isArray(parsed?.segments) ? parsed.segments : [];
+      const cleaned = rawSegs
+        .slice(0, 5)
+        .map((seg, i, arr) => {
+          const label = String(seg.label || `Tahap ${i + 1}`)
+            .replace(/[*#_`~]+/g, "")
+            .trim()
+            .slice(0, 40);
+          const text = String(seg.text || "")
+            .replace(/[*#_`~]+/g, "")
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, 600);
+          const fallbackStart = Math.round((i / arr.length) * 100);
+          const fallbackEnd = Math.round(((i + 1) / arr.length) * 100);
+          const startPct = Number.isFinite(Number(seg.startPct))
+            ? Math.max(0, Math.min(95, Math.round(Number(seg.startPct))))
+            : fallbackStart;
+          const endPct = Number.isFinite(Number(seg.endPct))
+            ? Math.max(startPct + 5, Math.min(100, Math.round(Number(seg.endPct))))
+            : Math.max(startPct + 5, fallbackEnd);
+          return {
+            id: `ai_${i}`,
+            label,
+            text,
+            startPct,
+            endPct,
+          };
+        })
+        .filter((s) => s.text.length >= 12);
+
+      const rawQuiz = Array.isArray(parsed?.quiz) ? parsed.quiz : [];
+      const cleanedQuiz = rawQuiz
+        .slice(0, 3)
+        .map((q, i) => {
+          const question = String(q.question || "")
+            .replace(/[*#_`~]+/g, "")
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, 260);
+          const options = Array.isArray(q.options)
+            ? q.options
+                .slice(0, 3)
+                .map((opt) =>
+                  String(opt || "")
+                    .replace(/[*#_`~]+/g, "")
+                    .replace(/\s+/g, " ")
+                    .trim()
+                    .slice(0, 120)
+                )
+                .filter(Boolean)
+            : [];
+          const rawIdx = Math.round(Number(q.correctIndex));
+          const correctIndex =
+            Number.isFinite(rawIdx) && rawIdx >= 0 && rawIdx < options.length ? rawIdx : 0;
+          const explanation = String(q.explanation || "")
+            .replace(/[*#_`~]+/g, "")
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, 260);
+          return {
+            id: `ai_q_${i}`,
+            question,
+            options,
+            correctIndex,
+            explanation: explanation || "Bagus! Tetap semangat belajar dan jaga keselamatan saat berlatih.",
+          };
+        })
+        .filter((q) => q.question.length >= 8 && q.options.length === 3);
+
+      if (cleaned.length >= 2) {
+        cleaned[0].startPct = 0;
+        cleaned[cleaned.length - 1].endPct = 100;
+        for (let i = 1; i < cleaned.length; i += 1) {
+          if (cleaned[i].startPct < cleaned[i - 1].endPct) {
+            cleaned[i].startPct = cleaned[i - 1].endPct;
+          }
+          if (cleaned[i].endPct <= cleaned[i].startPct) {
+            cleaned[i].endPct = Math.min(100, cleaned[i].startPct + 10);
+          }
+        }
+        cleaned[cleaned.length - 1].endPct = 100;
+
+        const videoKey = makePjokVideoKey(cabor, fileName, title);
+        const sharedRecord: SharedVideoNarrationRecord = {
+          videoKey,
+          cabor,
+          title: title || fileName,
+          fileName: fileName || "",
+          source: "ai",
+          segments: cleaned,
+          quiz: cleanedQuiz,
+          updatedAt: new Date().toISOString(),
+          updatedBy: authUser?.uid || "",
+        };
+        const { savedToCloud } = await writeSharedNarration(sharedRecord, authUser);
+
+        res.json({
+          ok: true,
+          model,
+          videoKey,
+          savedShared: true,
+          savedToCloud,
+          usedVisualFrames: validFrames.length > 0,
+          segments: cleaned,
+          quiz: cleanedQuiz,
+        });
+        return;
+      }
+      lastErrMsg = "Hasil narasi AI kosong.";
+    } catch (err) {
+      lastErrMsg = err instanceof Error ? err.message : "Gagal memanggil Gemini.";
+      console.error(`Video narration (${model}) failed:`, lastErrMsg.slice(0, 200));
+    }
+  }
+
+  res.status(502).json({
+    ok: false,
+    error: "AI belum berhasil membaca video saat ini. Narasi bawaan tetap siap digunakan.",
+  });
+});
+
 // Natural Indonesian teacher speech synthesis via Gemini TTS (v1beta)
 const MAX_TTS_TEXT_LENGTH = 2500;
+const ALLOWED_TTS_VOICES = new Set(["Puck", "Charon", "Fenrir", "Kore", "Zephyr"]);
+const MAX_TUTORIAL_TTS_CACHE_ITEMS = 32;
+interface TutorialTtsCacheEntry {
+  audioBase64: string;
+  mimeType: string;
+  voice: string;
+  keySource: string;
+}
+const tutorialTtsCache = new Map<string, TutorialTtsCacheEntry>();
+const tutorialTtsInFlight = new Map<string, Promise<TutorialTtsCacheEntry>>();
+
+function isRetryableTtsError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || "");
+  return /429|RESOURCE_EXHAUSTED|quota|rate.?limit|503|UNAVAILABLE|502|ECONNRESET|timeout/i.test(
+    msg
+  );
+}
+
+function isRateLimitTtsError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || "");
+  return /429|RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(msg);
+}
+
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 app.post("/api/tts", requireAuthorizedUser, async (req, res) => {
   const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser;
   const rawText = String(req.body?.text || "")
@@ -4849,6 +6257,8 @@ app.post("/api/tts", requireAuthorizedUser, async (req, res) => {
   const rawAvatar = req.body?.avatarStyle;
   const avatarStyle =
     rawAvatar === "pak_guru" || rawAvatar === "guru_pjok" ? rawAvatar : "bu_guru";
+  const requestedVoice = String(req.body?.voice || "").trim();
+  const isTutorialMode = req.body?.mode === "tutorial";
 
   if (!rawText || rawText.length > MAX_TTS_TEXT_LENGTH) {
     res.status(400).json({
@@ -4858,22 +6268,58 @@ app.post("/api/tts", requireAuthorizedUser, async (req, res) => {
     return;
   }
 
+  const defaultVoice =
+    avatarStyle === "bu_guru"
+      ? "Kore"
+      : avatarStyle === "guru_pjok"
+        ? "Puck"
+        : "Charon";
+  // Tutorial narration strictly locks to the same warm female Bu Guru voice ("Kore") across every chapter
+  const voice = isTutorialMode
+    ? "Kore"
+    : ALLOWED_TTS_VOICES.has(requestedVoice)
+      ? requestedVoice
+      : defaultVoice;
+  const isFemaleVoice = voice === "Kore" || voice === "Zephyr";
+
+  const tutorialCacheKey = isTutorialMode
+    ? crypto.createHash("sha256").update(`v1|${voice}|${rawText}`).digest("hex")
+    : "";
+
+  if (isTutorialMode && tutorialCacheKey) {
+    const cached = tutorialTtsCache.get(tutorialCacheKey);
+    if (cached) {
+      res.json({
+        ok: true,
+        audioBase64: cached.audioBase64,
+        mimeType: cached.mimeType,
+        voice: cached.voice,
+        keySource: cached.keySource,
+        cached: true,
+      });
+      return;
+    }
+  }
+
   const { client: audioClient, source } = getAudioGeminiClientForSchool(authUser?.schoolId);
   if (!audioClient) {
     res.status(503).json({
       ok: false,
-      error: "Layanan suara AI belum aktif di server.",
+      code: "NO_GEMINI_KEY",
+      error: "Layanan suara AI Gemini belum aktif pada akun/server ini.",
     });
     return;
   }
 
-  const voice = avatarStyle === "bu_guru" ? "Kore" : "Charon";
-  const style =
-    avatarStyle === "guru_pjok"
-      ? "Energetic, warm, encouraging, cheerful, articulate Indonesian male elementary school PE sports teacher coaching students clearly at a steady friendly pace"
-      : avatarStyle === "pak_guru"
-        ? "Warm, friendly, cheerful, articulate Indonesian male elementary school teacher explaining clearly to young students at a calm pace"
-        : "Warm, gentle, cheerful, articulate Indonesian female elementary school teacher explaining clearly to young students at a calm pace";
+  const style = isFemaleVoice
+    ? isTutorialMode
+      ? "Warm, gentle, consistent Indonesian female teacher (Bu Guru) voice speaking calmly and cheerfully to fellow teachers, clear smooth intonation, natural unhurried pacing"
+      : "Natural, warm, expressive, conversational Indonesian female elementary school teacher speaking cheerfully to kids, smooth human intonation, not robotic or stiff"
+    : voice === "Fenrir"
+      ? "Confident, sporty, energetic, clear Indonesian male PE coach giving lively encouragement to elementary school students on the court, natural human warmth"
+      : voice === "Puck"
+        ? "Lively, cheerful, friendly, expressive Indonesian male PE teacher talking naturally and warmly to young students with engaging smiling intonation"
+        : "Warm, calm, reassuring, natural Indonesian male elementary school teacher explaining clearly with relaxed human pacing and friendly intonation";
 
   const invokeTts = async (includeLanguage: boolean) => {
     return audioClient.interactions.create({
@@ -4900,47 +6346,779 @@ app.post("/api/tts", requireAuthorizedUser, async (req, res) => {
     });
   };
 
-  try {
-    let interaction;
-    try {
-      interaction = await invokeTts(true);
-    } catch (firstErr) {
-      const firstMsg = firstErr instanceof Error ? firstErr.message : "";
-      if (/language|locale|unsupported|invalid/i.test(firstMsg)) {
-        interaction = await invokeTts(false);
-      } else {
-        throw firstErr;
+  const generateEntry = async (): Promise<TutorialTtsCacheEntry> => {
+    const retryDelays = [2200, 4200];
+    let lastErr: unknown;
+    for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
+      try {
+        let interaction;
+        try {
+          interaction = await invokeTts(true);
+        } catch (firstErr) {
+          const firstMsg = firstErr instanceof Error ? firstErr.message : "";
+          if (/language|locale|unsupported|invalid/i.test(firstMsg)) {
+            interaction = await invokeTts(false);
+          } else {
+            throw firstErr;
+          }
+        }
+        const outputAudio = interaction.output_audio;
+        if (!outputAudio?.data) {
+          throw new Error("Server suara AI tidak mengembalikan audio.");
+        }
+        return {
+          audioBase64: outputAudio.data,
+          mimeType: outputAudio.mime_type || "audio/wav",
+          voice,
+          keySource: source,
+        };
+      } catch (err) {
+        lastErr = err;
+        if (attempt < retryDelays.length && isRetryableTtsError(err)) {
+          await waitMs(retryDelays[attempt]);
+          continue;
+        }
+        throw err;
       }
     }
+    throw lastErr || new Error("Gagal membuat suara AI.");
+  };
 
-    const outputAudio = interaction.output_audio;
-    if (!outputAudio?.data) {
-      res.status(502).json({
-        ok: false,
-        error: "Server suara AI tidak mengembalikan audio.",
-      });
-      return;
+  try {
+    let entry: TutorialTtsCacheEntry;
+    if (isTutorialMode && tutorialCacheKey) {
+      let pending = tutorialTtsInFlight.get(tutorialCacheKey);
+      if (!pending) {
+        pending = generateEntry().finally(() => {
+          tutorialTtsInFlight.delete(tutorialCacheKey);
+        });
+        tutorialTtsInFlight.set(tutorialCacheKey, pending);
+      }
+      entry = await pending;
+      if (tutorialTtsCache.size >= MAX_TUTORIAL_TTS_CACHE_ITEMS) {
+        const oldestKey = tutorialTtsCache.keys().next().value;
+        if (oldestKey) tutorialTtsCache.delete(oldestKey);
+      }
+      tutorialTtsCache.set(tutorialCacheKey, entry);
+    } else {
+      entry = await generateEntry();
     }
 
     res.json({
       ok: true,
-      audioBase64: outputAudio.data,
-      mimeType: outputAudio.mime_type || "audio/wav",
-      voice,
-      keySource: source,
+      audioBase64: entry.audioBase64,
+      mimeType: entry.mimeType,
+      voice: entry.voice,
+      keySource: entry.keySource,
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Gagal membuat suara AI.";
     console.error("TTS synthesis failed:", msg.slice(0, 240));
+    if (isRateLimitTtsError(err)) {
+      res.status(429).json({
+        ok: false,
+        code: "RATE_LIMIT",
+        retryAfterMs: 4500,
+        error: "Kuota suara AI Bu Guru sedang padat sebentar. Mencoba ulang...",
+      });
+      return;
+    }
     res.status(502).json({
       ok: false,
-      error: "Layanan suara AI sedang sibuk. Menggunakan suara browser cadangan.",
+      error: "Layanan suara AI sedang sibuk. Coba ulangi sebentar lagi.",
     });
   }
 });
 
+// ---------------------------------------------------------------------------
+// Shared Permanent MP3 Audio Narration (SuperAdmin generates once -> all 22 schools play with 0 delay & 0 TTS quota)
+// ---------------------------------------------------------------------------
+interface SharedMediaAudioStored {
+  audioKey: string;
+  kind: "video" | "glb";
+  title: string;
+  voice: string;
+  text: string;
+  mimeType: "audio/mpeg";
+  durationSec: number;
+  audioBase64: string;
+  updatedAt?: string;
+}
+
+const SHARED_AUDIO_KEY_PATTERN = /^[a-zA-Z0-9_\-]{1,128}$/;
+const MAX_SHARED_AUDIO_B64 = 800000;
+const sharedMediaAudioMemCache = new Map<string, SharedMediaAudioStored>();
+const MAX_SHARED_AUDIO_MEM_ENTRIES = 60;
+
+function cacheSharedMediaAudioMem(record: SharedMediaAudioStored): void {
+  if (sharedMediaAudioMemCache.has(record.audioKey)) {
+    sharedMediaAudioMemCache.delete(record.audioKey);
+  }
+  if (sharedMediaAudioMemCache.size >= MAX_SHARED_AUDIO_MEM_ENTRIES) {
+    const oldestKey = sharedMediaAudioMemCache.keys().next().value;
+    if (oldestKey) sharedMediaAudioMemCache.delete(oldestKey);
+  }
+  sharedMediaAudioMemCache.set(record.audioKey, record);
+}
+
+function compressWavToMp3(wavBuffer: Buffer): { mp3Buffer: Buffer; durationSec: number } {
+  const tmpId = crypto.randomBytes(8).toString("hex");
+  const wavPath = path.join(os.tmpdir(), `lentera_tts_${tmpId}.wav`);
+  const mp3Path = path.join(os.tmpdir(), `lentera_tts_${tmpId}.mp3`);
+  try {
+    fs.writeFileSync(wavPath, wavBuffer);
+    execFileSync(
+      "ffmpeg",
+      ["-y", "-loglevel", "error", "-i", wavPath, "-ac", "1", "-ar", "24000", "-b:a", "48k", mp3Path],
+      { timeout: 25000 }
+    );
+    let mp3Buffer = fs.readFileSync(mp3Path);
+    if (mp3Buffer.toString("base64").length > 760000) {
+      execFileSync(
+        "ffmpeg",
+        ["-y", "-loglevel", "error", "-i", wavPath, "-ac", "1", "-ar", "24000", "-b:a", "32k", mp3Path],
+        { timeout: 25000 }
+      );
+      mp3Buffer = fs.readFileSync(mp3Path);
+    }
+    let durationSec = 0;
+    try {
+      const probe = execFileSync(
+        "ffprobe",
+        ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", mp3Path],
+        { timeout: 8000 }
+      )
+        .toString()
+        .trim();
+      const parsed = Number.parseFloat(probe);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        durationSec = Math.min(300, Math.round(parsed * 100) / 100);
+      }
+    } catch {
+      durationSec = 0;
+    }
+    return { mp3Buffer, durationSec };
+  } finally {
+    try {
+      if (fs.existsSync(wavPath)) fs.unlinkSync(wavPath);
+    } catch {
+      // ignore
+    }
+    try {
+      if (fs.existsSync(mp3Path)) fs.unlinkSync(mp3Path);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+async function readSharedMediaAudio(
+  audioKey: string,
+  authUser?: VerifiedUser
+): Promise<SharedMediaAudioStored | null> {
+  const mem = sharedMediaAudioMemCache.get(audioKey);
+  if (mem) return mem;
+
+  if (!FIREBASE_PROJECT_ID || !FIRESTORE_DATABASE_ID || !authUser?.idToken) {
+    return null;
+  }
+
+  try {
+    const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      FIREBASE_PROJECT_ID
+    )}/databases/${encodeURIComponent(
+      FIRESTORE_DATABASE_ID
+    )}/documents/shared_media_audio/${encodeURIComponent(audioKey)}`;
+    const res = await fetch(docUrl, {
+      headers: { Authorization: `Bearer ${authUser.idToken}` },
+    });
+    if (!res.ok) return null;
+    const docData = (await res.json()) as {
+      fields?: Record<string, unknown>;
+      updateTime?: string;
+    };
+    const f = docData.fields;
+    if (!f) return null;
+    const rawKind = fromFirestoreValue(f.kind);
+    const kind = rawKind === "glb" ? "glb" : rawKind === "video" ? "video" : null;
+    const audioBase64 = String(fromFirestoreValue(f.audioBase64) || "");
+    const title = String(fromFirestoreValue(f.title) || "");
+    const voice = String(fromFirestoreValue(f.voice) || "Puck");
+    const text = String(fromFirestoreValue(f.text) || "");
+    const durationRaw = Number(fromFirestoreValue(f.durationSec));
+    const durationSec = Number.isFinite(durationRaw) && durationRaw >= 0 ? durationRaw : 0;
+    if (!kind || !audioBase64 || audioBase64.length < 100 || !title || !text) {
+      return null;
+    }
+    const record: SharedMediaAudioStored = {
+      audioKey,
+      kind,
+      title,
+      voice,
+      text,
+      mimeType: "audio/mpeg",
+      durationSec,
+      audioBase64,
+      updatedAt: docData.updateTime || new Date().toISOString(),
+    };
+    cacheSharedMediaAudioMem(record);
+    return record;
+  } catch {
+    return null;
+  }
+}
+
+async function writeSharedMediaAudio(
+  record: SharedMediaAudioStored,
+  authUser?: VerifiedUser
+): Promise<{ savedToCloud: boolean }> {
+  cacheSharedMediaAudioMem(record);
+
+  if (!FIREBASE_PROJECT_ID || !FIRESTORE_DATABASE_ID || !authUser?.idToken) {
+    return { savedToCloud: false };
+  }
+
+  try {
+    const docPath = `projects/${encodeURIComponent(
+      FIREBASE_PROJECT_ID
+    )}/databases/${encodeURIComponent(
+      FIRESTORE_DATABASE_ID
+    )}/documents/shared_media_audio/${encodeURIComponent(record.audioKey)}`;
+    const docUrl = `https://firestore.googleapis.com/v1/${docPath}`;
+
+    const checkRes = await fetch(docUrl, {
+      headers: { Authorization: `Bearer ${authUser.idToken}` },
+    });
+    const exists = checkRes.ok;
+
+    const baseFields: Record<string, unknown> = {
+      title: toFirestoreValue(record.title),
+      voice: toFirestoreValue(record.voice),
+      text: toFirestoreValue(record.text),
+      mimeType: toFirestoreValue("audio/mpeg"),
+      durationSec: toFirestoreValue(record.durationSec),
+      audioBase64: toFirestoreValue(record.audioBase64),
+      updatedBy: toFirestoreValue(authUser.uid),
+    };
+    const fieldTransforms: Array<Record<string, string>> = [
+      { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" },
+    ];
+    let updateMask: { fieldPaths: string[] } | undefined;
+
+    if (!exists) {
+      baseFields.audioKey = toFirestoreValue(record.audioKey);
+      baseFields.kind = toFirestoreValue(record.kind);
+      baseFields.createdBy = toFirestoreValue(authUser.uid);
+      fieldTransforms.push({ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" });
+    } else {
+      updateMask = {
+        fieldPaths: ["title", "voice", "text", "mimeType", "durationSec", "audioBase64", "updatedBy"],
+      };
+    }
+
+    const commitUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      FIREBASE_PROJECT_ID
+    )}/databases/${encodeURIComponent(FIRESTORE_DATABASE_ID)}/documents:commit`;
+    const commitRes = await fetch(commitUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${authUser.idToken}`,
+      },
+      body: JSON.stringify({
+        writes: [
+          {
+            update: {
+              name: docPath,
+              fields: baseFields,
+            },
+            ...(updateMask ? { updateMask } : {}),
+            updateTransforms: fieldTransforms,
+          },
+        ],
+      }),
+    });
+    if (!commitRes.ok) {
+      const errBody = await commitRes.text().catch(() => "");
+      console.warn("shared_media_audio commit failed:", commitRes.status, errBody.slice(0, 200));
+    }
+    return { savedToCloud: commitRes.ok };
+  } catch (err) {
+    console.warn("shared_media_audio write error:", err instanceof Error ? err.message : String(err));
+    return { savedToCloud: false };
+  }
+}
+
+app.get("/api/media-audio", requireAuthorizedUser, async (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser;
+  const audioKey = String(req.query?.key || "").trim();
+  if (!SHARED_AUDIO_KEY_PATTERN.test(audioKey)) {
+    res.json({ ok: true, found: false });
+    return;
+  }
+  const record = await readSharedMediaAudio(audioKey, authUser);
+  if (!record) {
+    res.json({ ok: true, found: false });
+    return;
+  }
+  res.json({
+    ok: true,
+    found: true,
+    audio: record,
+  });
+});
+
+app.post("/api/admin/media-audio/generate", requireSuperAdmin, async (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser;
+  const audioKey = String(req.body?.audioKey || "").trim();
+  const rawKind = String(req.body?.kind || "").trim().toLowerCase();
+  const kind: "video" | "glb" | null = rawKind === "video" || rawKind === "glb" ? rawKind : null;
+  const title = String(req.body?.title || "").replace(/\s+/g, " ").trim().slice(0, 180);
+  const text = String(req.body?.text || "")
+    .replace(/[*#_`~]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_TTS_TEXT_LENGTH);
+  const requestedVoice = String(req.body?.voice || "Puck").trim();
+  const voice = ALLOWED_TTS_VOICES.has(requestedVoice) ? requestedVoice : "Puck";
+
+  if (!SHARED_AUDIO_KEY_PATTERN.test(audioKey) || !kind || !title || !text) {
+    res.status(400).json({
+      ok: false,
+      error: "Data media atau naskah narasi belum lengkap untuk disimpan sebagai MP3.",
+    });
+    return;
+  }
+
+  const { client: audioClient } = getAudioGeminiClientForSchool(authUser?.schoolId);
+  if (!audioClient) {
+    res.status(503).json({
+      ok: false,
+      error: "Layanan suara AI Gemini belum aktif pada server ini.",
+    });
+    return;
+  }
+
+  const isFemaleVoice = voice === "Kore" || voice === "Zephyr";
+  const style = isFemaleVoice
+    ? "Guru SD perempuan berbahasa Indonesia yang ramah, artikulasi sangat jelas, hangat, dan tempo sedang mengikuti peragaan materi."
+    : voice === "Fenrir"
+      ? "Pelatih/Guru PJOK SD laki-laki yang tegas, sportif, jelas, dan semangat mengikuti peragaan materi."
+      : voice === "Puck"
+        ? "Guru PJOK SD laki-laki berbahasa Indonesia yang ramah, ceria, artikulasi sangat jelas, tempo sedang sedikit cepat mengikuti peragaan materi."
+        : "Guru SD laki-laki berbahasa Indonesia yang hangat, tenang, jelas, dan ramah mengikuti peragaan materi.";
+
+  const ttsModels = ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"];
+  let wavBase64 = "";
+  let lastErr: unknown = null;
+  for (const model of ttsModels) {
+    try {
+      const interaction = await audioClient.interactions.create({
+        model,
+        input: [
+          {
+            type: "text",
+            text,
+            annotations: [{ type: "speech_metadata", style }],
+          },
+        ],
+        response_format: { type: "audio" },
+        generation_config: {
+          speech_config: [{ language: "id-ID", voice }],
+        },
+        store: false,
+      });
+      if (interaction.output_audio?.data) {
+        wavBase64 = interaction.output_audio.data;
+        break;
+      }
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
+  if (!wavBase64) {
+    if (isRateLimitTtsError(lastErr)) {
+      res.status(429).json({
+        ok: false,
+        error: "Kuota harian suara AI Gemini sedang penuh. Coba lagi setelah kuota reset.",
+      });
+      return;
+    }
+    res.status(502).json({
+      ok: false,
+      error: "Gagal membuat audio AI saat ini. Coba ulangi sebentar lagi.",
+    });
+    return;
+  }
+
+  let mp3Result: { mp3Buffer: Buffer; durationSec: number };
+  try {
+    mp3Result = compressWavToMp3(Buffer.from(wavBase64, "base64"));
+  } catch (err) {
+    console.error("MP3 compression failed:", err instanceof Error ? err.message : String(err));
+    res.status(500).json({
+      ok: false,
+      error: "Server gagal mengompres audio menjadi MP3.",
+    });
+    return;
+  }
+
+  const audioBase64 = mp3Result.mp3Buffer.toString("base64");
+  if (audioBase64.length < 100 || audioBase64.length > MAX_SHARED_AUDIO_B64) {
+    res.status(413).json({
+      ok: false,
+      error: "Durasi narasi terlalu panjang untuk disimpan dalam satu dokumen Firestore (maks ~100 detik).",
+    });
+    return;
+  }
+
+  const record: SharedMediaAudioStored = {
+    audioKey,
+    kind,
+    title,
+    voice,
+    text,
+    mimeType: "audio/mpeg",
+    durationSec: mp3Result.durationSec,
+    audioBase64,
+    updatedAt: new Date().toISOString(),
+  };
+
+  const { savedToCloud } = await writeSharedMediaAudio(record, authUser);
+  res.json({
+    ok: true,
+    savedToCloud,
+    audio: record,
+  });
+});
+
+app.delete("/api/admin/media-audio", requireSuperAdmin, async (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser;
+  const audioKey = String(req.query?.key || "").trim();
+  if (!SHARED_AUDIO_KEY_PATTERN.test(audioKey)) {
+    res.status(400).json({ ok: false, error: "Kunci audio tidak valid." });
+    return;
+  }
+  sharedMediaAudioMemCache.delete(audioKey);
+  if (FIREBASE_PROJECT_ID && FIRESTORE_DATABASE_ID && authUser?.idToken) {
+    try {
+      const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+        FIREBASE_PROJECT_ID
+      )}/databases/${encodeURIComponent(
+        FIRESTORE_DATABASE_ID
+      )}/documents/shared_media_audio/${encodeURIComponent(audioKey)}`;
+      await fetch(docUrl, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${authUser.idToken}` },
+      });
+    } catch {
+      // ignore
+    }
+  }
+  res.json({ ok: true });
+});
+
+// ---------------------------------------------------------------------------
+// SuperAdmin Live User Presence (Online / Offline monitoring)
+// ---------------------------------------------------------------------------
+interface UserPresenceStored {
+  accountKey: string;
+  name: string;
+  role: UserRole;
+  schoolId: string;
+  schoolName: string;
+  provider: "google" | "local";
+  email: string;
+  username: string;
+  status: "online" | "offline";
+  lastSeenMs: number;
+  lastSeenAt: string;
+  lastEventAt: string;
+}
+
+let userPresenceLoaded = false;
+let lastPresenceSaveMs = 0;
+const userPresenceMap = new Map<string, UserPresenceStored>();
+
+function ensureUserPresenceLoaded(): void {
+  if (userPresenceLoaded) return;
+  userPresenceLoaded = true;
+  try {
+    if (!fs.existsSync(USER_PRESENCE_FILE)) return;
+    const raw = fs.readFileSync(USER_PRESENCE_FILE, "utf-8");
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return;
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as Partial<UserPresenceStored>;
+      const key = typeof rec.accountKey === "string" ? rec.accountKey.trim() : "";
+      if (!key) continue;
+      const role: UserRole =
+        rec.role === "superadmin" ||
+        rec.role === "admin_sekolah" ||
+        rec.role === "kepsek"
+          ? rec.role
+          : "guru";
+      const provider: "google" | "local" = rec.provider === "google" ? "google" : "local";
+      const lastSeenMs =
+        typeof rec.lastSeenMs === "number" && Number.isFinite(rec.lastSeenMs)
+          ? rec.lastSeenMs
+          : 0;
+      const lastSeenAt = typeof rec.lastSeenAt === "string" ? rec.lastSeenAt : "";
+      userPresenceMap.set(key, {
+        accountKey: key,
+        name: typeof rec.name === "string" && rec.name.trim() ? rec.name.trim() : "Pengguna",
+        role,
+        schoolId: typeof rec.schoolId === "string" ? rec.schoolId.trim() : "",
+        schoolName: typeof rec.schoolName === "string" ? rec.schoolName.trim() : "",
+        provider,
+        email: typeof rec.email === "string" ? rec.email.trim() : "",
+        username: typeof rec.username === "string" ? rec.username.trim() : "",
+        status: rec.status === "online" ? "online" : "offline",
+        lastSeenMs,
+        lastSeenAt,
+        lastEventAt: typeof rec.lastEventAt === "string" ? rec.lastEventAt : lastSeenAt,
+      });
+    }
+  } catch {
+    // Start with empty presence map if file is corrupted or unreadable
+  }
+}
+
+function saveUserPresence(force = false): void {
+  const now = Date.now();
+  if (!force && now - lastPresenceSaveMs < PRESENCE_PERSIST_THROTTLE_MS) return;
+  try {
+    ensureDataDir();
+    // Keep map bounded if it ever grows too large
+    if (userPresenceMap.size > PRESENCE_MAX_ENTRIES) {
+      const sorted = Array.from(userPresenceMap.values()).sort((a, b) => b.lastSeenMs - a.lastSeenMs);
+      userPresenceMap.clear();
+      for (const item of sorted.slice(0, PRESENCE_MAX_ENTRIES)) {
+        userPresenceMap.set(item.accountKey, item);
+      }
+    }
+    const items = Array.from(userPresenceMap.values());
+    const tmpFile = `${USER_PRESENCE_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(items, null, 2), { encoding: "utf-8", mode: 0o600 });
+    fs.renameSync(tmpFile, USER_PRESENCE_FILE);
+    lastPresenceSaveMs = now;
+  } catch (err) {
+    console.error("Failed to save user presence:", err instanceof Error ? err.message : err);
+  }
+}
+
+const lastPresenceCloudSyncByKey = new Map<string, number>();
+
+function recordUserPresenceOnline(authUser: VerifiedUser): UserPresenceStored {
+  ensureUserPresenceLoaded();
+  const key = makeAccountKey(authUser);
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const existing = userPresenceMap.get(key);
+  const wasOffline = !existing || existing.status !== "online" || now - existing.lastSeenMs > PRESENCE_ONLINE_TTL_MS;
+
+  const updated: UserPresenceStored = {
+    accountKey: key,
+    name: (authUser.name || authUser.username || authUser.email || "Pengguna").trim().slice(0, 120),
+    role: authUser.role,
+    schoolId: (authUser.schoolId || "").trim().slice(0, 80),
+    schoolName: (authUser.schoolName || "").trim().slice(0, 140),
+    provider: authUser.provider,
+    email: (authUser.email || "").trim().slice(0, 160),
+    username: (authUser.username || "").trim().slice(0, 60),
+    status: "online",
+    lastSeenMs: now,
+    lastSeenAt: nowIso,
+    lastEventAt: wasOffline ? nowIso : existing?.lastEventAt || nowIso,
+  };
+  userPresenceMap.set(key, updated);
+  saveUserPresence(wasOffline);
+  const lastCloudSync = lastPresenceCloudSyncByKey.get(key) || 0;
+  if (wasOffline || now - lastCloudSync >= 25_000) {
+    lastPresenceCloudSyncByKey.set(key, now);
+    upsertPresenceDocToFirestore(updated as unknown as Record<string, unknown>);
+  }
+  return updated;
+}
+
+function recordUserPresenceOffline(authUser: VerifiedUser): void {
+  ensureUserPresenceLoaded();
+  const key = makeAccountKey(authUser);
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const existing = userPresenceMap.get(key);
+  const updated: UserPresenceStored = {
+    accountKey: key,
+    name: (authUser.name || existing?.name || authUser.username || authUser.email || "Pengguna").trim().slice(0, 120),
+    role: authUser.role,
+    schoolId: (authUser.schoolId || existing?.schoolId || "").trim().slice(0, 80),
+    schoolName: (authUser.schoolName || existing?.schoolName || "").trim().slice(0, 140),
+    provider: authUser.provider,
+    email: (authUser.email || existing?.email || "").trim().slice(0, 160),
+    username: (authUser.username || existing?.username || "").trim().slice(0, 60),
+    status: "offline",
+    lastSeenMs: now,
+    lastSeenAt: nowIso,
+    lastEventAt: nowIso,
+  };
+  userPresenceMap.set(key, updated);
+  saveUserPresence(true);
+  upsertPresenceDocToFirestore(updated as unknown as Record<string, unknown>);
+}
+
+app.post("/api/presence/heartbeat", requireAuthorizedUser, (req, res) => {
+  const authUser = (req as express.Request & { authUser?: VerifiedUser }).authUser;
+  if (!authUser) {
+    res.status(401).json({ ok: false, error: "Sesi tidak valid." });
+    return;
+  }
+  const rec = recordUserPresenceOnline(authUser);
+  res.json({
+    ok: true,
+    serverTime: rec.lastSeenMs,
+    onlineTtlMs: PRESENCE_ONLINE_TTL_MS,
+  });
+});
+
+app.post("/api/presence/offline", async (req, res) => {
+  try {
+    let targetReq = req;
+    const authHeader = req.headers.authorization || "";
+    if (!authHeader.startsWith("Bearer ")) {
+      const bodyToken =
+        typeof req.body?.token === "string" ? req.body.token.trim() : "";
+      if (!bodyToken || bodyToken.length > 4096) {
+        res.status(401).json({ ok: false, error: "Sesi login tidak valid." });
+        return;
+      }
+      targetReq = {
+        headers: {
+          ...req.headers,
+          authorization: `Bearer ${bodyToken}`,
+        },
+      } as express.Request;
+    }
+
+    const result = await verifyAuthorizedUser(targetReq);
+    if (!result.ok || !result.user) {
+      res.status(result.status || 401).json({
+        ok: false,
+        error: result.error || "Akses ditolak.",
+      });
+      return;
+    }
+
+    recordUserPresenceOffline(result.user);
+    res.json({ ok: true });
+  } catch {
+    res.status(500).json({ ok: false, error: "Gagal mencatat status offline." });
+  }
+});
+
+let lastPresenceRemotePullMs = 0;
+
+async function mergePresenceFromFirestore(): Promise<void> {
+  const now = Date.now();
+  if (now - lastPresenceRemotePullMs < 10_000) return;
+  lastPresenceRemotePullMs = now;
+  const docs = await fetchCollectionFromFirestore("user_presence");
+  if (!docs || docs.length === 0) return;
+  for (const rec of docs) {
+    const key = typeof rec.accountKey === "string" ? rec.accountKey.trim() : "";
+    if (!key) continue;
+    const remoteMs =
+      typeof rec.lastSeenMs === "number" && Number.isFinite(rec.lastSeenMs) ? rec.lastSeenMs : 0;
+    const existing = userPresenceMap.get(key);
+    if (existing && existing.lastSeenMs >= remoteMs) continue;
+    const role: UserRole =
+      rec.role === "superadmin" ||
+      rec.role === "admin_sekolah" ||
+      rec.role === "kepsek"
+        ? rec.role
+        : "guru";
+    const provider: "google" | "local" = rec.provider === "google" ? "google" : "local";
+    const lastSeenAt = typeof rec.lastSeenAt === "string" ? rec.lastSeenAt : "";
+    userPresenceMap.set(key, {
+      accountKey: key,
+      name: typeof rec.name === "string" && rec.name.trim() ? rec.name.trim() : "Pengguna",
+      role,
+      schoolId: typeof rec.schoolId === "string" ? rec.schoolId.trim() : "",
+      schoolName: typeof rec.schoolName === "string" ? rec.schoolName.trim() : "",
+      provider,
+      email: typeof rec.email === "string" ? rec.email.trim() : "",
+      username: typeof rec.username === "string" ? rec.username.trim() : "",
+      status: rec.status === "online" ? "online" : "offline",
+      lastSeenMs: remoteMs,
+      lastSeenAt,
+      lastEventAt: typeof rec.lastEventAt === "string" ? rec.lastEventAt : lastSeenAt,
+    });
+  }
+}
+
+app.get("/api/admin/presence", requireSuperAdmin, async (_req, res) => {
+  ensureUserPresenceLoaded();
+  await mergePresenceFromFirestore();
+  const now = Date.now();
+  const users = Array.from(userPresenceMap.values()).map((rec) => {
+    const isOnline =
+      rec.status === "online" &&
+      rec.lastSeenMs > 0 &&
+      now - rec.lastSeenMs <= PRESENCE_ONLINE_TTL_MS;
+    return {
+      ...rec,
+      isOnline,
+      idleMs: rec.lastSeenMs > 0 ? Math.max(0, now - rec.lastSeenMs) : null,
+    };
+  });
+
+  users.sort((a, b) => {
+    if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1;
+    return b.lastSeenMs - a.lastSeenMs;
+  });
+
+  const onlineCount = users.reduce((acc, u) => acc + (u.isOnline ? 1 : 0), 0);
+  const totalCount = users.length;
+
+  res.json({
+    ok: true,
+    serverTime: now,
+    onlineTtlMs: PRESENCE_ONLINE_TTL_MS,
+    summary: {
+      onlineCount,
+      offlineCount: totalCount - onlineCount,
+      totalCount,
+    },
+    users,
+  });
+});
+
+function ensureSuperAdminHomeSchool(): void {
+  try {
+    const schools = loadSchools();
+    const exists = schools.some(
+      (s) => s.schoolId.trim().toLowerCase() === SUPER_ADMIN_SCHOOL_ID
+    );
+    if (!exists) {
+      const now = new Date().toISOString();
+      schools.unshift({
+        schoolId: SUPER_ADMIN_SCHOOL_ID,
+        schoolName: SUPER_ADMIN_SCHOOL_NAME,
+        createdAt: now,
+        updatedAt: now,
+        createdBy: "miniempus@gmail.com",
+      });
+      saveSchools(schools);
+    }
+  } catch (err) {
+    console.warn("Could not ensure SuperAdmin home school:", err);
+  }
+}
+
 async function startServer() {
   await initServerFirestore(DATA_DIR);
+  ensureSuperAdminHomeSchool();
   const isProd = process.env.NODE_ENV === "production";
 
   if (!isProd) {

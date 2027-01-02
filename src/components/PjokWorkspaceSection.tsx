@@ -32,6 +32,7 @@ import {
   SoalParams,
   SoalQuestion,
   StampPosition,
+  UserRole,
 } from "../types";
 import type { SportId } from "../pjok2/types/pjok";
 import {
@@ -69,6 +70,7 @@ interface PjokWorkspaceSectionProps {
   subView: PjokSubView;
   schoolName?: string;
   teacherName?: string;
+  userRole?: UserRole;
   getAuthToken?: () => Promise<string | null>;
   onChangeSubView: (view: PjokSubView) => void;
   onOpenLapangan3D: (sport?: SportId) => void;
@@ -252,6 +254,7 @@ export const PjokWorkspaceSection: React.FC<PjokWorkspaceSectionProps> = ({
   subView,
   schoolName,
   teacherName,
+  userRole,
   getAuthToken,
   onChangeSubView,
   onOpenLapangan3D,
@@ -1243,6 +1246,7 @@ export const PjokWorkspaceSection: React.FC<PjokWorkspaceSectionProps> = ({
           initialBaseLab={selectedBaseLab}
           onOpenLapangan={onOpenLapangan3D}
           onPresentLab={onPresentLab}
+          userRole={userRole}
           getAuthToken={getAuthToken}
           onNotify={onNotify}
         />

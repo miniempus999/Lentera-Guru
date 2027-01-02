@@ -500,7 +500,8 @@ export type MateriSlideKind =
   | "contoh"
   | "visual"
   | "rangkuman"
-  | "kuis";
+  | "kuis"
+  | "refleksi";
 
 export interface MateriRevealCard {
   question: string;
@@ -512,6 +513,13 @@ export interface MateriQuizItem {
   options: string[];
   answerIndex: number;
   explanation: string;
+}
+
+export interface MateriReflectionItem {
+  coreTakeaway: string;
+  learnablePoints: string[];
+  questions: string[];
+  actionChallenge?: string;
 }
 
 export interface MateriFlowStep {
@@ -539,6 +547,7 @@ export interface MateriSlide {
   simTitle?: string;
   revealCard?: MateriRevealCard;
   quiz?: MateriQuizItem;
+  reflection?: MateriReflectionItem;
 }
 
 export interface MateriParams {

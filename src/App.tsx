@@ -4,6 +4,7 @@ import {
   Archive,
   ArrowLeft,
   BarChart3,
+  BookOpen,
   Box,
   Building2,
   Camera,
@@ -42,6 +43,7 @@ import {
   sdFaseOf,
 } from "./constants";
 import { ApiKeyTutorialModal } from "./components/ApiKeyTutorialModal";
+import { AppTutorialModal } from "./components/AppTutorialModal";
 import { DashboardSection } from "./components/DashboardSection";
 import { DocumentPaper } from "./components/DocumentPaper";
 import { DraftsSection } from "./components/DraftsSection";
@@ -123,7 +125,8 @@ import {
   signInWithGoogleDrive,
   signOutGoogle,
 } from "./utils/googleAuth";
-import { DriveAuthError, uploadDocumentToDrive } from "./utils/googleDrive";
+import { DriveAuthError, DriveNotReadyError, saveDocumentWithAutoDrive } from "./utils/schoolDrive";
+import { downloadStructuredZip, ZipEntryItem } from "./utils/zipExport";
 import {
   loginWithUsernamePassword,
   logoutLocalSession,
@@ -329,6 +332,7 @@ export default function App() {
   const [pjokSoalResultOpen, setPjokSoalResultOpen] = useState(false);
   const [pjokIntroSeen, setPjokIntroSeen] = useState<boolean>(false);
   const [apiKeyTutorialOpen, setApiKeyTutorialOpen] = useState<boolean>(false);
+  const [appTutorialOpen, setAppTutorialOpen] = useState<boolean>(false);
   const prevSectionRef = useRef<AppSection>(section);
 
   const handlePjokIntroDone = useCallback(() => {
@@ -822,6 +826,79 @@ export default function App() {
     };
   }, [googleUser, localToken, accessToken, section, cbtSettings, getAuthToken]);
 
+  // Live online/offline presence heartbeat (30s interval while tab is open, even when idle)
+  const latestAuthTokenRef = useRef<string>("");
+  useEffect(() => {
+    if (!googleUser) {
+      latestAuthTokenRef.current = "";
+      return;
+    }
+
+    let cancelled = false;
+    let inFlight = false;
+
+    const sendHeartbeat = async () => {
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      try {
+        const token = await getAuthToken();
+        if (!token || cancelled) return;
+        latestAuthTokenRef.current = token;
+        await fetch("/api/presence/heartbeat", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: "{}",
+        });
+      } catch {
+        // Silent retry on next interval
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const sendOfflineBeacon = () => {
+      const token = latestAuthTokenRef.current;
+      if (!token) return;
+      try {
+        void fetch("/api/presence/offline", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: "{}",
+          keepalive: true,
+        });
+      } catch {
+        // Ignore unload errors
+      }
+    };
+
+    void sendHeartbeat();
+    const timer = window.setInterval(() => {
+      void sendHeartbeat();
+    }, 30_000);
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void sendHeartbeat();
+      }
+    };
+
+    window.addEventListener("pagehide", sendOfflineBeacon);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener("pagehide", sendOfflineBeacon);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [googleUser, localToken, getAuthToken]);
+
   // One-time silent sync of Layer 1 school identity & Layer 2 teacher profile on login (fills blank fields only)
   const identitySyncedUidRef = useRef<string>("");
   useEffect(() => {
@@ -957,6 +1034,24 @@ export default function App() {
 
   const handleSignOut = async () => {
     abortRef.current?.abort();
+    try {
+      const token = latestAuthTokenRef.current || (await getAuthToken());
+      if (token) {
+        await fetch("/api/presence/offline", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: "{}",
+          keepalive: true,
+          signal: AbortSignal.timeout(2500),
+        });
+      }
+    } catch {
+      // Never block sign-out if presence update fails
+    }
+    latestAuthTokenRef.current = "";
     await logoutLocalSession(localToken);
     await signOutGoogle().catch(() => {});
     setAccessToken("");
@@ -1335,6 +1430,75 @@ export default function App() {
     }
   };
 
+  const handleExportZip = async () => {
+    const ids = DOC_DEFINITIONS.map((d) => d.id).filter((id) => Boolean(docs[id]?.html));
+    if (!ids.length) {
+      notify("Belum ada dokumen yang selesai untuk diunduh sebagai ZIP.", "error");
+      return;
+    }
+    try {
+      const p = docs[ids[0]].params;
+      const folderKelas = p.kelas ? `Kelas ${p.kelas}` : "Umum";
+      const entries: ZipEntryItem[] = [];
+      for (const id of ids) {
+        const def = DOC_DEFINITIONS.find((d) => d.id === id);
+        const docName = def?.name || id;
+        const html = await buildExportDocumentHtml(
+          [id],
+          docs,
+          identity,
+          images,
+          stampPos,
+          landscapeMap
+        );
+        entries.push({
+          folders: ["Modul Ajar", folderKelas],
+          fileName: `${sanitizeFileName(`${docName}_${p.mapel}_${folderKelas}`)}.doc`,
+          content: html,
+        });
+      }
+      const zipName = `Perangkat_Ajar_${p.mapel}_${folderKelas}`;
+      const count = await downloadStructuredZip(zipName, entries);
+      notify(`Paket ZIP (${count} file dalam folder Modul Ajar/${folderKelas}) berhasil diunduh.`, "success");
+    } catch {
+      notify("Gagal membuat paket ZIP.", "error");
+    }
+  };
+
+  const handleExportSoalZip = async () => {
+    if (!currentSoalPkg) return;
+    try {
+      const examMeta = getExamMeta(currentSoalPkg.params.examType);
+      const folderKelas = currentSoalPkg.params.kelas ? `Kelas ${currentSoalPkg.params.kelas}` : "Umum";
+      const subtitle = `${examMeta.label} · Kelas ${currentSoalPkg.params.kelas} (Fase ${currentSoalPkg.params.fase}) · Waktu ${currentSoalPkg.params.durationMinutes} menit`;
+      const tabs: SoalDocTab[] = ["naskah", "kisi", "kunci"];
+      const entries: ZipEntryItem[] = [];
+      for (const tab of tabs) {
+        const title = getSoalDocTitle(currentSoalPkg, tab);
+        const bodyHtml = getSoalHtmlByTab(currentSoalPkg, tab);
+        const html = await buildCustomWordDocumentHtml(
+          title,
+          subtitle,
+          buildSoalInfoRows(currentSoalPkg),
+          bodyHtml,
+          identity,
+          images,
+          stampPos
+        );
+        entries.push({
+          folders: ["Bank Soal", folderKelas],
+          fileName: `${sanitizeFileName(title)}.doc`,
+          content: html,
+        });
+      }
+      const zipName = `Paket_Soal_${currentSoalPkg.params.mapel}_${folderKelas}`;
+      const count = await downloadStructuredZip(zipName, entries);
+      notify(`Paket ZIP Soal (${count} file dalam folder Bank Soal/${folderKelas}) berhasil diunduh.`, "success");
+    } catch {
+      notify("Gagal membuat paket ZIP Soal.", "error");
+    }
+  };
+
   const isDocLandscape = useCallback(
     (id: string) => (id in landscapeMap ? landscapeMap[id] : id === "promes"),
     [landscapeMap]
@@ -1375,15 +1539,6 @@ export default function App() {
   };
 
   const handleSaveDrive = async (all: boolean) => {
-    if (!accessToken) {
-      notify(
-        "Hubungkan Google Drive terlebih dahulu pada menu Drive & Pengaturan untuk menyimpan file.",
-        "info"
-      );
-      setSection("drive");
-      return;
-    }
-
     const ids = (all ? DOC_DEFINITIONS.map((d) => d.id) : [currentDocId]).filter(
       (id) => Boolean(docs[id]?.html)
     );
@@ -1407,14 +1562,31 @@ export default function App() {
       const title = sanitizeFileName(
         `${all ? "Perangkat_Ajar_Lengkap" : defName}_${p.mapel}_Kelas_${p.kelas}`
       );
+      const folders = ["Modul Ajar", p.kelas ? `Kelas ${p.kelas}` : "Umum"];
 
-      const saved = await uploadDocumentToDrive(accessToken, title, htmlContent);
+      const saved = await saveDocumentWithAutoDrive({
+        getAuthToken,
+        personalAccessToken: accessToken,
+        title,
+        htmlContent,
+        folders,
+      });
       setDriveLinks({
         fileUrl: saved.fileUrl,
         folderUrl: saved.folderUrl,
       });
-      notify("Berhasil disimpan ke Google Drive (folder Perangkat Ajar AI).", "success");
+      notify(
+        saved.source === "school"
+          ? `Berhasil disimpan ke Google Drive Sekolah (${saved.folderPath}).`
+          : `Berhasil disimpan ke Google Drive pribadi (${saved.folderPath}).`,
+        "success"
+      );
     } catch (err) {
+      if (err instanceof DriveNotReadyError) {
+        notify(err.message, "info");
+        setSection("drive");
+        return;
+      }
       if (err instanceof DriveAuthError) {
         if (googleUser?.provider === "local") {
           clearCachedAccessToken();
@@ -1904,14 +2076,6 @@ export default function App() {
 
   const handleSaveSoalDrive = async (tab: SoalDocTab) => {
     if (!currentSoalPkg) return;
-    if (!accessToken) {
-      notify(
-        "Hubungkan Google Drive terlebih dahulu pada menu Drive & Pengaturan untuk menyimpan file.",
-        "info"
-      );
-      setSection("drive");
-      return;
-    }
     setSoalDriveSaving(true);
     try {
       const title = getSoalDocTitle(currentSoalPkg, tab);
@@ -1927,10 +2091,30 @@ export default function App() {
         images,
         stampPos
       );
-      const saved = await uploadDocumentToDrive(accessToken, sanitizeFileName(title), htmlContent);
+      const folders = [
+        "Bank Soal",
+        currentSoalPkg.params.kelas ? `Kelas ${currentSoalPkg.params.kelas}` : "Umum",
+      ];
+      const saved = await saveDocumentWithAutoDrive({
+        getAuthToken,
+        personalAccessToken: accessToken,
+        title: sanitizeFileName(title),
+        htmlContent,
+        folders,
+      });
       setSoalDriveLinks({ fileUrl: saved.fileUrl, folderUrl: saved.folderUrl });
-      notify("Dokumen soal berhasil disimpan ke Google Drive pribadi.", "success");
+      notify(
+        saved.source === "school"
+          ? `Dokumen soal tersimpan ke Google Drive Sekolah (${saved.folderPath}).`
+          : `Dokumen soal tersimpan ke Google Drive pribadi (${saved.folderPath}).`,
+        "success"
+      );
     } catch (err) {
+      if (err instanceof DriveNotReadyError) {
+        notify(err.message, "info");
+        setSection("drive");
+        return;
+      }
       if (err instanceof DriveAuthError) {
         if (googleUser?.provider === "local") {
           clearCachedAccessToken();
@@ -2466,6 +2650,16 @@ export default function App() {
               )}
               <button
                 type="button"
+                onClick={() => setAppTutorialOpen(true)}
+                title="Panduan & Tutorial Aplikasi"
+                aria-label="Panduan & Tutorial Aplikasi"
+                className="h-9 px-3 rounded-xl bg-panel-alt border border-lime-brand/40 hover:border-lime-brand text-lime-brand hover:bg-lime-brand/10 text-xs font-bold inline-flex items-center gap-1.5 transition shrink-0 whitespace-nowrap"
+              >
+                <BookOpen className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">Tutorial</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => goSection("drive")}
                 title="Drive & Pengaturan"
                 aria-label="Drive & Pengaturan"
@@ -2510,6 +2704,15 @@ export default function App() {
             onNotify={notify}
           />
         )}
+
+        <AppTutorialModal
+          open={appTutorialOpen}
+          userRole={googleUser.role}
+          getAuthToken={getAuthToken}
+          onClose={() => setAppTutorialOpen(false)}
+          onNavigate={(target) => goSection(target as AppSection)}
+          onNotify={notify}
+        />
 
         <ToastStack toasts={toasts} />
       </div>
@@ -2816,6 +3019,18 @@ export default function App() {
             <span>Keluar</span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              setAppTutorialOpen(true);
+            }}
+            className="w-full h-10 px-3 mt-1 rounded-xl text-sm font-semibold flex items-center gap-3 border border-lime-brand/30 bg-lime-brand/5 text-lime-brand hover:bg-lime-brand/15 transition whitespace-nowrap"
+          >
+            <BookOpen className="w-4 h-4 shrink-0" />
+            <span>Panduan &amp; Tutorial</span>
+          </button>
+
           <div className="mt-auto pt-4 border-t border-line/80 px-1.5 space-y-0.5">
             <div className="text-xs font-bold text-ink truncate">
               {googleUser.displayName || "Pengguna"}
@@ -2917,6 +3132,7 @@ export default function App() {
               }
               schoolName={identity.sekolah}
               teacherName={identity.guru || googleUser.displayName}
+              userRole={googleUser.role}
               getAuthToken={getAuthToken}
               onChangeSubView={(view: PjokSubView) => {
                 if (view === "slide") {
@@ -3136,6 +3352,7 @@ export default function App() {
               selectedLab={selectedLabGallery}
               onSelectLab={setSelectedLabGallery}
               onPresentLab={handlePresentStandaloneLab}
+              userRole={googleUser.role}
               getAuthToken={getAuthToken}
               onNotify={notify}
             />
@@ -3255,6 +3472,7 @@ export default function App() {
               onSaveDraft={handleSaveDraft}
               onSaveDrive={(all) => void handleSaveDrive(all)}
               onExportWord={(all) => void handleExportWord(all)}
+              onExportZip={() => void handleExportZip()}
               onPrintDocs={handlePrintDocs}
               onCopyCurrentText={() => void handleCopyCurrentText()}
               onCopyDriveLink={() => void handleCopyDriveLink()}
@@ -3321,6 +3539,7 @@ export default function App() {
                 goSection("soal_cbt");
               }}
               onExportWord={(tab) => void handleExportSoalWord(tab)}
+              onExportZip={() => void handleExportSoalZip()}
               onPrint={handlePrintSoal}
               onSaveDrive={(tab) => void handleSaveSoalDrive(tab)}
               onGoToGenerator={() => goSection("soal")}
@@ -4081,6 +4300,17 @@ export default function App() {
           role={googleUser.role}
           schoolId={googleUser.schoolId}
           schoolName={googleUser.schoolName}
+          onNotify={notify}
+        />
+      )}
+
+      {googleUser && (
+        <AppTutorialModal
+          open={appTutorialOpen}
+          userRole={googleUser.role}
+          getAuthToken={getAuthToken}
+          onClose={() => setAppTutorialOpen(false)}
+          onNavigate={(target) => goSection(target as AppSection)}
           onNotify={notify}
         />
       )}

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, SkipForward, Volume2, VolumeX } from "lucide-react";
-import { DEFAULT_LOADING_VIDEO_URL, useBrandLogo } from "../utils/brandLogo";
+import { DEFAULT_BRAND_LOGO_URL, DEFAULT_LOADING_VIDEO_URL, useBrandLogo } from "../utils/brandLogo";
 
 export interface KotaGame3DViewProps {
   onBack?: () => void;
@@ -142,7 +142,8 @@ export const KotaGame3DView: React.FC<KotaGame3DViewProps> = ({
   onBack,
   getAuthToken,
 }) => {
-  const { loadingVideoUrl } = useBrandLogo();
+  const { logoUrl, loadingVideoUrl } = useBrandLogo();
+  const activeLogoUrl = logoUrl || DEFAULT_BRAND_LOGO_URL;
   const activeVideoUrl = loadingVideoUrl || DEFAULT_LOADING_VIDEO_URL;
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -181,6 +182,17 @@ export const KotaGame3DView: React.FC<KotaGame3DViewProps> = ({
       hideOverlay();
     }
   }, [frameLoaded, videoFinished, videoFailed, skipRequested, hideOverlay]);
+
+  // Keep the game iframe logo synchronized with the active app brand logo
+  useEffect(() => {
+    if (!frameLoaded) return;
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    win.postMessage(
+      { type: "lg-brand-logo", logoUrl: activeLogoUrl },
+      window.location.origin
+    );
+  }, [frameLoaded, activeLogoUrl]);
 
   // Playback lifecycle + safety timeout matching PjokIntroOverlay feel
   useEffect(() => {

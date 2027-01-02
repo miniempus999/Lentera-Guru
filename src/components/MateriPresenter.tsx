@@ -10,16 +10,21 @@ import {
   ChevronUp,
   Eye,
   EyeOff,
+  Frown,
+  Heart,
   HelpCircle,
   Layers,
   LayoutGrid,
   Lightbulb,
   Loader2,
   Maximize2,
+  Meh,
+  MessageCircle,
   Minimize2,
   Pause,
   Play,
   RotateCcw,
+  Smile,
   Sparkles,
   Square,
   Target,
@@ -44,6 +49,7 @@ import {
   isPjokMapelText,
   normalizeAvatarStyle,
 } from "../utils/teacherAvatars";
+import { getSelectedTtsVoice } from "../utils/ttsVoices";
 import { FloatingTeacherPresenter } from "./FloatingTeacherPresenter";
 import { AvatarPose, TeacherAvatar } from "./TeacherAvatar";
 import { Pjok2Host } from "./Pjok2Host";
@@ -208,6 +214,23 @@ const SLIDE_THEMES: Record<MateriSlideKind, SlideTheme> = {
     accentText: "text-indigo-700",
     Icon: HelpCircle,
   },
+  refleksi: {
+    canvasBg: "from-[#ffe4ec] via-[#fff6ea] to-[#fef0d4]",
+    orbA: "bg-rose-300/45",
+    orbB: "bg-amber-300/45",
+    topBar: "from-rose-400 via-amber-400 to-emerald-400",
+    stageAccent: "from-rose-500 via-amber-500 to-orange-400",
+    chipBg: "bg-rose-100 text-rose-900 border border-rose-200/90",
+    badgeGrad: "from-rose-500 to-amber-500 text-white",
+    bulletBg: "bg-gradient-to-r from-rose-50/90 to-white",
+    bulletBorder: "border-rose-200/85 hover:border-amber-400",
+    highlightBg: "bg-gradient-to-r from-amber-50 to-rose-50 text-rose-950",
+    highlightBorder: "border-rose-200/90",
+    highlightIconBg: "bg-rose-500 text-white",
+    showcaseBar: "from-rose-600 to-amber-600",
+    accentText: "text-rose-700",
+    Icon: Heart,
+  },
 };
 
 function hashText(input: string): string {
@@ -267,6 +290,7 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
   // Per-slide interactive states
   const [revealedSlides, setRevealedSlides] = useState<Record<string, boolean>>({});
   const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
+  const [reflectionMoods, setReflectionMoods] = useState<Record<string, number>>({});
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   useEffect(() => {
@@ -455,7 +479,8 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
       stopSpeech();
       setShowGuru(true);
       const sessionId = speechSessionRef.current;
-      const cacheKey = `${slide.id}:${avatarStyle}:${hashText(clean)}`;
+      const selectedVoice = getSelectedTtsVoice(avatarStyle);
+      const cacheKey = `${slide.id}:${avatarStyle}:${selectedVoice}:${hashText(clean)}`;
       const cachedUrl = audioCacheRef.current.get(cacheKey);
       if (cachedUrl) {
         playBlobUrl(cachedUrl, sessionId);
@@ -479,7 +504,7 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
         const res = await fetch("/api/tts", {
           method: "POST",
           headers,
-          body: JSON.stringify({ text: clean, avatarStyle }),
+          body: JSON.stringify({ text: clean, avatarStyle, voice: selectedVoice }),
           signal: controller.signal,
         });
         abortFetchRef.current = null;
@@ -632,10 +657,11 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
   const teacherMeta = getTeacherAvatarMeta(avatarStyle);
   const teacherName = teacherMeta.label;
 
+  const pickedMoodIdx = reflectionMoods[slide.id];
   const avatarPose: AvatarPose =
     isSpeaking && !isPaused
       ? "talking"
-      : quizCorrect || isRevealed
+      : quizCorrect || isRevealed || pickedMoodIdx === 2
         ? "happy"
         : labMeta || animatedSvgUrl || simEmbedUrl || hasFlowSteps
           ? "pointing"
@@ -929,7 +955,7 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
                     <ArabicText text={slide.title} />
                   </h2>
 
-                  {slide.highlight && (
+                  {slide.highlight && !(slide.kind === "refleksi" && slide.reflection) && (
                     <div
                       className={`rounded-2xl border px-4 py-3.5 text-sm sm:text-base font-bold shadow-sm flex items-start gap-3 ${theme.highlightBg} ${theme.highlightBorder}`}
                     >
@@ -949,7 +975,7 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
                     </div>
                   )}
 
-                  {slide.bullets.length > 0 && slide.kind !== "kuis" && (
+                  {slide.bullets.length > 0 && slide.kind !== "kuis" && !(slide.kind === "refleksi" && slide.reflection) && (
                     <ul
                       className={`gap-3 text-sm sm:text-[15.5px] lg:text-base text-slate-800 leading-relaxed ${
                         !hasRichVisual && slide.bullets.length >= 2
@@ -1078,6 +1104,125 @@ export const MateriPresenter: React.FC<MateriPresenterProps> = ({
                             <RotateCcw className="w-3 h-3" />
                             <span>Ulangi</span>
                           </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Interactive Lesson Reflection Card */}
+                  {slide.kind === "refleksi" && slide.reflection && (
+                    <div className="space-y-4">
+                      {/* Inti Materi Hari Ini */}
+                      <div className="rounded-2xl bg-gradient-to-r from-amber-50 via-white to-rose-50 border-2 border-amber-200/90 p-4 sm:p-5 shadow-sm">
+                        <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-800 mb-1.5 flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                          <span>Inti Materi Hari Ini</span>
+                        </div>
+                        <p className="text-base sm:text-lg font-extrabold text-slate-900 leading-snug">
+                          <ArabicText text={slide.reflection.coreTakeaway} />
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                        {/* Yang Bisa Kita Pelajari */}
+                        <div className="rounded-2xl bg-white/95 border-2 border-emerald-200/90 p-4 space-y-2.5 shadow-sm">
+                          <div className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700 flex items-center gap-1.5">
+                            <Lightbulb className="w-3.5 h-3.5" />
+                            <span>Yang Bisa Kita Pelajari</span>
+                          </div>
+                          <ul className="space-y-2">
+                            {slide.reflection.learnablePoints.map((pt, idx) => (
+                              <li key={idx} className="flex items-start gap-2.5 text-sm sm:text-[15px] text-slate-800 leading-snug">
+                                <span className="w-6 h-6 rounded-lg bg-emerald-500 text-white text-xs font-extrabold grid place-items-center shrink-0 mt-0.5 tabular-nums">
+                                  {idx + 1}
+                                </span>
+                                <span>
+                                  <ArabicText text={pt} />
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        {/* Pertanyaan Refleksi Singkat */}
+                        <div className="rounded-2xl bg-white/95 border-2 border-rose-200/90 p-4 space-y-2.5 shadow-sm">
+                          <div className="text-[11px] font-extrabold uppercase tracking-wider text-rose-700 flex items-center gap-1.5">
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span>Pertanyaan Refleksi Singkat</span>
+                          </div>
+                          <ul className="space-y-2">
+                            {slide.reflection.questions.map((q, idx) => (
+                              <li
+                                key={idx}
+                                className="rounded-xl bg-rose-50/80 border border-rose-200/80 px-3 py-2 text-sm sm:text-[15px] font-semibold text-slate-900 leading-snug"
+                              >
+                                <ArabicText text={q} />
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+
+                      {/* Interactive Student Mood Check */}
+                      <div className="rounded-2xl bg-white/95 border-2 border-indigo-200/80 p-4 space-y-3 shadow-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold uppercase tracking-wider text-indigo-800">
+                            Bagaimana Perasaan Belajarmu Hari Ini?
+                          </span>
+                          {pickedMoodIdx !== undefined && (
+                            <span className="text-xs font-bold text-emerald-700">
+                              {pickedMoodIdx === 2
+                                ? "Hebat! Terus semangat belajar ya!"
+                                : pickedMoodIdx === 1
+                                  ? "Bagus! Sedikit lagi pasti makin mahir!"
+                                  : "Tidak apa-apa, yuk tanya Bu/Pak Guru bagian yang belum jelas!"}
+                            </span>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-3 gap-2.5">
+                          {(
+                            [
+                              { idx: 0, label: "Perlu Diulang", Icon: Frown, activeCls: "bg-rose-100 border-rose-400 text-rose-900", iconCls: "text-rose-600" },
+                              { idx: 1, label: "Cukup Paham", Icon: Meh, activeCls: "bg-amber-100 border-amber-400 text-amber-900", iconCls: "text-amber-600" },
+                              { idx: 2, label: "Paham Sekali!", Icon: Smile, activeCls: "bg-emerald-100 border-emerald-500 text-emerald-900", iconCls: "text-emerald-600" },
+                            ] as const
+                          ).map(({ idx, label, Icon: MoodIcon, activeCls, iconCls }) => {
+                            const active = pickedMoodIdx === idx;
+                            return (
+                              <button
+                                key={idx}
+                                type="button"
+                                onClick={() =>
+                                  setReflectionMoods((prev) => ({ ...prev, [slide.id]: idx }))
+                                }
+                                className={`rounded-xl border-2 px-3 py-2.5 flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-bold transition cursor-pointer ${
+                                  active
+                                    ? `${activeCls} shadow-sm scale-[1.01]`
+                                    : "bg-slate-50 border-slate-200 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/40"
+                                }`}
+                              >
+                                <MoodIcon className={`w-5 h-5 shrink-0 ${active ? iconCls : "text-slate-500"}`} />
+                                <span className="text-center leading-tight">{label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Aksi Kecil di Rumah */}
+                      {slide.reflection.actionChallenge && (
+                        <div className="rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white px-4 py-3 flex items-center gap-3 shadow-sm">
+                          <span className="w-8 h-8 rounded-xl bg-white/20 grid place-items-center shrink-0">
+                            <Heart className="w-4 h-4 text-white" />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-100">
+                              Aksi Kecil di Rumah
+                            </div>
+                            <div className="text-sm font-bold leading-snug">
+                              <ArabicText text={slide.reflection.actionChallenge} />
+                            </div>
+                          </div>
                         </div>
                       )}
                     </div>

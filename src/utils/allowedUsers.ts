@@ -125,6 +125,7 @@ export async function createAllowedUser(params: {
   schoolId?: string;
   schoolName?: string;
   active: boolean;
+  allowUpsert?: boolean;
 }): Promise<void> {
   const uid = auth.currentUser?.uid;
   if (!uid) {
@@ -143,26 +144,28 @@ export async function createAllowedUser(params: {
   const path = `allowed_users/${email}`;
   try {
     const ref = doc(db, "allowed_users", email);
-    const existing = await getDoc(ref);
     const finalRole: UserRole = isBootstrapSuperAdminEmail(email) ? "superadmin" : params.role;
     const finalActive = isBootstrapSuperAdminEmail(email) ? true : params.active;
 
-    if (existing.exists()) {
-      const updatePayload: Record<string, unknown> = {
-        nama,
-        role: finalRole,
-        active: finalActive,
-        updatedAt: serverTimestamp(),
-      };
-      if (schoolId) {
-        updatePayload.schoolId = schoolId;
-        updatePayload.schoolName = schoolName;
-      } else {
-        updatePayload.schoolId = "";
-        updatePayload.schoolName = "";
+    if (params.allowUpsert) {
+      const existing = await getDoc(ref);
+      if (existing.exists()) {
+        const updatePayload: Record<string, unknown> = {
+          nama,
+          role: finalRole,
+          active: finalActive,
+          updatedAt: serverTimestamp(),
+        };
+        if (schoolId) {
+          updatePayload.schoolId = schoolId;
+          updatePayload.schoolName = schoolName;
+        } else {
+          updatePayload.schoolId = "";
+          updatePayload.schoolName = "";
+        }
+        await updateDoc(ref, updatePayload);
+        return;
       }
-      await updateDoc(ref, updatePayload);
-      return;
     }
 
     const createPayload: Record<string, unknown> = {
@@ -180,7 +183,7 @@ export async function createAllowedUser(params: {
     }
     await setDoc(ref, createPayload);
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    handleFirestoreError(error, params.allowUpsert ? OperationType.WRITE : OperationType.CREATE, path);
   }
 }
 

@@ -1,14 +1,20 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
+  Building2,
+  CheckCircle2,
+  Copy,
   Cpu,
   ExternalLink,
   FolderOpen,
+  FolderTree,
   HardDrive,
+  KeyRound,
   Loader2,
   LogOut,
   RefreshCw,
   Save,
   Trash2,
+  Unlink,
 } from "lucide-react";
 import { EngineMode, GoogleUserProfile, ServerAiSettings } from "../types";
 import { saveGlobalEngineMode } from "../utils/allowedUsers";
@@ -18,7 +24,17 @@ import {
   DriveSavedFile,
   listAppDriveFiles,
 } from "../utils/googleDrive";
-import { safeHttpsUrl } from "../utils/sanitize";
+import { ADMIN_DRIVE_WA_GUIDE } from "../utils/adminDriveGuide";
+import { copyTextSafe, safeHttpsUrl } from "../utils/sanitize";
+import {
+  buildAppsScriptTemplate,
+  disconnectSchoolDrive,
+  fetchSchoolDriveStatus,
+  generateRandomSchoolDriveSecret,
+  saveSchoolDriveConfig,
+  SchoolDriveStatus,
+  testSchoolDriveConnection,
+} from "../utils/schoolDrive";
 
 interface DriveSettingsSectionProps {
   user: GoogleUserProfile;
@@ -58,12 +74,151 @@ export const DriveSettingsSection: React.FC<DriveSettingsSectionProps> = ({
   const [savingEngine, setSavingEngine] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
 
+  // School-Shared Google Drive state
   const isSuperAdmin = user.role === "superadmin";
+  const isSchoolAdmin = user.role === "admin_sekolah";
+  const canConfigureSchoolDrive = isSuperAdmin || isSchoolAdmin;
   const driveConnected = Boolean(accessToken);
+
+  const [targetSchoolId, setTargetSchoolId] = useState<string>(user.schoolId || "");
+  const [schoolDrive, setSchoolDrive] = useState<SchoolDriveStatus | null>(null);
+  const [loadingSchoolDrive, setLoadingSchoolDrive] = useState(false);
+  const [scriptUrlInput, setScriptUrlInput] = useState("");
+  const [secretInput, setSecretInput] = useState("");
+  const [rootFolderInput, setRootFolderInput] = useState("");
+  const [savingSchoolDrive, setSavingSchoolDrive] = useState(false);
+  const [testingSchoolDrive, setTestingSchoolDrive] = useState(false);
+  const [disconnectingSchoolDrive, setDisconnectingSchoolDrive] = useState(false);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [showScriptCode, setShowScriptCode] = useState(false);
+
+  const loadSchoolDrive = useCallback(
+    async (overrideSchoolId?: string) => {
+      setLoadingSchoolDrive(true);
+      try {
+        const authToken = await getAuthToken();
+        if (!authToken) return;
+        const sid = isSuperAdmin ? overrideSchoolId ?? targetSchoolId : undefined;
+        const status = await fetchSchoolDriveStatus(authToken, sid || undefined);
+        setSchoolDrive(status);
+        setRootFolderInput(status.rootFolderName || "");
+        if (isSuperAdmin && !targetSchoolId && status.schoolId) {
+          setTargetSchoolId(status.schoolId);
+        }
+      } catch (err) {
+        onNotify(
+          err instanceof Error ? err.message : "Gagal memeriksa status Drive Sekolah.",
+          "error"
+        );
+      } finally {
+        setLoadingSchoolDrive(false);
+      }
+    },
+    [getAuthToken, isSuperAdmin, onNotify, targetSchoolId]
+  );
+
+  useEffect(() => {
+    void loadSchoolDrive();
+  }, [loadSchoolDrive]);
 
   useEffect(() => {
     setEngineMode(aiSettings.engineMode);
   }, [aiSettings.engineMode]);
+
+  const handleGenerateSecret = () => {
+    const generated = generateRandomSchoolDriveSecret();
+    setSecretInput(generated);
+    setShowScriptCode(true);
+    onNotify("Kode rahasia baru dibuat. Klik Salin Kode Apps Script lalu tempel di Google Sekolah.", "info");
+  };
+
+  const handleCopyAppsScript = async () => {
+    const code = buildAppsScriptTemplate(secretInput || (schoolDrive?.hasSecret ? "KODE_RAHASIA_LAMA_ANDA" : ""));
+    const ok = await copyTextSafe(code);
+    onNotify(
+      ok
+        ? "Kode Google Apps Script disalin. Tempel di https://script.google.com memakai akun Google Sekolah."
+        : "Gagal menyalin kode. Silakan salin manual dari kotak kode.",
+      ok ? "success" : "error"
+    );
+  };
+
+  const handleSaveSchoolDrive = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canConfigureSchoolDrive) return;
+    setSavingSchoolDrive(true);
+    try {
+      const authToken = await getAuthToken();
+      if (!authToken) {
+        onAuthExpired("Sesi login berakhir. Silakan masuk kembali.");
+        return;
+      }
+      const res = await saveSchoolDriveConfig(authToken, {
+        schoolId: isSuperAdmin ? targetSchoolId : undefined,
+        scriptUrl: scriptUrlInput.trim(),
+        secretToken: secretInput.trim() || undefined,
+        rootFolderName: rootFolderInput.trim(),
+        enabled: true,
+      });
+      setScriptUrlInput("");
+      setSecretInput("");
+      setShowScriptCode(false);
+      onNotify(res.message, "success");
+      await loadSchoolDrive(isSuperAdmin ? targetSchoolId : undefined);
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : "Gagal menghubungkan Google Drive Sekolah.",
+        "error"
+      );
+    } finally {
+      setSavingSchoolDrive(false);
+    }
+  };
+
+  const handleTestSchoolDrive = async () => {
+    if (!canConfigureSchoolDrive) return;
+    setTestingSchoolDrive(true);
+    try {
+      const authToken = await getAuthToken();
+      if (!authToken) {
+        onAuthExpired("Sesi login berakhir. Silakan masuk kembali.");
+        return;
+      }
+      const res = await testSchoolDriveConnection(
+        authToken,
+        isSuperAdmin ? targetSchoolId : undefined
+      );
+      onNotify(res.message, "success");
+      await loadSchoolDrive(isSuperAdmin ? targetSchoolId : undefined);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Tes koneksi gagal.", "error");
+    } finally {
+      setTestingSchoolDrive(false);
+    }
+  };
+
+  const handleDisconnectSchoolDrive = async () => {
+    if (!canConfigureSchoolDrive) return;
+    setDisconnectingSchoolDrive(true);
+    try {
+      const authToken = await getAuthToken();
+      if (!authToken) {
+        onAuthExpired("Sesi login berakhir. Silakan masuk kembali.");
+        return;
+      }
+      const msg = await disconnectSchoolDrive(
+        authToken,
+        isSuperAdmin ? targetSchoolId : undefined
+      );
+      setConfirmDisconnect(false);
+      onNotify(msg, "info");
+      await loadSchoolDrive(isSuperAdmin ? targetSchoolId : undefined);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Gagal memutus koneksi.", "error");
+    } finally {
+      setDisconnectingSchoolDrive(false);
+    }
+  };
 
   const loadFiles = useCallback(async () => {
     if (!accessToken) {
@@ -260,6 +415,312 @@ export const DriveSettingsSection: React.FC<DriveSettingsSectionProps> = ({
             Keluar
           </button>
         </div>
+      </section>
+
+      {/* School-Shared Google Drive (1 Account for All Teachers in School) */}
+      <section className="bg-panel border border-line rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2.5 mb-1">
+              <Building2 className="w-5 h-5 text-lime-brand shrink-0" />
+              <h2 className="font-display font-bold text-base sm:text-lg text-white">
+                Google Drive Bersama Sekolah (1 Akun untuk Semua Guru)
+              </h2>
+            </div>
+            <p className="text-sm text-muted max-w-2xl">
+              Cukup diatur 1 kali oleh <strong className="text-ink">Admin Sekolah</strong>. Semua
+              guru (baik login username maupun Google) otomatis menyimpan dokumen ke 1 Drive
+              sekolah dengan folder rapi per menu &amp; kelas tanpa perlu login Google lagi.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {schoolDrive?.configured ? (
+              <span className="h-8 px-3 rounded-full bg-lime-brand/15 border border-lime-brand/40 text-lime-brand text-xs font-bold inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Drive Sekolah Aktif
+              </span>
+            ) : (
+              <span className="h-8 px-3 rounded-full bg-panel-alt border border-line text-muted text-xs font-semibold inline-flex items-center gap-1.5">
+                {loadingSchoolDrive ? "Memeriksa..." : "Belum Diatur"}
+              </span>
+            )}
+            {safeHttpsUrl(schoolDrive?.rootFolderUrl) && (
+              <a
+                href={safeHttpsUrl(schoolDrive?.rootFolderUrl)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="h-8 px-3 rounded-full bg-sky-brand text-[#061826] font-bold text-xs inline-flex items-center gap-1.5 hover:brightness-105 transition whitespace-nowrap"
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+                Buka Folder Sekolah
+              </a>
+            )}
+          </div>
+        </div>
+
+        {/* Auto-subfolder structure preview */}
+        <div className="rounded-xl bg-panel-alt/60 border border-line p-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+            <FolderTree className="w-3.5 h-3.5 text-amber-brand shrink-0" />
+            Struktur Folder Otomatis:
+          </span>
+          <span className="font-mono text-[11px] text-lime-brand/90">
+            {schoolDrive?.rootFolderName || "Lentera Guru - Sekolah"} / Modul Ajar / Kelas 4
+          </span>
+          <span className="font-mono text-[11px] text-sky-brand/90">Bank Soal / Kelas 5</span>
+          <span className="font-mono text-[11px] text-amber-brand/90">Kepala Sekolah / Perencanaan</span>
+          <span className="font-mono text-[11px] text-ink/80">Jurnal Refleksi / Kelas 4</span>
+        </div>
+
+        {canConfigureSchoolDrive ? (
+          <form onSubmit={handleSaveSchoolDrive} className="space-y-4 pt-1">
+            {isSuperAdmin && schoolDrive?.schools && schoolDrive.schools.length > 0 && (
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="sd_school_select" className={labelCls}>
+                  Pilih Sekolah (Mode SuperAdmin)
+                </label>
+                <select
+                  id="sd_school_select"
+                  value={targetSchoolId}
+                  onChange={(e) => {
+                    const nextSid = e.target.value;
+                    setTargetSchoolId(nextSid);
+                    setScriptUrlInput("");
+                    setSecretInput("");
+                    setConfirmDisconnect(false);
+                    void loadSchoolDrive(nextSid);
+                  }}
+                  className={inputCls}
+                >
+                  <option value="">-- Pilih Sekolah --</option>
+                  {schoolDrive.schools.map((s) => (
+                    <option key={s.schoolId} value={s.schoolId}>
+                      {s.schoolName} ({s.schoolId})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="rounded-xl bg-[#0d1829] border border-sky-brand/30 p-4 space-y-2.5 text-xs text-slate-300 leading-relaxed">
+              <div className="font-bold text-white flex flex-wrap items-center justify-between gap-2">
+                <span>Cara Hubungkan 1 Kali (±3 menit, gratis tanpa expired):</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleGenerateSecret}
+                    className="h-7 px-3 rounded-lg bg-panel-alt border border-line hover:border-amber-brand text-amber-brand text-[11px] font-semibold inline-flex items-center gap-1 transition"
+                  >
+                    <KeyRound className="w-3 h-3" />
+                    Buat Kode Acak
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyAppsScript()}
+                    className="h-7 px-3 rounded-lg bg-sky-brand/15 border border-sky-brand/40 hover:bg-sky-brand/25 text-sky-brand text-[11px] font-semibold inline-flex items-center gap-1 transition"
+                  >
+                    <Copy className="w-3 h-3" />
+                    Salin Kode Apps Script
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const ok = await copyTextSafe(ADMIN_DRIVE_WA_GUIDE);
+                      onNotify(
+                        ok
+                          ? "Panduan WhatsApp untuk Admin Sekolah disalin! Tinggal tempel & kirim."
+                          : "Gagal menyalin panduan WA.",
+                        ok ? "success" : "error"
+                      );
+                    }}
+                    className="h-7 px-3 rounded-lg bg-emerald-500/15 border border-emerald-400/40 hover:bg-emerald-500/25 text-emerald-300 text-[11px] font-semibold inline-flex items-center gap-1 transition"
+                  >
+                    <Copy className="w-3 h-3" />
+                    Salin Panduan WA
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowScriptCode((prev) => !prev)}
+                    className="h-7 px-2.5 rounded-lg bg-panel-alt border border-line text-muted hover:text-ink text-[11px] font-semibold transition"
+                  >
+                    {showScriptCode ? "Sembunyikan Kode" : "Lihat Kode"}
+                  </button>
+                </div>
+              </div>
+              <ol className="list-decimal list-inside space-y-1">
+                <li>
+                  Buka{" "}
+                  <a
+                    href="https://script.google.com"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-sky-brand underline hover:text-white"
+                  >
+                    script.google.com
+                  </a>{" "}
+                  menggunakan <strong className="text-white">akun Google Sekolah</strong>, lalu klik{" "}
+                  <strong className="text-white">Project Baru</strong>.
+                </li>
+                <li>
+                  Klik <strong className="text-white">Buat Kode Acak</strong> di atas, lalu{" "}
+                  <strong className="text-white">Salin Kode Apps Script</strong> dan tempel menggantikan isi lama di editor Google.
+                </li>
+                <li>
+                  Klik <strong className="text-white">Deploy → New deployment → Web app</strong>. Setel{" "}
+                  <em>Execute as: Me</em> dan <em>Who has access: Anyone (Siapa saja)</em>, lalu izinkan akses Drive.
+                </li>
+                <li>
+                  Salin <strong className="text-white">Web App URL (.../exec)</strong> ke kolom di bawah lalu klik{" "}
+                  <strong className="text-white">Simpan &amp; Hubungkan</strong>.
+                </li>
+              </ol>
+
+              {showScriptCode && (
+                <textarea
+                  readOnly
+                  rows={10}
+                  value={buildAppsScriptTemplate(
+                    secretInput || (schoolDrive?.hasSecret ? "KODE_RAHASIA_LAMA_ANDA" : "")
+                  )}
+                  className="w-full rounded-lg bg-[#08101c] border border-line p-3 font-mono text-[11px] text-lime-brand/90 focus:outline-none"
+                />
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="sd_root_folder" className={labelCls}>
+                  Nama Folder Utama di Google Drive Sekolah
+                </label>
+                <input
+                  id="sd_root_folder"
+                  type="text"
+                  value={rootFolderInput}
+                  onChange={(e) => setRootFolderInput(e.target.value)}
+                  placeholder="Lentera Guru - SDN Sukomoro 02"
+                  className={inputCls}
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="sd_secret" className={labelCls}>
+                  Kode Rahasia Penghubung{" "}
+                  {schoolDrive?.hasSecret ? "(kosongkan jika tidak diganti)" : "(min. 8 karakter)"}
+                </label>
+                <input
+                  id="sd_secret"
+                  type="text"
+                  value={secretInput}
+                  onChange={(e) => setSecretInput(e.target.value)}
+                  placeholder={
+                    schoolDrive?.hasSecret ? "Tersimpan aman di server" : "Contoh: LG-A1B2C3D4E5F6"
+                  }
+                  className={inputCls}
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5 md:col-span-2">
+                <label htmlFor="sd_script_url" className={labelCls}>
+                  Web App URL Google Apps Script{" "}
+                  {schoolDrive?.maskedScriptUrl ? `(Saat ini: ${schoolDrive.maskedScriptUrl})` : ""}
+                </label>
+                <input
+                  id="sd_script_url"
+                  type="url"
+                  value={scriptUrlInput}
+                  onChange={(e) => setScriptUrlInput(e.target.value)}
+                  placeholder="https://script.google.com/macros/s/AKfycb.../exec"
+                  className={inputCls}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={savingSchoolDrive || (isSuperAdmin && !targetSchoolId)}
+                  className="h-10 px-5 rounded-full bg-lime-brand text-obsidian font-bold text-xs inline-flex items-center gap-2 shadow-[0_4px_0_#6d9a12] hover:brightness-105 disabled:opacity-50 transition whitespace-nowrap"
+                >
+                  {savingSchoolDrive ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5" />
+                  )}
+                  Simpan &amp; Hubungkan
+                </button>
+
+                {schoolDrive?.configured && (
+                  <button
+                    type="button"
+                    disabled={testingSchoolDrive}
+                    onClick={() => void handleTestSchoolDrive()}
+                    className="h-10 px-4 rounded-full bg-panel-alt border border-line hover:border-sky-brand text-xs font-semibold text-ink inline-flex items-center gap-1.5 disabled:opacity-50 transition whitespace-nowrap"
+                  >
+                    {testingSchoolDrive ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    )}
+                    Tes Koneksi
+                  </button>
+                )}
+              </div>
+
+              {schoolDrive?.configured && (
+                confirmDisconnect ? (
+                  <div className="inline-flex items-center gap-1.5 bg-danger/10 border border-danger/35 rounded-full px-3 py-1">
+                    <span className="text-xs text-[#ffb4b4] font-medium">Putuskan Drive sekolah?</span>
+                    <button
+                      type="button"
+                      disabled={disconnectingSchoolDrive}
+                      onClick={() => void handleDisconnectSchoolDrive()}
+                      className="h-7 px-3 rounded-full bg-danger text-white text-xs font-bold inline-flex items-center gap-1 disabled:opacity-60 transition"
+                    >
+                      {disconnectingSchoolDrive && <Loader2 className="w-3 h-3 animate-spin" />}
+                      Ya, Putuskan
+                    </button>
+                    <button
+                      type="button"
+                      disabled={disconnectingSchoolDrive}
+                      onClick={() => setConfirmDisconnect(false)}
+                      className="h-7 px-2.5 rounded-full bg-panel-alt border border-line text-xs text-muted hover:text-ink transition"
+                    >
+                      Batal
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDisconnect(true)}
+                    className="h-9 px-3.5 rounded-full bg-panel-alt border border-danger/40 hover:bg-danger/10 text-xs font-semibold text-danger inline-flex items-center gap-1.5 transition"
+                  >
+                    <Unlink className="w-3.5 h-3.5" />
+                    Putuskan
+                  </button>
+                )
+              )}
+            </div>
+          </form>
+        ) : (
+          <div className="rounded-xl bg-panel-alt/50 border border-line p-4 text-sm text-muted">
+            {schoolDrive?.configured ? (
+              <p>
+                Akun sekolah Anda sudah terhubung ke folder{" "}
+                <strong className="text-white">{schoolDrive.rootFolderName}</strong>. Setiap kali
+                Anda menekan tombol <strong className="text-lime-brand">Simpan ke Drive</strong> di
+                menu Modul Ajar, Bank Soal, Kepala Sekolah, atau Refleksi, file akan langsung masuk
+                ke folder sekolah yang rapi tanpa perlu login Google.
+              </p>
+            ) : (
+              <p>
+                Admin Sekolah belum mengaktifkan Google Drive bersama. Minta Admin Sekolah Anda
+                membuka menu <strong className="text-ink">Drive &amp; Pengaturan</strong> untuk
+                menghubungkannya 1 kali — atau gunakan Google Drive pribadi Anda di bawah ini.
+              </p>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Drive Files List OR Optional Connect Callout */}

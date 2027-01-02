@@ -36,10 +36,22 @@ async function handleDriveResponse(res: Response): Promise<Response> {
   return res;
 }
 
-export async function ensureAppFolder(
-  accessToken: string
+function sanitizePersonalFolderName(raw: string): string {
+  return String(raw || "")
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 60);
+}
+
+async function ensureSubfolder(
+  accessToken: string,
+  name: string,
+  parentId?: string
 ): Promise<{ id: string; url: string }> {
-  const q = `name = '${escapeDriveQueryValue(APP_FOLDER_NAME)}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+  const safeName = sanitizePersonalFolderName(name) || "Folder";
+  const parentClause = parentId ? ` and '${escapeDriveQueryValue(parentId)}' in parents` : "";
+  const q = `name = '${escapeDriveQueryValue(safeName)}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false${parentClause}`;
   const searchRes = await fetch(
     `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(
       q
@@ -61,6 +73,12 @@ export async function ensureAppFolder(
     };
   }
 
+  const createBody: Record<string, unknown> = {
+    name: safeName,
+    mimeType: "application/vnd.google-apps.folder",
+  };
+  if (parentId) createBody.parents = [parentId];
+
   const createRes = await fetch(
     "https://www.googleapis.com/drive/v3/files?fields=id,name,webViewLink",
     {
@@ -69,10 +87,7 @@ export async function ensureAppFolder(
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        name: APP_FOLDER_NAME,
-        mimeType: "application/vnd.google-apps.folder",
-      }),
+      body: JSON.stringify(createBody),
     }
   );
   await handleDriveResponse(createRes);
@@ -83,17 +98,38 @@ export async function ensureAppFolder(
   };
 }
 
+export async function ensureAppFolder(
+  accessToken: string
+): Promise<{ id: string; url: string }> {
+  return ensureSubfolder(accessToken, APP_FOLDER_NAME);
+}
+
 export async function uploadDocumentToDrive(
   accessToken: string,
   title: string,
-  htmlContent: string
-): Promise<{ fileId: string; fileUrl: string; folderUrl: string; folderId: string }> {
-  const folder = await ensureAppFolder(accessToken);
+  htmlContent: string,
+  folders: string[] = []
+): Promise<{
+  fileId: string;
+  fileUrl: string;
+  folderUrl: string;
+  folderId: string;
+  folderPath: string;
+}> {
+  let targetFolder = await ensureAppFolder(accessToken);
+  const cleanFolders = folders
+    .map((f) => sanitizePersonalFolderName(f))
+    .filter(Boolean)
+    .slice(0, 4);
+  for (const seg of cleanFolders) {
+    targetFolder = await ensureSubfolder(accessToken, seg, targetFolder.id);
+  }
+  const folderPath = [APP_FOLDER_NAME, ...cleanFolders].join(" / ");
 
   const boundary = `pa_boundary_${Date.now().toString(36)}`;
   const metadata = {
     name: title,
-    parents: [folder.id],
+    parents: [targetFolder.id],
     mimeType: "application/vnd.google-apps.document",
   };
 
@@ -126,8 +162,9 @@ export async function uploadDocumentToDrive(
   return {
     fileId: uploaded.id,
     fileUrl: uploaded.webViewLink || `https://docs.google.com/document/d/${uploaded.id}/edit`,
-    folderUrl: folder.url,
-    folderId: folder.id,
+    folderUrl: targetFolder.url,
+    folderId: targetFolder.id,
+    folderPath,
   };
 }
 

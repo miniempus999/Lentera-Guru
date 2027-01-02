@@ -22,7 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { sdFaseOf } from "../constants";
-import { MateriLabId } from "../types";
+import { MateriLabId, UserRole } from "../types";
 import {
   addCustomMapel,
   getAllMapelNames,
@@ -56,6 +56,7 @@ interface MateriLabGallerySectionProps {
   selectedLab: Exclude<MateriLabId, "none">;
   onSelectLab: (labId: Exclude<MateriLabId, "none">) => void;
   onPresentLab: (labId: Exclude<MateriLabId, "none">) => void;
+  userRole?: UserRole;
   getAuthToken?: () => Promise<string | null>;
   onNotify?: (msg: string, tone?: "success" | "error" | "info") => void;
 }
@@ -231,6 +232,7 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
   selectedLab,
   onSelectLab,
   onPresentLab,
+  userRole,
   getAuthToken,
   onNotify,
 }) => {
@@ -1446,6 +1448,7 @@ export const MateriLabGallerySection: React.FC<MateriLabGallerySectionProps> = (
 
                 <GlbModelViewer
                   model={activeCustomModel}
+                  userRole={userRole}
                   getAuthToken={getAuthToken}
                   onModelUpdated={(updated) =>
                     setCustomModels((prev) =>

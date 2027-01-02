@@ -325,17 +325,6 @@ export async function createStaffAccountFirestore(params: {
 
   const path = `staff_accounts/${username}`;
   const ref = doc(db, "staff_accounts", username);
-  try {
-    const existing = await getDoc(ref);
-    if (existing.exists()) {
-      throw new Error(`Username "${username}" sudah terdaftar. Gunakan username lain atau edit akun yang ada.`);
-    }
-  } catch (error) {
-    if (error instanceof Error && error.message.includes("sudah terdaftar")) {
-      throw error;
-    }
-    handleFirestoreError(error, OperationType.GET, path);
-  }
 
   // Create Firebase Auth identity via isolated secondary app so Admin stays signed in
   const syntheticEmail = usernameToSyntheticEmail(username);

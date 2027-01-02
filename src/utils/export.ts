@@ -13,7 +13,8 @@ import { getArabicInstruction, wrapArabicHtml } from "./arabic";
 export function buildSystemPrompt(p: GeneratorParams, identity: SchoolIdentity): string {
   const arabicGuide = getArabicInstruction(p.mapel, p.materi || p.elemen);
   return [
-    "Anda adalah guru ahli dan pengembang Kurikulum Merdeka di Indonesia. Tulis dokumen perangkat pembelajaran dalam Bahasa Indonesia baku yang akurat dan siap cetak.",
+    "Anda adalah guru ahli dan pengembang Kurikulum Merdeka terbaru di Indonesia (mengacu Permendikdasmen No. 13 Tahun 2025 tentang Pembelajaran Mendalam / Deep Learning). Tulis dokumen perangkat pembelajaran dalam Bahasa Indonesia baku (EYD V) yang akurat dan siap cetak.",
+    "ACUAN MUTAKHIR: Gunakan istilah resmi '8 Dimensi Profil Lulusan' (Keimanan dan Ketakwaan kepada Tuhan YME, Kewargaan, Penalaran Kritis, Kreativitas, Kolaborasi, Kemandirian, Kesehatan, Komunikasi) — jangan lagi mencampur istilah lama 'Profil Pelajar Pancasila' atau 'P5'. Pada pembelajaran inti, tekankan prinsip Berkesadaran (Mindful), Bermakna (Meaningful), dan Menggembirakan (Joyful) dengan pengalaman belajar Memahami, Mengaplikasi, dan Merefleksi.",
     "FORMAT: keluarkan HANYA potongan HTML (tanpa <html>, <head>, <body>, tanpa ```, tanpa CSS, tanpa atribut style). Tag yang boleh: h3, h4, p, b, i, u, ol, ul, li, table, thead, tbody, tr, th, td, br. Gunakan tabel untuk data terstruktur.",
     "JANGAN menulis KOP sekolah, judul utama dokumen, kolom tanda tangan, atau kalimat pembuka/penutup kepada pengguna — itu sudah disediakan aplikasi.",
     `Konteks: ${p.jenjang} kelas ${p.kelas} (Fase ${p.fase}), mata pelajaran ${p.mapel}, elemen/bab: ${p.elemen || "-"}, topik/materi: ${p.materi || "-"}${p.subTema?.trim() ? `, sub tema: ${p.subTema.trim()}` : ""}, alokasi waktu ${p.waktu} per pertemuan, ${p.pertemuan} pertemuan, model/pendekatan ${p.model}, tahun ajaran ${identity.tahun || "-"}, semester ${identity.semester || "-"}, sekolah ${identity.sekolah || "-"}.`,

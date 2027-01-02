@@ -1,7 +1,7 @@
 import type { SportId } from "../pjok2/types/pjok";
 import type { ModelPartInfo } from "./glbGlossary";
 
-export type PjokCaborId = "bola_voli" | "sepak_bola" | "bola_basket";
+export type PjokCaborId = "bola_voli" | "sepak_bola" | "bola_basket" | "bulu_tangkis";
 export type PjokMediaKind = "glb" | "mp4";
 export type PjokMediaSource = "upload_server" | "upload_local" | "link";
 
@@ -47,6 +47,16 @@ export const PJOK_CABOR_LIST: PjokCaborMeta[] = [
     activeBorderCls: "border-orange-400/70",
     activeBgCls: "bg-orange-400/12",
   },
+  {
+    id: "bulu_tangkis",
+    sportId: "bulu_tangkis",
+    label: "Bulu Tangkis",
+    tagline: "Model 3D (.glb) & video (.mp4) teknik servis panjang, servis pendek, lob, dan smash.",
+    accentBarCls: "bg-violet-400",
+    accentTextCls: "text-violet-300",
+    activeBorderCls: "border-violet-400/70",
+    activeBgCls: "bg-violet-400/12",
+  },
 ];
 
 export interface PjokCaborMediaItem {
@@ -84,15 +94,18 @@ export function detectPjokCaborFromText(text: string): PjokCaborId | null {
   ) {
     return "bola_basket";
   }
+  if (/badminton|bulu.?tangkis|\blob\b|raket|servis.?(panjang|pendek)/.test(lower)) {
+    return "bulu_tangkis";
+  }
   if (
-    /\bvoli\b|volley|volleyball|smash|spike|passing.?bawah|passing.?atas|servis.?voli|blocking.?voli/.test(
+    /\bvoli\b|volley|volleyball|spike|passing.?(bawah|atas)|servis.?(atas|bawah)|blocking.?voli/.test(
       lower
     )
   ) {
     return "bola_voli";
   }
   if (
-    /sepak.?bola|soccer|football|futsal|kiper|goalkeep|penalti|sundul|heading|tendang.?bola/.test(
+    /sepak.?bola|bola.?sepak|soccer|football|futsal|kiper|goalkeep|penalti|sundul|heading|tendang.?bola|menghentikan.?bola|mengoper.?bola/.test(
       lower
     )
   ) {

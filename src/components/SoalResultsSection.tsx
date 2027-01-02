@@ -3,6 +3,7 @@ import {
   BookmarkPlus,
   Download,
   ExternalLink,
+  FolderArchive,
   HardDrive,
   Loader2,
   MonitorPlay,
@@ -36,6 +37,7 @@ interface SoalResultsSectionProps {
   onSaveArchive: () => void;
   onLaunchCbt: () => void;
   onExportWord: (tab: SoalDocTab) => void;
+  onExportZip?: () => void;
   onPrint: (tab: SoalDocTab) => void;
   onSaveDrive: (tab: SoalDocTab) => void;
   onGoToGenerator: () => void;
@@ -53,6 +55,7 @@ export const SoalResultsSection: React.FC<SoalResultsSectionProps> = ({
   onSaveArchive,
   onLaunchCbt,
   onExportWord,
+  onExportZip,
   onPrint,
   onSaveDrive,
   onGoToGenerator,
@@ -193,6 +196,17 @@ export const SoalResultsSection: React.FC<SoalResultsSectionProps> = ({
             <Download className="w-3.5 h-3.5" />
             <span>Unduh Word</span>
           </button>
+          {onExportZip && (
+            <button
+              type="button"
+              onClick={onExportZip}
+              title="Unduh paket ZIP berisi folder Bank Soal / Kelas (Naskah, Kisi-kisi, Kunci)"
+              className="h-9 px-3.5 rounded-full bg-panel-alt border border-amber-brand/45 hover:bg-amber-brand/15 text-xs font-semibold text-amber-brand inline-flex items-center gap-1.5 transition whitespace-nowrap"
+            >
+              <FolderArchive className="w-3.5 h-3.5" />
+              <span>ZIP Folder</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => exportSoalToCsv(pkg)}

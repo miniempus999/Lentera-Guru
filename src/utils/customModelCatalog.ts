@@ -220,6 +220,334 @@ export const CURATED_MODEL_CATALOG: Record<string, CuratedModelEntry> = {
   },
 
   // =========================================================================
+  // MODEL 3D PJOK — SEPAK BOLA (LAPANGAN)
+  // =========================================================================
+  "heading bola sepak lapangan.glb": {
+    title: "Heading (Menyundul) Sepak Bola di Lapangan",
+    topic: "Sepak Bola",
+    mapel: "PJOK",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D teknik menyundul bola (heading) sepak bola di lapangan. Gunakan dahi depan dengan otot leher dikencangkan serta mata tetap terbuka saat mengarahkan bola udara secara aman.",
+    funFact:
+      "Dahi adalah bagian kepala paling kuat dan aman untuk menyundul bola—bukan ubun-ubun ataupun wajah.",
+    parts: [
+      {
+        key: "hd_sikap_awal",
+        label: "Sikap Awal & Keseimbangan",
+        role: "Tahap 1",
+        summary:
+          "Buka kaki selebar bahu dengan satu kaki di depan, condongkan badan sedikit ke belakang, dan kedua lengan terbuka menjaga keseimbangan.",
+      },
+      {
+        key: "hd_fokus_dahi",
+        label: "Leher Kuat & Titik Dahi Aman",
+        role: "Tahap 2",
+        summary:
+          "Kencangkan otot leher, tarik dagu sedikit mendekat ke leher, dan biarkan mata tetap terbuka mengikuti arah datangnya bola.",
+      },
+      {
+        key: "hd_sentakan_sundul",
+        label: "Sentakan Badan & Sundulan",
+        role: "Tahap 3",
+        summary:
+          "Sentakkan badan dari pinggang ke depan lalu hentakkan dahi depan tepat ke tengah bola sesuai arah umpan atau gawang.",
+      },
+      {
+        key: "hd_sikap_akhir",
+        label: "Sikap Akhir & Pendaratan",
+        role: "Tahap 4",
+        summary:
+          "Ikuti gerak lanjut badan ke depan, mendarat kokoh dengan lutut mengeper, lalu segera kembali ke sikap siap bermain.",
+      },
+    ],
+  },
+  "menghentikan bola sepak lapangan.glb": {
+    title: "Menghentikan Bola Sepak di Lapangan",
+    topic: "Sepak Bola",
+    mapel: "PJOK",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D teknik menghentikan atau mengontrol bola sepak di lapangan. Kaki penerima ditarik perlahan ke belakang saat kontak untuk meredam laju bola agar tetap dekat dengan kaki.",
+    funFact:
+      "Bayangkan kaki penerima seperti bantal empuk agar bola yang datang kencang langsung tenang di dekat kita.",
+    parts: [
+      {
+        key: "ct_sikap_awal",
+        label: "Hadap Arah Bola & Kuda-Kuda",
+        role: "Tahap 1",
+        summary:
+          "Hadapkan tubuh ke arah datangnya bola, tekuk sedikit lutut kaki tumpu, dan rentangkan kedua lengan untuk menjaga keseimbangan.",
+      },
+      {
+        key: "ct_siap_terima",
+        label: "Angkat Kaki & Pergelangan Rileks",
+        role: "Tahap 2",
+        summary:
+          "Angkat sedikit kaki penerima dari tanah dengan pergelangan rileks, lalu arahkan pandangan fokus mengikuti bola hingga menyentuh kaki.",
+      },
+      {
+        key: "ct_redam_laju",
+        label: "Redam Laju Bola",
+        role: "Tahap 3",
+        summary:
+          "Sambut bola menggunakan kaki bagian dalam atau telapak kaki sambil menarik kaki perlahan ke belakang untuk menyerap tenaga bola.",
+      },
+      {
+        key: "ct_kuasai_bola",
+        label: "Kuasai & Baca Ruang",
+        role: "Tahap 4",
+        summary:
+          "Pastikan bola berhenti dekat dan mudah dijangkau, lalu segera angkat kepala melihat posisi teman untuk mengoper atau menggiring.",
+      },
+    ],
+  },
+  "mengoper bola sepak lapangan.glb": {
+    title: "Mengoper Bola Sepak di Lapangan",
+    topic: "Sepak Bola",
+    mapel: "PJOK",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D teknik mengoper bola (passing) sepak bola menggunakan kaki bagian dalam di lapangan. Operan menyusur tanah ini sangat akurat untuk jarak pendek hingga menengah.",
+    funFact:
+      "Kaki bagian dalam memiliki bidang sentuh paling luas sehingga arah umpan ke rekan satu tim jauh lebih akurat.",
+    parts: [
+      {
+        key: "ps_kaki_tumpu",
+        label: "Posisi Kaki Tumpu",
+        role: "Tahap 1",
+        summary:
+          "Letakkan kaki tumpu di samping bola dengan ujung kaki mengarah ke sasaran, lutut sedikit ditekuk, dan kedua lengan terbuka seimbang.",
+      },
+      {
+        key: "ps_kunci_kaki",
+        label: "Putar & Kunci Kaki Dalam",
+        role: "Tahap 2",
+        summary:
+          "Putar kaki ayun keluar sekitar 90 derajat, kunci pergelangan kaki agar kuat, dan fokuskan pandangan ke bagian tengah bola.",
+      },
+      {
+        key: "ps_ayun_oper",
+        label: "Ayunan & Kontak Bola",
+        role: "Tahap 3",
+        summary:
+          "Ayunkan kaki dari pangkal paha dan sentuh bagian tengah bola secara datar dengan kaki dalam agar bola bergulir menyusur tanah.",
+      },
+      {
+        key: "ps_gerak_lanjut",
+        label: "Gerak Lanjut & Buka Ruang",
+        role: "Tahap 4",
+        summary:
+          "Biarkan ayunan kaki mengikuti arah umpan, turunkan kaki penendang dengan seimbang, lalu segera bergerak membuka ruang.",
+      },
+    ],
+  },
+  "shooting bola sepak lapangan.glb": {
+    title: "Shooting Sepak Bola di Lapangan",
+    topic: "Sepak Bola",
+    mapel: "PJOK",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D teknik menendang bola keras (shooting) menggunakan punggung kaki di lapangan. Perhatikan letak kaki tumpu di samping bola, engkel yang terkunci, serta lutut tepat di atas bola.",
+    funFact:
+      "Menjaga lutut dan bahu sedikit condong di atas bola membantu tembakan meluncur deras mendatar, bukan melambung tinggi di atas mistar.",
+    parts: [
+      {
+        key: "sbs_awalan",
+        label: "Awalan & Kaki Tumpu",
+        role: "Tahap 1",
+        summary:
+          "Ambil awalan 2–3 langkah di belakang bola, letakkan kaki tumpu kokoh tepat di samping bola, dan condongkan bahu sedikit ke depan.",
+      },
+      {
+        key: "sbs_kontak_punggung",
+        label: "Kunci Engkel & Punggung Kaki",
+        role: "Tahap 2",
+        summary:
+          "Arahkan ujung sepatu kaki penendang ke bawah, kunci pergelangan kaki, dan jaga lutut berada tepat di atas bola.",
+      },
+      {
+        key: "sbs_tendang_mantap",
+        label: "Ayunan Tungkai & Tembakan",
+        role: "Tahap 3",
+        summary:
+          "Ayunkan tungkai cepat dari paha ke depan lalu pukul bagian tengah belakang bola menggunakan area tali sepatu (punggung kaki).",
+      },
+      {
+        key: "sbs_sikap_akhir",
+        label: "Sikap Akhir & Pendaratan",
+        role: "Tahap 4",
+        summary:
+          "Biarkan ayunan kaki mengikuti arah tembakan menuju gawang dan mendarat stabil di atas kaki depan.",
+      },
+    ],
+  },
+
+  // =========================================================================
+  // MODEL 3D PJOK — BOLA VOLI (LAPANGAN)
+  // =========================================================================
+  "passing atas voli lapangan.glb": {
+    title: "Passing Atas Voli di Lapangan",
+    topic: "Bola Voli",
+    mapel: "PJOK",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D teknik passing atas bola voli di lapangan. Bola disentuh di atas depan dahi memakai ujung dan ruas atas jari yang membentuk seperti mangkuk lentur untuk mengumpan tinggi secara akurat.",
+    funFact:
+      "Ibu jari dan telunjuk kedua tangan hampir membentuk segitiga tepat di atas dahi agar pantulan bola mudah diarahkan.",
+    parts: [
+      {
+        key: "vpa_sikap_awal",
+        label: "Sikap Awal & Kuda-Kuda",
+        role: "Tahap 1",
+        summary:
+          "Buka kaki selebar bahu dengan satu kaki agak di depan, tekuk lutut, condongkan badan sedikit ke depan, dan angkat tangan di depan atas dahi.",
+      },
+      {
+        key: "vpa_posisi_jari",
+        label: "Posisi Jari Seperti Mangkuk",
+        role: "Tahap 2",
+        summary:
+          "Buka jari-jari tangan lemas membentuk mangkuk dengan ibu jari dan telunjuk hampir membentuk segitiga serta siku terbuka ke samping.",
+      },
+      {
+        key: "vpa_dorong_bola",
+        label: "Sentuhan & Dorongan Bersama",
+        role: "Tahap 3",
+        summary:
+          "Sentuh bola di atas depan dahi menggunakan ujung dan ruas atas jari (bukan telapak), lalu dorong bersamaan dengan lengan dan lutut.",
+      },
+      {
+        key: "vpa_sikap_akhir",
+        label: "Sikap Akhir & Kesiapan",
+        role: "Tahap 4",
+        summary:
+          "Luruskan kedua lengan ke depan atas, luruskan lutut dengan tumit kaki belakang terangkat, lalu kembali ke sikap siap.",
+      },
+    ],
+  },
+  "passing bawah voli lapangan.glb": {
+    title: "Passing Bawah Voli di Lapangan",
+    topic: "Bola Voli",
+    mapel: "PJOK",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D teknik passing bawah bola voli di lapangan. Kedua siku lurus terkunci dengan pergelangan tangan dirapatkan sehingga bola memantul stabil dari bagian dalam lengan bawah.",
+    funFact:
+      "Ayunan lengan pada passing bawah digerakkan dari bahu sambil meluruskan lutut—bukan menekuk siku—agar arah bola tetap terkendali.",
+    parts: [
+      {
+        key: "vpb_kuda_kuda",
+        label: "Kuda-Kuda Stabil",
+        role: "Tahap 1",
+        summary:
+          "Buka kaki lebih lebar dari bahu, tekuk kedua lutut membentuk kuda-kuda rendah yang stabil, dan arahkan pandangan ke bola yang datang.",
+      },
+      {
+        key: "vpb_rapat_tangan",
+        label: "Rapatkan Tangan & Kunci Siku",
+        role: "Tahap 2",
+        summary:
+          "Tumpuk punggung satu tangan di telapak tangan lainnya dengan kedua ibu jari sejajar ke depan, serta kunci kedua siku lurus seperti papan datar.",
+      },
+      {
+        key: "vpb_ayun_kontak",
+        label: "Perkenaan Lengan Bawah",
+        role: "Tahap 3",
+        summary:
+          "Kenakan bola pada bagian dalam lengan bawah di atas pergelangan tangan, lalu ayunkan lengan dari bahu dibantu dorongan lutut.",
+      },
+      {
+        key: "vpb_sikap_akhir",
+        label: "Sikap Akhir Setinggi Bahu",
+        role: "Tahap 4",
+        summary:
+          "Hentikan ayunan lengan setinggi bahu dengan tumit terangkat saat badan ikut naik, lalu kembali ke posisi siap menerima bola.",
+      },
+    ],
+  },
+  "servis atas voli lapangan.glb": {
+    title: "Servis Atas Voli di Lapangan",
+    topic: "Bola Voli",
+    mapel: "PJOK",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D teknik servis atas bola voli dari garis belakang lapangan. Bola dilambungkan lurus di atas bahu lalu dipukul dengan telapak tangan terbuka dan lecutan pergelangan ke seberang net.",
+    funFact:
+      "Lambungan bola yang tenang dan lurus di atas bahu pukul adalah kunci utama agar servis atas tepat sasaran melewati net.",
+    parts: [
+      {
+        key: "vsa_sikap_awal",
+        label: "Posisi Kaki & Pegangan Bola",
+        role: "Tahap 1",
+        summary:
+          "Berdiri dengan kaki kiri di depan dan kaki kanan di belakang, pegang bola di depan dada, dan tarik siku kanan ke belakang atas bahu.",
+      },
+      {
+        key: "vsa_lambung_bola",
+        label: "Lambungan Lurus & Tarik Lengan",
+        role: "Tahap 2",
+        summary:
+          "Lambungkan bola lurus ke atas bahu kanan sambil membuka telapak tangan pemukul dan menyiapkan putaran pinggang.",
+      },
+      {
+        key: "vsa_pukul_atas",
+        label: "Ayunan & Pukulan Tengah Bola",
+        role: "Tahap 3",
+        summary:
+          "Ayunkan lengan kanan lurus ke titik tertinggi di depan dahi atas, pukul bagian tengah belakang bola dengan telapak terbuka dan kencang.",
+      },
+      {
+        key: "vsa_sikap_akhir",
+        label: "Gerak Lanjut & Masuk Lapangan",
+        role: "Tahap 4",
+        summary:
+          "Ikuti gerak lanjut tangan ke depan bawah, pindahkan berat badan ke kaki depan, lalu segera ambil posisi bertahan di lapangan.",
+      },
+    ],
+  },
+  "servis bawah voli lapangan.glb": {
+    title: "Servis Bawah Voli di Lapangan",
+    topic: "Bola Voli",
+    mapel: "PJOK",
+    kelasList: [4, 5, 6],
+    description:
+      "Model 3D teknik servis bawah bola voli dari garis belakang lapangan. Bola dilambungkan tipis di depan pinggang lalu dipukul menggunakan ayunan lurus dari belakang bawah ke depan atas.",
+    funFact:
+      "Servis bawah adalah cara paling mudah dan stabil untuk memulai permainan bola voli bagi siswa sekolah dasar.",
+    parts: [
+      {
+        key: "vsb_sikap_awal",
+        label: "Menghadap Net & Kaki Kiri Depan",
+        role: "Tahap 1",
+        summary:
+          "Berdiri menghadap net dengan kaki kiri di depan, pegang bola di depan pinggang dengan tangan kiri, dan badan sedikit condong ke depan.",
+      },
+      {
+        key: "vsb_bentuk_tangan",
+        label: "Bentuk Tangan Pemukul",
+        role: "Tahap 2",
+        summary:
+          "Kepalkan tangan kanan rapat atau gunakan telapak terbuka, jaga siku tetap lurus, dan fokuskan mata ke bagian bawah tengah bola.",
+      },
+      {
+        key: "vsb_lambung_ayun",
+        label: "Lambungan Tipis & Pukulan",
+        role: "Tahap 3",
+        summary:
+          "Lambungkan bola tipis sekitar 20 cm, lalu ayunkan lengan kanan lurus dari belakang bawah ke depan untuk memukul belakang bawah bola.",
+      },
+      {
+        key: "vsb_sikap_akhir",
+        label: "Gerak Lanjut & Siap Bermain",
+        role: "Tahap 4",
+        summary:
+          "Teruskan ayunan lengan pemukul naik setinggi bahu, pindahkan berat badan ke kaki depan, dan segera masuk ke lapangan bersiap bermain.",
+      },
+    ],
+  },
+
+  // =========================================================================
   // KOLEKSI TERBARU (BERWARNA & TERKURASI)
   // =========================================================================
   "turbin_angin.glb": {

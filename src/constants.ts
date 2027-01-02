@@ -197,7 +197,7 @@ export const DOC_DEFINITIONS: DocDefinition[] = [
     id: "tp",
     name: "Tujuan Pembelajaran (TP)",
     shortName: "TP",
-    guide: "Tabel TP (kolom: No, Tujuan Pembelajaran ABCD, Kriteria Ketercapaian, Dimensi Profil Lulusan / Profil Pelajar Pancasila).",
+    guide: "Tabel TP (kolom: No, Tujuan Pembelajaran ABCD, Kriteria Ketercapaian, 8 Dimensi Profil Lulusan yang relevan: Keimanan & Ketakwaan, Kewargaan, Penalaran Kritis, Kreativitas, Kolaborasi, Kemandirian, Kesehatan, atau Komunikasi).",
   },
   {
     id: "atp",
@@ -221,7 +221,7 @@ export const DOC_DEFINITIONS: DocDefinition[] = [
     id: "modul",
     name: "Modul Ajar",
     shortName: "Modul Ajar",
-    guide: "Modul ajar lengkap sesuai model/pendekatan yang dipilih (jika Deep Learning, wajib memuat prinsip Mindful, Meaningful, dan Joyful Learning pada langkah inti): A. Informasi Umum (identitas, kompetensi awal, dimensi profil lulusan, sarana prasarana, target peserta didik, model/pendekatan pembelajaran), B. Komponen Inti (TP, pemahaman bermakna, pertanyaan pemantik, kegiatan pembelajaran per pertemuan dalam tabel Pendahuluan/Inti/Penutup dengan alokasi menit, asesmen, pengayaan dan remedial, refleksi guru dan siswa), C. Lampiran (glosarium, daftar pustaka).",
+    guide: "Modul ajar lengkap mengacu Permendikdasmen No. 13 Tahun 2025 (Pembelajaran Mendalam / Deep Learning): A. Identifikasi & Informasi Umum (identitas, kesiapan/kompetensi awal murid, pilihan relevan dari 8 Dimensi Profil Lulusan: Keimanan & Ketakwaan kepada Tuhan YME, Kewargaan, Penalaran Kritis, Kreativitas, Kolaborasi, Kemandirian, Kesehatan, Komunikasi; sarana prasarana, kemitraan & lingkungan belajar, target peserta didik, model/pendekatan pembelajaran), B. Komponen Inti (TP, pemahaman bermakna, pertanyaan pemantik, kegiatan pembelajaran per pertemuan dalam tabel Pendahuluan/Inti/Penutup lengkap alokasi menit yang mengintegrasikan prinsip Berkesadaran/Mindful, Bermakna/Meaningful, Menggembirakan/Joyful serta pengalaman belajar Memahami → Mengaplikasi → Merefleksi; asesmen awal/formatif/sumatif, pengayaan dan remedial, refleksi guru dan murid), C. Lampiran (glosarium, daftar pustaka).",
   },
   {
     id: "bahan",

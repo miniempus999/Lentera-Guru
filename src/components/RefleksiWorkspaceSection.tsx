@@ -5,6 +5,7 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  FolderArchive,
   HardDrive,
   Loader2,
   NotebookPen,
@@ -26,7 +27,7 @@ import {
   getAllMapelNames,
   subscribeCustomMapels,
 } from "../utils/customMapel";
-import { DriveAuthError, uploadDocumentToDrive } from "../utils/googleDrive";
+import { DriveAuthError, DriveNotReadyError, saveDocumentWithAutoDrive } from "../utils/schoolDrive";
 import {
   type PaperOrientation,
   type PaperSize,
@@ -59,6 +60,7 @@ import {
   saveRefleksiEntries,
 } from "../utils/refleksi";
 import { safeImageDataUrl, sanitizeDocHtml, sanitizeFileName } from "../utils/sanitize";
+import { downloadStructuredZip, ZipEntryItem } from "../utils/zipExport";
 
 export type RefleksiSubView = "tulis" | "arsip";
 
@@ -318,18 +320,30 @@ export const RefleksiWorkspaceSection: React.FC<RefleksiWorkspaceSectionProps> =
   };
 
   const handleSaveSingleDrive = async (entry: RefleksiEntry) => {
-    if (!accessToken) {
-      onNotify("Hubungkan Google Drive terlebih dahulu untuk menyimpan jurnal.", "info");
-      onGoDrive();
-      return;
-    }
     setDriveSaving(true);
     try {
       const html = await buildSingleWord(entry);
       const fname = sanitizeFileName(`Refleksi_${entry.mapel}_${entry.kelas}_${entry.tanggal}`);
-      await uploadDocumentToDrive(accessToken, fname, html);
-      onNotify("Jurnal refleksi tersimpan ke Google Drive pribadi Anda.", "success");
+      const folders = ["Jurnal Refleksi", entry.kelas ? `Kelas ${entry.kelas}` : "Umum"];
+      const saved = await saveDocumentWithAutoDrive({
+        getAuthToken,
+        personalAccessToken: accessToken || "",
+        title: fname,
+        htmlContent: html,
+        folders,
+      });
+      onNotify(
+        saved.source === "school"
+          ? `Jurnal refleksi tersimpan ke Google Drive Sekolah (${saved.folderPath}).`
+          : `Jurnal refleksi tersimpan ke Google Drive pribadi (${saved.folderPath}).`,
+        "success"
+      );
     } catch (err) {
+      if (err instanceof DriveNotReadyError) {
+        onNotify(err.message, "info");
+        onGoDrive();
+        return;
+      }
       if (err instanceof DriveAuthError) {
         onNotify("Sesi Google Drive berakhir. Hubungkan kembali di Drive & Pengaturan.", "info");
         return;
@@ -477,6 +491,54 @@ export const RefleksiWorkspaceSection: React.FC<RefleksiWorkspaceSectionProps> =
       identity.tahun || "2026/2027"
     );
     onNotify("Rekap refleksi Excel (.xlsx) berhasil diunduh.", "success");
+  };
+
+  const handleExportRekapZip = async () => {
+    if (filteredEntries.length === 0) {
+      onNotify("Belum ada catatan refleksi untuk diunduh sebagai ZIP.", "info");
+      return;
+    }
+    try {
+      const semesterLabel = identity.semester || "Ganjil";
+      const taLabel = identity.tahun || "2026/2027";
+      const entries: ZipEntryItem[] = [];
+      for (const entry of filteredEntries) {
+        const html = await buildSingleWord(entry);
+        const folderKelas = entry.kelas ? `Kelas ${entry.kelas}` : "Umum";
+        entries.push({
+          folders: ["Jurnal Refleksi", folderKelas],
+          fileName: `${sanitizeFileName(`Refleksi_${entry.tanggal}_${entry.mapel}`)}.doc`,
+          content: html,
+        });
+      }
+      const rekapHtml = await buildCustomWordDocumentHtml(
+        "REKAP JURNAL REFLEKSI PEMBELAJARAN",
+        `Semester ${semesterLabel} · Tahun Ajaran ${taLabel}`,
+        [],
+        buildRefleksiRekapBodyHtml(filteredEntries, filterSummaryText),
+        identity,
+        images,
+        stampPos,
+        {
+          paperSize: rekapPaperSize,
+          orientation: "landscape",
+          signatureMode: "kepsek_guru",
+          leaderLabel: "Kepala Sekolah",
+        }
+      );
+      entries.push({
+        folders: ["Jurnal Refleksi", "Rekap Semester"],
+        fileName: `${sanitizeFileName(`Rekap_Refleksi_${semesterLabel}_${taLabel}`)}.doc`,
+        content: rekapHtml,
+      });
+      const count = await downloadStructuredZip(
+        `Jurnal_Refleksi_${semesterLabel}_${taLabel}`,
+        entries
+      );
+      onNotify(`Paket ZIP (${count} file dalam folder Jurnal Refleksi) berhasil diunduh.`, "success");
+    } catch {
+      onNotify("Gagal membuat paket ZIP refleksi.", "error");
+    }
   };
 
   const safeLogoKiri = safeImageDataUrl(images.logo_kiri);
@@ -1279,6 +1341,15 @@ export const RefleksiWorkspaceSection: React.FC<RefleksiWorkspaceSectionProps> =
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Word (.doc)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleExportRekapZip()}
+                  title="Unduh semua jurnal refleksi + rekap dalam 1 file ZIP berfolder per kelas"
+                  className="h-8 px-3 rounded-lg bg-panel-alt border border-amber-brand/45 hover:bg-amber-brand/15 text-amber-brand font-semibold text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <FolderArchive className="w-3.5 h-3.5" />
+                  <span>ZIP Folder</span>
                 </button>
                 <button
                   type="button"

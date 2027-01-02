@@ -422,6 +422,7 @@ const ALLOWED_SLIDE_KINDS = new Set<MateriSlideKind>([
   "visual",
   "rangkuman",
   "kuis",
+  "refleksi",
 ]);
 
 function extractJsonBlock(rawText: string): string {
@@ -481,7 +482,7 @@ Struktur Wajib JSON:
   "title": "Judul presentasi kreatif, ceria, dan bikin siswa penasaran",
   "slides": [
     {
-      "kind": "cover | tujuan | materi | contoh | visual | rangkuman | kuis",
+      "kind": "cover | tujuan | materi | contoh | visual | rangkuman | kuis | refleksi",
       "title": "Judul slide memikat & aktif (maks 7 kata, hindari judul kaku seperti 'Materi 1')",
       "bullets": [
         "Poin 1 padat & menarik (8–14 kata, langsung ke inti tanpa bertele-tele)",
@@ -500,18 +501,30 @@ Struktur Wajib JSON:
         "options": ["Pilihan A", "Pilihan B", "Pilihan C", "Pilihan D"],
         "answerIndex": 0,
         "explanation": "Penjelasan singkat 1–2 kalimat yang ramah anak dan membesarkan hati"
+      },
+      "reflection": {
+        "coreTakeaway": "Wajib diisi jika kind === 'refleksi' (1–2 kalimat inti materi hari ini dalam bahasa anak)",
+        "learnablePoints": [
+          "Hal penting 1 yang bisa dipelajari & diingat siswa",
+          "Hal penting 2 yang bisa langsung dipraktikkan di rumah/sekolah"
+        ],
+        "questions": [
+          "Apa hal baru yang paling kamu sukai hari ini?",
+          "Bagian mana yang masih membuatmu penasaran atau bingung?"
+        ],
+        "actionChallenge": "1 aksi sederhana yang bisa dicoba siswa hari ini"
       }
     }
   ]
 }
 
 Aturan Penting Mode Sederhana:
-1. Buat tepat ${totalSlides} slide dengan alur hidup: cover -> tujuan (opsional jika >=6 slide) -> materi inti -> contoh/visual -> rangkuman -> ${quizTarget} slide kuis seru di akhir (answerIndex 0-3, tepat 1 benar).
+1. Buat tepat ${totalSlides} slide dengan alur hidup: cover -> tujuan (opsional jika >=6 slide) -> materi inti -> contoh/visual -> rangkuman -> ${quizTarget} slide kuis seru -> 1 slide terakhir kind "refleksi" (penutup refleksi pembelajaran).
 2. Setiap slide isi berisi HANYA 2–3 poin bullets pendek dan enak dipindai di proyektor (tanpa paragraf panjang, tanpa tanda bintang/markdown).
 3. Judul setiap slide harus terasa seperti cerita/penemuan (contoh: "Kenapa Langit Berubah Warna?", bukan "Pengertian Langit").
 4. Cukup 1 slide memiliki "revealCard" ringan agar siswa aktif menebak dan tertawa bersama.
 5. Untuk slide kind "visual", isi "flowSteps" berisi 3 langkah singkat (dan pilih "sceneLayout" yang pas: "cycle", "timeline", "compare", atau "process"). Untuk slide lain, hilangkan "flowSteps".
-6. Untuk slide selain "kuis", hilangkan properti "quiz".
+6. Untuk slide selain "kuis", hilangkan properti "quiz". Untuk slide selain "refleksi", hilangkan properti "reflection".
 7. Pastikan fakta akurat sesuai Kurikulum Merdeka SD Indonesia.
 8. Narasi guru tidak boleh mengandung simbol markdown seperti **, *, atau #.`
     : `Susun materi ajar interaktif berbentuk slide presentasi kelas SD yang SANGAT MENARIK, VISUAL, LENGKAP, kaya analogi & contoh nyata Indonesia, dan siap langsung diajarkan di proyektor tanpa terasa seperti buku teks kaku.
@@ -531,7 +544,7 @@ Struktur Wajib JSON:
   "title": "Judul presentasi memikat, hangat, dan menggugah rasa ingin tahu siswa SD",
   "slides": [
     {
-      "kind": "cover | tujuan | materi | contoh | visual | rangkuman | kuis",
+      "kind": "cover | tujuan | materi | contoh | visual | rangkuman | kuis | refleksi",
       "title": "Judul slide aktif & menggugah (maks 9 kata, hindari judul kaku)",
       "bullets": [
         "Poin 1: Konsep inti yang dijelaskan dengan bahasa segar & analogi yang akrab bagi anak",
@@ -552,18 +565,32 @@ Struktur Wajib JSON:
         "options": ["Pilihan A", "Pilihan B", "Pilihan C", "Pilihan D"],
         "answerIndex": 0,
         "explanation": "Penjelasan lengkap, ramah, dan mendidik mengapa jawaban tersebut benar serta meluruskan miskonsepsi pilihan lain"
+      },
+      "reflection": {
+        "coreTakeaway": "Wajib diisi jika kind === 'refleksi' (1–2 kalimat rangkuman inti materi hari ini dalam bahasa anak yang hangat)",
+        "learnablePoints": [
+          "Pelajaran penting 1 yang dikuasai siswa dari materi ini",
+          "Pelajaran penting 2 yang berkaitan dengan kehidupan sehari-hari",
+          "Sikap baik atau nilai karakter yang bisa dipetik"
+        ],
+        "questions": [
+          "Apa inti materi hari ini jika dijelaskan dengan bahasamu sendiri?",
+          "Bagian mana yang paling seru, dan bagian mana yang masih ingin kamu tanyakan?",
+          "Bagaimana kamu bisa menerapkan pelajaran ini di rumah atau sekolah?"
+        ],
+        "actionChallenge": "1 tantangan praktik ringan & menyenangkan setelah pulang sekolah"
       }
     }
   ]
 }
 
 Aturan Penting:
-1. Buat tepat ${totalSlides} slide dengan alur bercerita yang utuh: cover (pengait seru + rasa ingin tahu) -> tujuan (apa yang akan dikuasai & manfaat nyatanya) -> 2–5 slide materi inti berurutan dari mudah ke mendalam -> contoh (studi kasus nyata Indonesia yang dekat dengan siswa) -> visual (lab/diagram alur interaktif) -> rangkuman (intisari + tantangan praktik seru di rumah) -> ${quizTarget} slide kuis interaktif di akhir (answerIndex angka 0-3, TEPAT 1 jawaban benar).
+1. Buat tepat ${totalSlides} slide dengan alur bercerita yang utuh: cover (pengait seru + rasa ingin tahu) -> tujuan (apa yang akan dikuasai & manfaat nyatanya) -> 2–4 slide materi inti berurutan dari mudah ke mendalam -> contoh (studi kasus nyata Indonesia yang dekat dengan siswa) -> visual (lab/diagram alur interaktif) -> rangkuman (intisari materi) -> ${quizTarget} slide kuis interaktif (answerIndex angka 0-3, TEPAT 1 jawaban benar) -> 1 slide terakhir kind "refleksi" (refleksi pembelajaran, inti materi, hal yang bisa dipelajari, dan pertanyaan refleksi singkat untuk siswa).
 2. Variasikan sudut pandang tiap slide agar tidak monoton: gunakan analogi, perbandingan, cerita singkat, fakta unik, dan ajakan gerak/diskusi singkat.
 3. Setiap slide "materi", "contoh", dan "rangkuman" berisi 4 poin bullets yang padat-berisi (12–22 kata per poin agar tetap rapi & besar saat tampil di proyektor, tanpa simbol markdown ** atau *).
 4. Wajib sertakan "highlight" kuat pada setiap slide "cover", "tujuan", "materi", "contoh", dan "rangkuman", serta selipkan "revealCard" pada minimal ${totalSlides >= 8 ? 3 : 2} slide agar kelas aktif menebak dan berdiskusi.
 5. Untuk slide kind "visual" (dan boleh juga 1 slide "materi" bertahap), WAJIB isi "flowSteps" berisi 3–5 langkah/tahap lengkap dan pilih "sceneLayout" paling cocok ("cycle" untuk daur/siklus berputar, "timeline" untuk urutan sejarah/tata cara/gerak bertahap, "compare" untuk perbedaan/jenis/klasifikasi, atau "process" untuk alur sebab-akibat). Untuk slide lain, hilangkan "flowSteps".
-6. Untuk slide selain "kuis", kosongkan/hilangkan properti "quiz".
+6. Untuk slide selain "kuis", kosongkan/hilangkan properti "quiz". Untuk slide selain "refleksi", kosongkan/hilangkan properti "reflection".
 7. Semua fakta ilmiah, matematis, agama, Pancasila, budaya, dan istilah harus 100% akurat sesuai Kurikulum Merdeka SD Indonesia.
 8. Narasi guru tidak boleh mengandung simbol markdown seperti **, *, atau #; gunakan tanda baca titik, koma, dan tanda tanya yang rapi agar intonasi suara terdengar tenang dan alami.`.trim();
 
@@ -639,6 +666,53 @@ export function parseMateriJsonResponse(
       }
     }
 
+    let reflection: MateriSlide["reflection"];
+    if (kind === "refleksi" && obj.reflection && typeof obj.reflection === "object") {
+      const rf = obj.reflection as Record<string, unknown>;
+      const coreTakeaway = String(rf.coreTakeaway || highlight || "").trim().slice(0, 420);
+      const learnablePoints = Array.isArray(rf.learnablePoints)
+        ? rf.learnablePoints
+            .map((p) => String(p || "").trim().replace(/^\*+|\*+$/g, ""))
+            .filter(Boolean)
+            .slice(0, 4)
+        : [];
+      const questions = Array.isArray(rf.questions)
+        ? rf.questions
+            .map((q) => String(q || "").trim().replace(/^\*+|\*+$/g, ""))
+            .filter(Boolean)
+            .slice(0, 4)
+        : [];
+      const actionChallenge =
+        typeof rf.actionChallenge === "string" && rf.actionChallenge.trim()
+          ? rf.actionChallenge.trim().slice(0, 280)
+          : undefined;
+
+      if (coreTakeaway || learnablePoints.length > 0 || questions.length > 0) {
+        reflection = {
+          coreTakeaway:
+            coreTakeaway ||
+            `Hari ini kita belajar inti materi ${params.topik} pada pelajaran ${params.mapel}.`,
+          learnablePoints:
+            learnablePoints.length > 0
+              ? learnablePoints
+              : bullets.slice(0, 3).length > 0
+                ? bullets.slice(0, 3)
+                : [
+                    `Memahami konsep dasar ${params.topik} dengan bahasa sendiri.`,
+                    "Menghubungkan pelajaran hari ini dengan kehidupan sehari-hari.",
+                  ],
+          questions:
+            questions.length > 0
+              ? questions
+              : [
+                  "Apa hal baru yang paling kamu sukai dari pelajaran hari ini?",
+                  "Bagian mana yang masih ingin kamu tanyakan atau pelajari lagi?",
+                ],
+          ...(actionChallenge ? { actionChallenge } : {}),
+        };
+      }
+    }
+
     let flowSteps: MateriSlide["flowSteps"];
     if (Array.isArray(obj.flowSteps) && obj.flowSteps.length >= 2) {
       const cleaned = obj.flowSteps
@@ -682,6 +756,7 @@ export function parseMateriJsonResponse(
       ...(highlight ? { highlight } : {}),
       ...(revealCard ? { revealCard } : {}),
       ...(quiz ? { quiz } : {}),
+      ...(reflection ? { reflection } : {}),
       ...(labId ? { labId } : {}),
       ...(sceneLayout ? { sceneLayout } : {}),
       ...(flowSteps ? { flowSteps } : {}),
@@ -692,6 +767,74 @@ export function parseMateriJsonResponse(
   if (recommendedLabId !== "none" && !labAssigned && slides.length > 0) {
     const visualIdx = Math.min(slides.length - 1, Math.max(1, Math.floor(slides.length / 2)));
     slides[visualIdx] = { ...slides[visualIdx], labId: recommendedLabId };
+  }
+
+  // Ensure every generated deck closes with a dedicated Refleksi Pembelajaran slide
+  const hasReflectionSlide = slides.some((s) => s.kind === "refleksi");
+  if (!hasReflectionSlide && slides.length >= 2) {
+    const summarySlide = slides.find((s) => s.kind === "rangkuman");
+    const coreTakeaway =
+      summarySlide?.highlight ||
+      slides.find((s) => s.kind === "materi" && s.highlight)?.highlight ||
+      `Hari ini kita telah mempelajari inti materi ${params.topik} pada mata pelajaran ${params.mapel}.`;
+    const learnablePoints =
+      summarySlide && summarySlide.bullets.length >= 2
+        ? summarySlide.bullets.slice(0, 3)
+        : [
+            `Memahami bagian penting dari ${params.topik} dengan bahasamu sendiri.`,
+            `Mengaitkan pelajaran ${params.mapel} dengan kegiatan nyata di rumah dan sekolah.`,
+            "Berani bertanya jika masih ada hal yang belum jelas.",
+          ];
+    const questions = [
+      `Menurutmu, apa inti materi ${params.topik} hari ini?`,
+      "Hal baru apa yang paling seru atau paling kamu ingat?",
+      "Bagian mana yang masih terasa sulit dan ingin dipelajari lagi?",
+    ];
+    const actionChallenge = `Ceritakan 1 hal yang kamu pelajari tentang ${params.topik} kepada keluarga di rumah hari ini.`;
+
+    slides.push({
+      id: `sl_ref_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      kind: "refleksi",
+      title: "Refleksi Belajar Hari Ini",
+      bullets: learnablePoints,
+      narration: `Sebelum pelajaran selesai, yuk kita renungkan bersama! Inti materi hari ini adalah ${coreTakeaway}. Coba ceritakan, apa hal baru yang paling kamu sukai, dan bagian mana yang masih ingin kamu tanyakan?`,
+      highlight: coreTakeaway,
+      reflection: {
+        coreTakeaway,
+        learnablePoints,
+        questions,
+        actionChallenge,
+      },
+    });
+  } else {
+    // Backfill reflection content if AI marked kind === "refleksi" without reflection object
+    for (let i = 0; i < slides.length; i++) {
+      const s = slides[i];
+      if (s.kind === "refleksi" && !s.reflection) {
+        const coreTakeaway =
+          s.highlight ||
+          `Hari ini kita telah belajar tentang ${params.topik} pada pelajaran ${params.mapel}.`;
+        const learnablePoints =
+          s.bullets.length >= 2
+            ? s.bullets.slice(0, 3)
+            : [
+                `Memahami inti materi ${params.topik}.`,
+                "Menerapkan hal baik dari pelajaran dalam kehidupan sehari-hari.",
+              ];
+        slides[i] = {
+          ...s,
+          reflection: {
+            coreTakeaway,
+            learnablePoints,
+            questions: [
+              "Apa hal baru yang paling kamu sukai hari ini?",
+              "Bagian mana yang masih membingungkan atau ingin diulang?",
+            ],
+            actionChallenge: `Ceritakan inti pelajaran ${params.topik} kepada orang tua di rumah.`,
+          },
+        };
+      }
+    }
   }
 
   return {
@@ -782,6 +925,8 @@ export function getSlideKindLabel(kind: MateriSlideKind): string {
       return "Rangkuman";
     case "kuis":
       return "Kuis Mini";
+    case "refleksi":
+      return "Refleksi";
     default:
       return "Slide";
   }

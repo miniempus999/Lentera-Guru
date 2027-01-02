@@ -6,6 +6,7 @@ import {
   Clock,
   Copy,
   FileText,
+  FolderArchive,
   HardDrive,
   Link as LinkIcon,
   Loader2,
@@ -37,6 +38,7 @@ interface ResultsSectionProps {
   onSaveDraft: () => void;
   onSaveDrive: (all: boolean) => void;
   onExportWord: (all: boolean) => void;
+  onExportZip: () => void;
   onPrintDocs: (all: boolean) => void;
   onCopyCurrentText: () => void;
   onCopyDriveLink: () => void;
@@ -62,6 +64,7 @@ export const ResultsSection: React.FC<ResultsSectionProps> = ({
   onSaveDraft,
   onSaveDrive,
   onExportWord,
+  onExportZip,
   onPrintDocs,
   onCopyCurrentText,
   onCopyDriveLink,
@@ -143,6 +146,17 @@ export const ResultsSection: React.FC<ResultsSectionProps> = ({
           >
             <FileText className="w-3.5 h-3.5" />
             Word (Semua)
+          </button>
+
+          <button
+            type="button"
+            disabled={!orderedDocs.length}
+            onClick={onExportZip}
+            title="Unduh paket ZIP berisi file terpisah di dalam folder rapi (Modul Ajar / Kelas)"
+            className="h-10 px-4 rounded-full bg-panel-alt border border-amber-brand/50 hover:bg-amber-brand/15 text-amber-brand font-bold text-xs inline-flex items-center gap-2 disabled:opacity-45 transition whitespace-nowrap"
+          >
+            <FolderArchive className="w-3.5 h-3.5" />
+            ZIP Folder
           </button>
 
           <button

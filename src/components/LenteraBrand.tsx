@@ -1,17 +1,22 @@
 import React, { useEffect, useState } from "react";
 import { DEFAULT_BRAND_LOGO_URL, safeBrandLogoUrl, useBrandLogo } from "../utils/brandLogo";
 
+const DEFAULT_LENTERA_TAGLINE = "Layanan Edukasi, Terpadu & Refleksi Ajar";
+
 interface LenteraBrandProps {
   size?: "sm" | "md" | "lg";
+  tagline?: string;
   subtitle?: string;
   overrideLogoUrl?: string;
 }
 
 export const LenteraBrand: React.FC<LenteraBrandProps> = ({
   size = "md",
+  tagline,
   subtitle,
   overrideLogoUrl,
 }) => {
+  const resolvedTagline = tagline ?? (size === "lg" ? DEFAULT_LENTERA_TAGLINE : undefined);
   const { logoUrl } = useBrandLogo();
   const activeUrl = safeBrandLogoUrl(overrideLogoUrl || logoUrl);
   const [imgSrc, setImgSrc] = useState(activeUrl);
@@ -26,7 +31,7 @@ export const LenteraBrand: React.FC<LenteraBrandProps> = ({
     size === "sm"
       ? "w-9 h-9 rounded-xl"
       : size === "lg"
-        ? "w-14 h-14 rounded-2xl"
+        ? "w-16 h-16 rounded-2xl"
         : "w-10 h-10 rounded-xl";
 
   const svgCls = size === "sm" ? "w-6 h-6" : size === "lg" ? "w-8 h-8" : "w-7 h-7";
@@ -139,8 +144,19 @@ export const LenteraBrand: React.FC<LenteraBrandProps> = ({
         >
           LENTERA GURU
         </div>
+        {resolvedTagline && (
+          <div className="font-lentera-tagline italic font-semibold text-[15px] sm:text-[16px] leading-snug text-amber-200/90 tracking-[0.015em] mt-1">
+            {resolvedTagline}
+          </div>
+        )}
         {subtitle && (
-          <div className="text-[11px] font-medium text-muted mt-1 tracking-wide truncate">
+          <div
+            className={`font-medium text-muted tracking-wide ${
+              resolvedTagline
+                ? "text-[11px] mt-0.5 leading-snug"
+                : "text-[11px] mt-1 truncate"
+            }`}
+          >
             {subtitle}
           </div>
         )}

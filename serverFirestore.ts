@@ -29,6 +29,7 @@ const STORE_CONFIGS: StoreConfig[] = [
   { fileName: "cbt_settings.json", collectionName: "cbt_settings", getId: (d) => safeDocId(d.ownerKey) },
   { fileName: "cbt_packets.json", collectionName: "cbt_packets", getId: (d) => safeDocId(d.id) },
   { fileName: "cbt_live.json", collectionName: "cbt_live", getId: (d) => safeDocId(d.id) },
+  { fileName: "user_presence.json", collectionName: "user_presence", getId: (d) => safeDocId(d.accountKey) },
 ];
 
 const STORE_BY_FILE = new Map(STORE_CONFIGS.map((c) => [c.fileName, c]));
@@ -272,6 +273,50 @@ export function syncLocalStoreToFirestore(filePath: string, items: unknown[]): v
     });
 
   pendingQueueByFile.set(fileName, nextChain);
+}
+
+export function upsertPresenceDocToFirestore(record: Record<string, unknown>): void {
+  if (!firestoreEnabled) return;
+  const db = getAdminDb();
+  if (!db) return;
+  const id = safeDocId(record.accountKey);
+  if (!id) return;
+  db.collection("user_presence")
+    .doc(id)
+    .set(stripUndefinedDeep(record), { merge: true })
+    .catch((err) => {
+      if (isPermissionDeniedError(err)) {
+        firestoreEnabled = false;
+        logPermissionWarningOnce("write:user_presence");
+      } else {
+        console.warn(
+          "[Firestore Sync] Gagal menyimpan status online:",
+          err instanceof Error ? err.message : String(err)
+        );
+      }
+    });
+}
+
+export async function fetchCollectionFromFirestore(
+  collectionName: string
+): Promise<Record<string, unknown>[] | null> {
+  if (!firestoreEnabled) return null;
+  const db = getAdminDb();
+  if (!db) return null;
+  try {
+    const snap = await db.collection(collectionName).get();
+    const docs: Record<string, unknown>[] = [];
+    snap.forEach((docSnap) => {
+      docs.push(docSnap.data() as Record<string, unknown>);
+    });
+    return docs;
+  } catch (err) {
+    if (isPermissionDeniedError(err)) {
+      firestoreEnabled = false;
+      logPermissionWarningOnce(`read:${collectionName}`);
+    }
+    return null;
+  }
 }
 
 export function isServerFirestoreConnected(): boolean {

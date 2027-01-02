@@ -22,6 +22,8 @@ export const BOOTSTRAP_SUPER_ADMIN_EMAILS = [
   "miniempus00@gmail.com",
   "miniempus@gmail.com",
 ] as const;
+export const SUPER_ADMIN_SCHOOL_ID = "sdn-sukomoro-1";
+export const SUPER_ADMIN_SCHOOL_NAME = "SDN SUKOMORO 1";
 
 export const GOOGLE_AUTH_AUDIENCE_URL = `https://console.cloud.google.com/auth/audience?project=${encodeURIComponent(
   firebaseConfig.projectId
@@ -293,6 +295,8 @@ export async function checkUserAccess(user: User): Promise<AccessCheckResult> {
     return {
       allowed: true,
       role: "superadmin",
+      schoolId: SUPER_ADMIN_SCHOOL_ID,
+      schoolName: SUPER_ADMIN_SCHOOL_NAME,
       displayName: user.displayName || "SuperAdmin",
       provider: "google",
     };

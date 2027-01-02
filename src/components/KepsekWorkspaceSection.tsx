@@ -10,6 +10,7 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  FolderArchive,
   FolderKanban,
   HardDrive,
   Loader2,
@@ -39,9 +40,10 @@ import {
   PaperOrientation,
   PaperSize,
 } from "../utils/export";
-import { DriveAuthError, uploadDocumentToDrive } from "../utils/googleDrive";
+import { DriveAuthError, DriveNotReadyError, saveDocumentWithAutoDrive } from "../utils/schoolDrive";
 import {
   buildKepsekDocPrompt,
+  buildKepsekXlsxArrayBuffer,
   downloadKepsekXlsx,
   getKepsekDefaultOrientation,
   KEPSEK_DOC_CATEGORIES,
@@ -65,6 +67,7 @@ import {
   sanitizeDocHtml,
   sanitizeFileName,
 } from "../utils/sanitize";
+import { downloadStructuredZip, ZipEntryItem } from "../utils/zipExport";
 import {
   fetchSchoolStaffDirectory,
   mapStaffToDatabaseGtkRows,
@@ -436,17 +439,30 @@ export const KepsekWorkspaceSection: React.FC<KepsekWorkspaceSectionProps> = ({
   };
 
   const handleSaveDrive = async (doc: KepsekSavedDoc) => {
-    if (!accessToken) {
-      onNotify("Hubungkan Google Drive terlebih dahulu untuk menyimpan dokumen.", "info");
-      onGoDrive();
-      return;
-    }
     setDriveSaving(true);
     try {
       const html = await buildKepsekWordHtml(doc);
-      await uploadDocumentToDrive(accessToken, sanitizeFileName(doc.title), html);
-      onNotify("Dokumen berhasil disimpan ke Google Drive pribadi Anda.", "success");
+      const tpl = KEPSEK_DOC_TEMPLATES.find((t) => t.id === doc.templateId);
+      const folders = ["Kepala Sekolah", tpl?.category || "Dokumen"];
+      const saved = await saveDocumentWithAutoDrive({
+        getAuthToken,
+        personalAccessToken: accessToken,
+        title: sanitizeFileName(doc.title),
+        htmlContent: html,
+        folders,
+      });
+      onNotify(
+        saved.source === "school"
+          ? `Dokumen tersimpan ke Google Drive Sekolah (${saved.folderPath}).`
+          : `Dokumen tersimpan ke Google Drive pribadi (${saved.folderPath}).`,
+        "success"
+      );
     } catch (err) {
+      if (err instanceof DriveNotReadyError) {
+        onNotify(err.message, "info");
+        onGoDrive();
+        return;
+      }
       if (err instanceof DriveAuthError) {
         onNotify("Sesi Google Drive berakhir. Hubungkan kembali di Drive & Pengaturan.", "info");
         return;
@@ -462,6 +478,54 @@ export const KepsekWorkspaceSection: React.FC<KepsekWorkspaceSectionProps> = ({
     persistDocs(next);
     if (activeDoc?.id === id) setActiveDoc(null);
     onNotify("Dokumen dihapus dari arsip.", "info");
+  };
+
+  const handleDownloadAllDocsZip = async () => {
+    if (savedDocs.length === 0) {
+      onNotify("Belum ada dokumen tersimpan untuk diunduh sebagai ZIP.", "info");
+      return;
+    }
+    try {
+      const entries: ZipEntryItem[] = [];
+      for (const doc of savedDocs) {
+        const tpl = KEPSEK_DOC_TEMPLATES.find((t) => t.id === doc.templateId);
+        const html = await buildKepsekWordHtml(doc);
+        entries.push({
+          folders: ["Kepala Sekolah", tpl?.category || "Dokumen"],
+          fileName: `${sanitizeFileName(doc.title)}.doc`,
+          content: html,
+        });
+      }
+      const zipName = `Arsip_Kepala_Sekolah_${identity.sekolah || "Sekolah"}`;
+      const count = await downloadStructuredZip(zipName, entries);
+      onNotify(`Arsip ZIP (${count} dokumen dalam folder Kepala Sekolah) berhasil diunduh.`, "success");
+    } catch {
+      onNotify("Gagal membuat paket ZIP dokumen Kepala Sekolah.", "error");
+    }
+  };
+
+  const handleDownloadAllExcelZip = async () => {
+    try {
+      const entries: ZipEntryItem[] = KEPSEK_EXCEL_TEMPLATES.map((tpl) => {
+        const rows = excelStore[tpl.id]?.rows ?? tpl.sampleRows;
+        const { buffer, fileName } = buildKepsekXlsxArrayBuffer(
+          tpl,
+          rows,
+          identity.sekolah,
+          identity.kepsek
+        );
+        return {
+          folders: ["Excel Kepala Sekolah", tpl.category],
+          fileName,
+          content: buffer,
+        };
+      });
+      const zipName = `Excel_Kepala_Sekolah_${identity.sekolah || "Sekolah"}`;
+      const count = await downloadStructuredZip(zipName, entries);
+      onNotify(`Paket ZIP (${count} file Excel dalam folder per kategori) berhasil diunduh.`, "success");
+    } catch {
+      onNotify("Gagal membuat paket ZIP Excel.", "error");
+    }
   };
 
   // === 18 Excel Siap Pakai State ===
@@ -1238,26 +1302,37 @@ export const KepsekWorkspaceSection: React.FC<KepsekWorkspaceSectionProps> = ({
       {/* ==================== TAB 2: 18 EXCEL SIAP PAKAI ==================== */}
       {subView === "excel" && (
         <div className="space-y-5">
-          <div className="flex items-center gap-5 border-b border-line overflow-x-auto">
-            {EXCEL_CATEGORIES.map((cat) => {
-              const active = excelCategory === cat;
-              const activeCls =
-                cat === "Semua"
-                  ? "border-emerald-400 text-white"
-                  : (EXCEL_CATEGORY_THEMES[cat] || DEFAULT_THEME).underline;
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setExcelCategory(cat)}
-                  className={`pb-2.5 -mb-px border-b-2 text-xs font-semibold whitespace-nowrap shrink-0 transition ${
-                    active ? activeCls : "border-transparent text-muted hover:text-ink"
-                  }`}
-                >
-                  {cat}
-                </button>
-              );
-            })}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-1">
+            <div className="flex items-center gap-5 overflow-x-auto">
+              {EXCEL_CATEGORIES.map((cat) => {
+                const active = excelCategory === cat;
+                const activeCls =
+                  cat === "Semua"
+                    ? "border-emerald-400 text-white"
+                    : (EXCEL_CATEGORY_THEMES[cat] || DEFAULT_THEME).underline;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setExcelCategory(cat)}
+                    className={`pb-2.5 -mb-px border-b-2 text-xs font-semibold whitespace-nowrap shrink-0 transition ${
+                      active ? activeCls : "border-transparent text-muted hover:text-ink"
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleDownloadAllExcelZip()}
+              title="Unduh seluruh 18 template Excel dalam 1 file ZIP berfolder rapi"
+              className="h-8 px-3 mb-1.5 rounded-lg bg-panel-alt border border-amber-brand/45 hover:bg-amber-brand/15 text-amber-brand text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
+            >
+              <FolderArchive className="w-3.5 h-3.5" />
+              <span>Unduh 18 Excel (ZIP)</span>
+            </button>
           </div>
 
           <div className="grid grid-cols-1 xl:grid-cols-[310px_minmax(0,1fr)] gap-5 items-start">
@@ -1490,7 +1565,22 @@ export const KepsekWorkspaceSection: React.FC<KepsekWorkspaceSectionProps> = ({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-panel border border-line rounded-2xl px-4 py-3">
+                <div className="text-xs text-muted">
+                  Tersimpan <strong className="text-white">{savedDocs.length}</strong> dokumen di arsip perangkat ini.
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadAllDocsZip()}
+                  title="Unduh semua dokumen arsip dalam 1 file ZIP berfolder per kategori"
+                  className="h-8 px-3.5 rounded-lg bg-panel-alt border border-amber-brand/45 hover:bg-amber-brand/15 text-amber-brand text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap"
+                >
+                  <FolderArchive className="w-3.5 h-3.5" />
+                  <span>Unduh Semua (ZIP)</span>
+                </button>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {savedDocs.map((doc) => (
                 <article
                   key={doc.id}
@@ -1566,6 +1656,7 @@ export const KepsekWorkspaceSection: React.FC<KepsekWorkspaceSectionProps> = ({
                 </article>
               ))}
             </div>
+            </>
           )}
         </section>
       )}

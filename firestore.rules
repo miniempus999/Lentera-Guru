@@ -108,6 +108,19 @@ service cloud.firestore {
         );
     }
 
+    function isAuthorizedStaffUser() {
+      return isPasswordUser()
+        && authEmail().matches('^[a-z0-9][a-z0-9._\\-]{2,39}@guru\\.lentera\\.local$')
+        && isValidUsernameId(authEmail().split('@')[0])
+        && exists(/databases/$(database)/documents/staff_accounts/$(authEmail().split('@')[0]))
+        && get(/databases/$(database)/documents/staff_accounts/$(authEmail().split('@')[0])).data.authUid == request.auth.uid
+        && get(/databases/$(database)/documents/staff_accounts/$(authEmail().split('@')[0])).data.active == true;
+    }
+
+    function isAuthorizedMember() {
+      return isAuthorizedUser() || isAuthorizedStaffUser();
+    }
+
     // --- Validation Blueprints (safe for both create and update) ---
     function isValidAllowedUser(data) {
       return data.keys().hasAll(['email', 'nama', 'role', 'active', 'createdAt', 'updatedAt', 'createdBy'])
@@ -181,6 +194,115 @@ service cloud.firestore {
         && data.createdBy is string
         && data.createdBy.size() >= 1
         && data.createdBy.size() <= 128;
+    }
+
+    function isValidPjokVideoNarration(data) {
+      return data.keys().hasAll([
+          'videoKey',
+          'cabor',
+          'title',
+          'fileName',
+          'source',
+          'segments',
+          'quiz',
+          'createdAt',
+          'updatedAt',
+          'createdBy',
+          'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'videoKey',
+          'cabor',
+          'title',
+          'fileName',
+          'source',
+          'segments',
+          'quiz',
+          'createdAt',
+          'updatedAt',
+          'createdBy',
+          'updatedBy'
+        ])
+        && isValidId(data.videoKey)
+        && data.cabor is string
+        && data.cabor.size() >= 2
+        && data.cabor.size() <= 40
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 180
+        && data.fileName is string
+        && data.fileName.size() <= 180
+        && data.source in ['ai', 'manual']
+        && data.segments is list
+        && data.segments.size() >= 2
+        && data.segments.size() <= 5
+        && data.segments[0] is map
+        && data.quiz is list
+        && data.quiz.size() <= 3
+        && (data.quiz.size() == 0 || data.quiz[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.createdBy is string
+        && data.createdBy.size() >= 1
+        && data.createdBy.size() <= 128
+        && data.updatedBy is string
+        && data.updatedBy.size() >= 1
+        && data.updatedBy.size() <= 128;
+    }
+
+    function isValidSharedMediaAudio(data) {
+      return data.keys().hasAll([
+          'audioKey',
+          'kind',
+          'title',
+          'voice',
+          'text',
+          'mimeType',
+          'durationSec',
+          'audioBase64',
+          'createdAt',
+          'updatedAt',
+          'createdBy',
+          'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'audioKey',
+          'kind',
+          'title',
+          'voice',
+          'text',
+          'mimeType',
+          'durationSec',
+          'audioBase64',
+          'createdAt',
+          'updatedAt',
+          'createdBy',
+          'updatedBy'
+        ])
+        && isValidId(data.audioKey)
+        && data.kind in ['video', 'glb']
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 180
+        && data.voice in ['Puck', 'Charon', 'Fenrir', 'Kore', 'Zephyr']
+        && data.text is string
+        && data.text.size() >= 1
+        && data.text.size() <= 2400
+        && data.mimeType == 'audio/mpeg'
+        && data.durationSec is number
+        && data.durationSec >= 0
+        && data.durationSec <= 300
+        && data.audioBase64 is string
+        && data.audioBase64.size() >= 100
+        && data.audioBase64.size() <= 800000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.createdBy is string
+        && data.createdBy.size() >= 1
+        && data.createdBy.size() <= 128
+        && data.updatedBy is string
+        && data.updatedBy.size() >= 1
+        && data.updatedBy.size() <= 128;
     }
 
     // --- Allowed Users (SuperAdmin manages all; Admin Sekolah manages 'kepsek' & 'guru' in their own schoolId) ---
@@ -395,6 +517,83 @@ service cloud.firestore {
             && existing().schoolId == mySchoolId()
           )
         );
+    }
+
+    // --- Shared PJOK Video Narrations & SD Quizzes (non-PII, synced across all active accounts) ---
+    match /pjok_video_narrations/{videoKey} {
+      allow get: if isValidId(videoKey) && isAuthorizedMember();
+
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidId(videoKey)
+        && isValidPjokVideoNarration(incoming())
+        && incoming().videoKey == videoKey
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAuthorizedMember();
+
+      allow update: if isSignedIn()
+        && isValidId(videoKey)
+        && isValidPjokVideoNarration(incoming())
+        && incoming().videoKey == existing().videoKey
+        && incoming().cabor == existing().cabor
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'fileName',
+          'source',
+          'segments',
+          'quiz',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && isAuthorizedMember();
+
+      allow delete: if isSuperAdmin() && isValidId(videoKey);
+    }
+
+    // --- Shared Permanent MP3 Audio Narration (SuperAdmin creates/updates/deletes; active members read) ---
+    match /shared_media_audio/{audioKey} {
+      allow get: if isValidId(audioKey) && isAuthorizedMember();
+
+      allow list: if false;
+
+      allow create: if isSuperAdmin()
+        && isValidId(audioKey)
+        && isValidSharedMediaAudio(incoming())
+        && incoming().audioKey == audioKey
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSuperAdmin()
+        && isValidId(audioKey)
+        && isValidSharedMediaAudio(incoming())
+        && incoming().audioKey == existing().audioKey
+        && incoming().kind == existing().kind
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'voice',
+          'text',
+          'mimeType',
+          'durationSec',
+          'audioBase64',
+          'updatedAt',
+          'updatedBy'
+        ]);
+
+      allow delete: if isSuperAdmin() && isValidId(audioKey);
     }
   }
 }

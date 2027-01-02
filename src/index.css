@@ -355,6 +355,10 @@
   font-family: "Bricolage Grotesque", "Manrope", system-ui, sans-serif;
 }
 
+.font-lentera-tagline {
+  font-family: "Cormorant Garamond", Georgia, serif;
+}
+
 .arabic-text {
   font-family: "Amiri", "Noto Naskh Arabic", "Traditional Arabic", "Scheherazade New", serif;
   direction: rtl;

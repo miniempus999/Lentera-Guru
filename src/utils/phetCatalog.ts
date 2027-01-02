@@ -93,6 +93,16 @@ export const PHET_SIM_CATALOG: PhetSimMeta[] = [
     embedUrl: "https://phet.colorado.edu/sims/html/natural-selection/latest/natural-selection_in.html",
     keywords: ["adaptasi", "lingkungan", "bertahan hidup", "habitat", "populasi"],
   },
+  {
+    id: "gravity_orbits",
+    title: "Gravitasi & Orbit Tata Surya",
+    mapel: "IPAS",
+    kelasRange: "Kelas 5–6",
+    kelasList: [5, 6],
+    description: "Simulasi orbit Bumi, Bulan, dan Matahari untuk memahami gerak planet dan tata surya.",
+    embedUrl: "https://phet.colorado.edu/sims/html/gravity-and-orbits/latest/gravity-and-orbits_in.html",
+    keywords: ["tata surya", "planet", "bumi", "matahari", "bulan", "orbit", "gravitasi", "rotasi", "revolusi"],
+  },
 ];
 
 export function isAllowedSimEmbedUrl(raw: string | undefined): string {

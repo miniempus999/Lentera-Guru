@@ -54,6 +54,7 @@ const SLIDE_KINDS: MateriSlideKind[] = [
   "visual",
   "rangkuman",
   "kuis",
+  "refleksi",
 ];
 
 export const MateriEditorSection: React.FC<MateriEditorSectionProps> = ({
@@ -308,6 +309,20 @@ export const MateriEditorSection: React.FC<MateriEditorSectionProps> = ({
                         explanation: "Jelaskan mengapa jawaban ini benar.",
                       };
                     }
+                    if (nextKind === "refleksi" && !slide.reflection) {
+                      patch.reflection = {
+                        coreTakeaway: `Hari ini kita belajar inti materi ${pkg.params.topik}.`,
+                        learnablePoints: [
+                          "Memahami konsep utama dengan bahasa sendiri.",
+                          "Mengaitkan pelajaran dengan kehidupan sehari-hari.",
+                        ],
+                        questions: [
+                          "Apa hal baru yang paling kamu sukai hari ini?",
+                          "Bagian mana yang masih ingin kamu tanyakan?",
+                        ],
+                        actionChallenge: "Ceritakan 1 hal yang kamu pelajari hari ini kepada keluarga di rumah.",
+                      };
+                    }
                     updateSlide(safeIdx, patch);
                   }}
                   className="w-full h-10 px-3 rounded-xl bg-panel-alt border border-line text-xs text-ink focus:outline-none focus:border-amber-brand"
@@ -500,6 +515,91 @@ export const MateriEditorSection: React.FC<MateriEditorSectionProps> = ({
                   placeholder="Pembahasan singkat setelah siswa menjawab..."
                   className="w-full h-9 px-3 rounded-xl bg-panel-alt border border-line text-xs text-ink placeholder:text-muted focus:outline-none focus:border-amber-brand"
                 />
+              </div>
+            )}
+
+            {/* Reflection Editor when kind === 'refleksi' */}
+            {slide.kind === "refleksi" && slide.reflection && (
+              <div className="rounded-2xl bg-rose-500/8 border border-rose-400/30 p-4 space-y-3">
+                <div className="text-xs font-bold text-rose-200">
+                  Isi Refleksi Pembelajaran
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-semibold text-muted block">
+                    Inti Materi Hari Ini
+                  </label>
+                  <input
+                    type="text"
+                    value={slide.reflection.coreTakeaway}
+                    onChange={(e) =>
+                      updateSlide(safeIdx, {
+                        reflection: { ...slide.reflection!, coreTakeaway: e.target.value },
+                      })
+                    }
+                    placeholder="Ringkas inti materi dalam 1–2 kalimat ramah anak..."
+                    className="w-full h-10 px-3 rounded-xl bg-panel-alt border border-line text-xs text-white focus:outline-none focus:border-rose-400"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-muted block">
+                      Yang Bisa Dipelajari (1 baris = 1 poin)
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={slide.reflection.learnablePoints.join("\n")}
+                      onChange={(e) =>
+                        updateSlide(safeIdx, {
+                          reflection: {
+                            ...slide.reflection!,
+                            learnablePoints: e.target.value
+                              .split("\n")
+                              .map((l) => l.trim())
+                              .filter(Boolean),
+                          },
+                        })
+                      }
+                      className="w-full p-2.5 rounded-xl bg-panel-alt border border-line text-xs text-ink focus:outline-none focus:border-rose-400 resize-y"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-muted block">
+                      Pertanyaan Refleksi Singkat (1 baris = 1 soal)
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={slide.reflection.questions.join("\n")}
+                      onChange={(e) =>
+                        updateSlide(safeIdx, {
+                          reflection: {
+                            ...slide.reflection!,
+                            questions: e.target.value
+                              .split("\n")
+                              .map((l) => l.trim())
+                              .filter(Boolean),
+                          },
+                        })
+                      }
+                      className="w-full p-2.5 rounded-xl bg-panel-alt border border-line text-xs text-ink focus:outline-none focus:border-rose-400 resize-y"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-semibold text-muted block">
+                    Aksi Kecil di Rumah (opsional)
+                  </label>
+                  <input
+                    type="text"
+                    value={slide.reflection.actionChallenge || ""}
+                    onChange={(e) =>
+                      updateSlide(safeIdx, {
+                        reflection: { ...slide.reflection!, actionChallenge: e.target.value },
+                      })
+                    }
+                    placeholder="Contoh: Ceritakan kembali materi hari ini kepada orang tua..."
+                    className="w-full h-9 px-3 rounded-xl bg-panel-alt border border-line text-xs text-ink placeholder:text-muted focus:outline-none focus:border-rose-400"
+                  />
+                </div>
               </div>
             )}
           </div>
@@ -840,7 +940,22 @@ export const MateriEditorSection: React.FC<MateriEditorSectionProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const valid = isAllowedSimEmbedUrl(simUrlInput);
+                      const trimmed = simUrlInput.trim();
+                      if (!trimmed) {
+                        if (slide.simUrl) {
+                          onNotify(
+                            `Simulasi "${slide.simTitle || "PhET"}" sudah terpasang pada slide ini.`,
+                            "success"
+                          );
+                          return;
+                        }
+                        onNotify(
+                          "Pilih simulasi siap pakai dari daftar di atas, atau tempel link HTTPS resmi PhET / GeoGebra / Wordwall.",
+                          "info"
+                        );
+                        return;
+                      }
+                      const valid = isAllowedSimEmbedUrl(trimmed);
                       if (!valid) {
                         onNotify("Gunakan link HTTPS resmi dari phet.colorado.edu, geogebra.org, atau wordwall.net.", "error");
                         return;
@@ -849,22 +964,28 @@ export const MateriEditorSection: React.FC<MateriEditorSectionProps> = ({
                       setSimUrlInput("");
                       onNotify("Simulasi interaktif berhasil dipasang.", "success");
                     }}
-                    className="h-8 px-2.5 rounded-lg bg-emerald-500 text-obsidian text-[11px] font-bold shrink-0"
+                    className="h-8 px-2.5 rounded-lg bg-emerald-500 text-obsidian text-[11px] font-bold shrink-0 cursor-pointer"
                   >
                     Pasang
                   </button>
                 </div>
-                {slide.simUrl && (
+                {slide.simUrl ? (
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-emerald-200 truncate">{slide.simTitle || slide.simUrl}</span>
+                    <span className="text-emerald-200 truncate">
+                      Terpasang: {slide.simTitle || slide.simUrl}
+                    </span>
                     <button
                       type="button"
                       onClick={() => updateSlide(safeIdx, { simUrl: undefined, simTitle: undefined })}
-                      className="font-semibold text-rose-300 hover:underline shrink-0 ml-2"
+                      className="font-semibold text-rose-300 hover:underline shrink-0 ml-2 cursor-pointer"
                     >
                       Hapus
                     </button>
                   </div>
+                ) : (
+                  <p className="text-[11px] text-muted">
+                    Pilih dari daftar untuk pasang otomatis, atau tempel link manual lalu klik Pasang.
+                  </p>
                 )}
               </div>
               )}

@@ -210,6 +210,173 @@
         "updatedAt",
         "createdBy"
       ]
+    },
+    "PjokVideoNarration": {
+      "title": "PjokVideoNarration",
+      "description": "Narasi bertahap dan kuis pemahaman SD hasil AI untuk video PJOK yang dibagikan ke seluruh akun guru dan admin aktif lintas sekolah (tanpa PII).",
+      "type": "object",
+      "properties": {
+        "videoKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Kunci deterministik video dari cabang olahraga dan nama file (sama dengan ID dokumen)."
+        },
+        "cabor": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "description": "Kode cabang olahraga PJOK."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180,
+          "description": "Judul video PJOK."
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 180,
+          "description": "Nama file video."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["ai", "manual"],
+          "description": "Sumber naskah narasi dan kuis."
+        },
+        "segments": {
+          "type": "array",
+          "description": "Daftar 2-5 segmen narasi bertahap (id, label, text, startPct, endPct)."
+        },
+        "quiz": {
+          "type": "array",
+          "description": "Daftar 0-3 pertanyaan kuis SD pilihan ganda A/B/C."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu server saat narasi pertama kali disimpan (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu server saat narasi terakhir diperbarui."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID Firebase pembuat pertama (immutable)."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID Firebase pembaru terakhir."
+        }
+      },
+      "required": [
+        "videoKey",
+        "cabor",
+        "title",
+        "fileName",
+        "source",
+        "segments",
+        "quiz",
+        "createdAt",
+        "updatedAt",
+        "createdBy",
+        "updatedBy"
+      ]
+    },
+    "SharedMediaAudio": {
+      "title": "SharedMediaAudio",
+      "description": "Audio MP3 narasi permanen buatan SuperAdmin untuk video PJOK dan model 3D .glb agar seluruh sekolah langsung memutar tanpa delay dan tanpa kuota TTS.",
+      "type": "object",
+      "properties": {
+        "audioKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Kunci deterministik media audio (sama dengan ID dokumen)."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["video", "glb"],
+          "description": "Jenis media sumber narasi."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180,
+          "description": "Judul video atau model 3D."
+        },
+        "voice": {
+          "type": "string",
+          "enum": ["Puck", "Charon", "Fenrir", "Kore", "Zephyr"],
+          "description": "Karakter suara TTS Gemini yang digunakan."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2400,
+          "description": "Naskah persis yang dibacakan agar sinkron dengan materi."
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["audio/mpeg"],
+          "description": "Format file audio MP3 terkompresi."
+        },
+        "durationSec": {
+          "type": "number",
+          "description": "Durasi audio MP3 dalam detik."
+        },
+        "audioBase64": {
+          "type": "string",
+          "minLength": 100,
+          "maxLength": 800000,
+          "description": "Byte MP3 terkompresi (base64, maks ~600 KB biner)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu server saat audio pertama kali disimpan (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu server saat audio terakhir diperbarui."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID Firebase SuperAdmin pembuat audio (immutable)."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID Firebase SuperAdmin pembaru terakhir."
+        }
+      },
+      "required": [
+        "audioKey",
+        "kind",
+        "title",
+        "voice",
+        "text",
+        "mimeType",
+        "durationSec",
+        "audioBase64",
+        "createdAt",
+        "updatedAt",
+        "createdBy",
+        "updatedBy"
+      ]
     }
   },
   "firestore": {
@@ -228,6 +395,14 @@
     "/staff_accounts/{username}": {
       "schema": { "$ref": "#/entities/StaffAccount" },
       "description": "Akun username/password permanen guru, kepala sekolah, dan admin sekolah yang dikelola SuperAdmin atau Admin Sekolah."
+    },
+    "/pjok_video_narrations/{videoKey}": {
+      "schema": { "$ref": "#/entities/PjokVideoNarration" },
+      "description": "Narasi bertahap dan kuis pemahaman SD untuk video PJOK yang dapat dibaca dan diperbarui oleh seluruh akun guru/admin/kepsek/superadmin aktif."
+    },
+    "/shared_media_audio/{audioKey}": {
+      "schema": { "$ref": "#/entities/SharedMediaAudio" },
+      "description": "Audio MP3 narasi permanen khusus buatan SuperAdmin yang dapat dibaca oleh seluruh anggota aktif lintas sekolah."
     }
   }
 }

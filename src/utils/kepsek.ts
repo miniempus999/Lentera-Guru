@@ -90,8 +90,8 @@ export const KEPSEK_DOC_TEMPLATES: KepsekDocTemplate[] = [
     title: "Kurikulum Satuan Pendidikan (KSP)",
     category: "Kurikulum & Kinerja",
     unitHint: "sekolah",
-    summary: "Kerangka kurikulum operasional sekolah mencakup karakteristik, pengorganisasian pembelajaran, dan asesmen.",
-    guide: "Susun draf Kurikulum Satuan Pendidikan (KSP) Kurikulum Merdeka meliputi: Analisis Karakteristik Satuan Pendidikan, Visi-Misi-Tujuan, Pengorganisasian Pembelajaran (Intrakurikuler, Kokurikuler/P5, Ekstrakurikuler dalam tabel alokasi JP), Perencanaan Pembelajaran & Asesmen, serta Pendampingan, Evaluasi & Pengembangan Profesional.",
+    summary: "Kerangka kurikulum operasional sekolah sesuai Permendikdasmen No. 13 Tahun 2025 mencakup karakteristik, pengorganisasian pembelajaran, dan asesmen.",
+    guide: "Susun draf Kurikulum Satuan Pendidikan (KSP) terbaru sesuai Permendikdasmen No. 13 Tahun 2025 meliputi: Analisis Karakteristik Satuan Pendidikan, Visi-Misi-Tujuan selaras 8 Dimensi Profil Lulusan (Keimanan & Ketakwaan kepada Tuhan YME, Kewargaan, Penalaran Kritis, Kreativitas, Kolaborasi, Kemandirian, Kesehatan, Komunikasi), Pengorganisasian Pembelajaran (Intrakurikuler, Kokurikuler fleksibel lintas disiplin ilmu penguatan 8 Dimensi Profil Lulusan, Ekstrakurikuler dalam tabel alokasi JP), Perencanaan Pembelajaran & Asesmen berbasis Pembelajaran Mendalam (Berkesadaran, Bermakna, Menggembirakan dengan tahapan Memahami → Mengaplikasi → Merefleksi), serta Pendampingan, Evaluasi & Pengembangan Profesional.",
   },
   {
     id: "kom",
@@ -99,8 +99,8 @@ export const KEPSEK_DOC_TEMPLATES: KepsekDocTemplate[] = [
     title: "Kurikulum Operasional Madrasah (KOM)",
     category: "Kurikulum & Kinerja",
     unitHint: "madrasah",
-    summary: "Dokumen kurikulum madrasah terintegrasi nilai keislaman, moderasi beragama, dan P5RA.",
-    guide: "Susun draf Kurikulum Operasional Madrasah (KOM) meliputi: Karakteristik Madrasah, Visi-Misi-Tujuan Madrasah, Pengorganisasian Pembelajaran (PAI, Bahasa Arab, Umum, Kokurikuler P5RA, Ekstrakurikuler), Pengaturan Beban Belajar tabel, Asesmen, serta Kalender Pendidikan Ringkas.",
+    summary: "Dokumen kurikulum madrasah terintegrasi nilai keislaman, moderasi beragama, kokurikuler lintas disiplin, dan 8 Dimensi Profil Lulusan.",
+    guide: "Susun draf Kurikulum Operasional Madrasah (KOM) terbaru meliputi: Karakteristik Madrasah, Visi-Misi-Tujuan Madrasah, Pengorganisasian Pembelajaran (PAI, Bahasa Arab, Umum, Kokurikuler fleksibel lintas disiplin terintegrasi nilai keislaman/moderasi beragama dan 8 Dimensi Profil Lulusan, Ekstrakurikuler), Pengaturan Beban Belajar tabel, Perencanaan Pembelajaran Mendalam & Asesmen, serta Kalender Pendidikan Ringkas.",
   },
   {
     id: "pkks",
@@ -338,6 +338,7 @@ ATURAN FORMAT WAJIB:
 - Setiap tabel WAJIB memiliki <thead><tr><th>...</th></tr></thead> dan <tbody> dengan isi lengkap dan seimbang (jangan terpotong, jangan menyisakan baris kosong atau ellipsis "...").
 - Jangan membuat KOP surat atau blok tanda tangan di akhir karena aplikasi menambahkannya secara otomatis dari data sekolah.
 - Gunakan Bahasa Indonesia formal sesuai tata naskah dinas pendidikan Indonesia (EYD V).
+- Untuk dokumen kurikulum, perencanaan, dan supervisi, mengaculah pada regulasi terbaru Permendikdasmen No. 13 Tahun 2025 (gunakan istilah 'KSP', 'SPMB', '8 Dimensi Profil Lulusan', 'Pembelajaran Mendalam / Deep Learning', dan 'Kokurikuler lintas disiplin'; hindari istilah lama seperti 'PPDB', 'KOSP', atau 'P5').
 - Jangan gunakan placeholder kosong yang malas; isi contoh realistis yang mudah disesuaikan oleh sekolah.`;
 
   const prompt = `Susun dokumen berikut:
@@ -462,7 +463,7 @@ export const KEPSEK_EXCEL_TEMPLATES: KepsekExcelTemplate[] = [
     summary: "Catatan kunjungan dinas, pengawas pembina, komite, atau orang tua.",
     columns: ["No", "Tanggal", "Nama Tamu", "Instansi / Alamat", "Keperluan", "Diterima Oleh", "Pesan / Saran", "Paraf"],
     sampleRows: [
-      ["1", "10/09/2026", "Drs. H. Sudirman", "Pengawas SD", "Monitoring KSP", "Kepala Sekolah", "Lengkapi jadwal P5", ""],
+      ["1", "10/09/2026", "Drs. H. Sudirman", "Pengawas SD", "Monitoring KSP", "Kepala Sekolah", "Lengkapi jadwal kokurikuler & KSP", ""],
     ],
   },
   {
@@ -600,12 +601,12 @@ export function saveKepsekExcelStore(store: KepsekExcelStore): void {
   }
 }
 
-export function downloadKepsekXlsx(
+function buildKepsekWorkbook(
   template: KepsekExcelTemplate,
   rows: string[][],
   schoolName?: string,
   leaderName?: string
-): void {
+): { wb: XLSX.WorkBook; fileName: string } {
   const safeSchool = (schoolName || "SATUAN PENDIDIKAN").toUpperCase();
   const sheetData: string[][] = [
     [template.title.toUpperCase()],
@@ -623,5 +624,26 @@ export function downloadKepsekXlsx(
   const sheetName = template.title.replace(/[:\\/?*\[\]]/g, " ").slice(0, 30) || "Data";
   XLSX.utils.book_append_sheet(wb, ws, sheetName);
   const fileName = `${template.id}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+  return { wb, fileName };
+}
+
+export function buildKepsekXlsxArrayBuffer(
+  template: KepsekExcelTemplate,
+  rows: string[][],
+  schoolName?: string,
+  leaderName?: string
+): { buffer: ArrayBuffer; fileName: string } {
+  const { wb, fileName } = buildKepsekWorkbook(template, rows, schoolName, leaderName);
+  const buffer = XLSX.write(wb, { bookType: "xlsx", type: "array" }) as ArrayBuffer;
+  return { buffer, fileName };
+}
+
+export function downloadKepsekXlsx(
+  template: KepsekExcelTemplate,
+  rows: string[][],
+  schoolName?: string,
+  leaderName?: string
+): void {
+  const { wb, fileName } = buildKepsekWorkbook(template, rows, schoolName, leaderName);
   XLSX.writeFile(wb, fileName);
 }

@@ -31,7 +31,7 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import { MateriAvatarStyle } from "../../types";
+import { MateriAvatarStyle, UserRole } from "../../types";
 import { getAllMapelNames, subscribeCustomMapels } from "../../utils/customMapel";
 import { CustomModelRecord, formatBytes } from "../../utils/customModels";
 import {
@@ -41,7 +41,15 @@ import {
   matchIndonesianPart,
   translateFallbackPartLabel,
 } from "../../utils/glbGlossary";
+import {
+  fetchSharedMediaAudio,
+  generateAndSaveSharedMediaAudio,
+  makeGlbAudioKey,
+  normalizeSharedNarrationText,
+  type SharedMediaAudioRecord,
+} from "../../utils/sharedMediaAudio";
 import { isPjokMapelText } from "../../utils/teacherAvatars";
+import { getSelectedTtsVoice } from "../../utils/ttsVoices";
 import { FloatingTeacherPresenter } from "../FloatingTeacherPresenter";
 
 interface GlbModelViewerProps {
@@ -49,6 +57,7 @@ interface GlbModelViewerProps {
   compact?: boolean;
   /** Place the Indonesian explanation & step-by-step panel beside the 3D viewport on desktop */
   sidePanel?: boolean;
+  userRole?: UserRole;
   getAuthToken?: () => Promise<string | null>;
   onModelUpdated?: (updated: CustomModelRecord) => void;
   onNotify?: (msg: string, tone?: "success" | "error" | "info") => void;
@@ -272,10 +281,12 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
   model,
   compact = false,
   sidePanel = false,
+  userRole,
   getAuthToken,
   onModelUpdated,
   onNotify,
 }) => {
+  const isSuperAdmin = userRole === "superadmin";
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadPct, setLoadPct] = useState<number | null>(null);
@@ -332,6 +343,8 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
 
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isLoadingAudio, setIsLoadingAudio] = useState(false);
+  const [cloudGlbAudio, setCloudGlbAudio] = useState<SharedMediaAudioRecord | null>(null);
+  const [isSavingMp3, setIsSavingMp3] = useState(false);
   const [voiceStyle, setVoiceStyle] = useState<MateriAvatarStyle>(() =>
     isPjokMapelText(model.mapel) ? "guru_pjok" : "bu_guru"
   );
@@ -1277,6 +1290,37 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
     : -1;
   const activePart = activePartIdx >= 0 ? detectedParts[activePartIdx] : null;
   const activePartNumber = activePartIdx >= 0 ? activePartIdx + 1 : null;
+  const currentPartKey = activePart ? activePart.key : "overview";
+  const glbAudioKey = makeGlbAudioKey(model.id, currentPartKey);
+  const currentNarrationText = normalizeSharedNarrationText(
+    activePart
+      ? `Bagian ${activePartNumber}. ${activePart.label}. ${activePart.summary} ${
+          activePart.funFact ? `Tahukah kamu? ${activePart.funFact}` : ""
+        }`
+      : `${model.title}. ${model.description} ${
+          model.funFact ? `Tahukah kamu? ${model.funFact}` : ""
+        }`
+  );
+  const cloudGlbAudioMatches = Boolean(
+    cloudGlbAudio &&
+      cloudGlbAudio.audioKey === glbAudioKey &&
+      currentNarrationText.length > 0 &&
+      cloudGlbAudio.text === currentNarrationText
+  );
+
+  useEffect(() => {
+    setCloudGlbAudio(null);
+    if (!getAuthToken || !glbAudioKey) return;
+    let cancelled = false;
+    void fetchSharedMediaAudio(glbAudioKey, getAuthToken).then((record) => {
+      if (!cancelled && record) {
+        setCloudGlbAudio(record);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [glbAudioKey, getAuthToken]);
 
   const openPartsEditor = (sourceParts?: ModelPartInfo[], highlightKey?: string) => {
     const base = sourceParts ?? detectedParts;
@@ -1693,23 +1737,38 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
       stopSpeech();
       return;
     }
-    const clean = text.replace(/[*#_`~]+/g, "").replace(/\s+/g, " ").trim();
+    const clean = normalizeSharedNarrationText(text);
     if (!clean) return;
 
     stopSpeech();
     setShowFloatingGuru(true);
     const sessionId = ttsSessionRef.current;
-    const cacheKey = `${voiceStyle}:${clean}`;
+
+    // 1. Instant zero-delay playback from permanent SuperAdmin MP3 when text matches verbatim
+    if (cloudGlbAudio && cloudGlbAudio.audioKey === glbAudioKey && cloudGlbAudio.text === clean) {
+      playBlobAudio(cloudGlbAudio.blobUrl, sessionId);
+      return;
+    }
+
+    const selectedVoice = getSelectedTtsVoice(voiceStyle);
+    const cacheKey = `${voiceStyle}:${selectedVoice}:${clean}`;
     const cachedUrl = audioCacheRef.current.get(cacheKey);
     if (cachedUrl) {
       playBlobAudio(cachedUrl, sessionId);
       return;
     }
 
-    // Use natural Indonesian neural teacher voice via /api/tts when available
+    // Use natural Indonesian neural teacher voice via shared MP3 or /api/tts when available
     if (getAuthToken) {
       setIsLoadingAudio(true);
       try {
+        const sharedRecord = await fetchSharedMediaAudio(glbAudioKey, getAuthToken);
+        if (ttsSessionRef.current !== sessionId) return;
+        if (sharedRecord && sharedRecord.text === clean) {
+          setCloudGlbAudio(sharedRecord);
+          playBlobAudio(sharedRecord.blobUrl, sessionId);
+          return;
+        }
         const token = await getAuthToken();
         if (ttsSessionRef.current !== sessionId) return;
         const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -1720,7 +1779,11 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
         const res = await fetch("/api/tts", {
           method: "POST",
           headers,
-          body: JSON.stringify({ text: clean.slice(0, 2400), avatarStyle: voiceStyle }),
+          body: JSON.stringify({
+            text: clean.slice(0, 2400),
+            avatarStyle: voiceStyle,
+            voice: selectedVoice,
+          }),
           signal: controller.signal,
         });
         abortTtsRef.current = null;
@@ -2393,6 +2456,72 @@ export const GlbModelViewer: React.FC<GlbModelViewerProps> = ({
                 )}
                 <span>{aiBusy ? "Menyusun..." : "Penjelasan AI (ID)"}</span>
               </button>
+
+              {isSuperAdmin && (
+                <button
+                  type="button"
+                  disabled={isSavingMp3 || !currentNarrationText}
+                  onClick={async () => {
+                    if (!getAuthToken || isSavingMp3 || !currentNarrationText) return;
+                    setIsSavingMp3(true);
+                    try {
+                      const { savedToCloud, audio } = await generateAndSaveSharedMediaAudio(
+                        {
+                          audioKey: glbAudioKey,
+                          kind: "glb",
+                          title: activePart ? `${model.title} - ${activePart.label}` : model.title,
+                          text: currentNarrationText,
+                          voice: getSelectedTtsVoice(voiceStyle),
+                        },
+                        getAuthToken
+                      );
+                      setCloudGlbAudio(audio);
+                      onNotify?.(
+                        savedToCloud
+                          ? `MP3 permanen "${activePart ? activePart.label : model.title}" tersimpan! Semua sekolah langsung memutar tanpa delay.`
+                          : "MP3 siap di sesi ini, tetapi gagal disimpan ke penyimpanan bersama.",
+                        savedToCloud ? "success" : "info"
+                      );
+                    } catch (err) {
+                      onNotify?.(
+                        err instanceof Error ? err.message : "Gagal menyimpan audio MP3 permanen.",
+                        "error"
+                      );
+                    } finally {
+                      setIsSavingMp3(false);
+                    }
+                  }}
+                  className={`h-8 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60 transition border whitespace-nowrap shrink-0 ${
+                    cloudGlbAudioMatches
+                      ? "bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/55 text-emerald-200"
+                      : "bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/55 text-amber-200"
+                  }`}
+                  title={
+                    cloudGlbAudioMatches
+                      ? "Perbarui audio MP3 permanen untuk tampilan/bagian 3D ini"
+                      : "Buat & simpan audio MP3 permanen dari penjelasan 3D ini agar semua sekolah langsung memutar tanpa delay"
+                  }
+                >
+                  {isSavingMp3 ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {isSavingMp3
+                      ? "Menyimpan MP3..."
+                      : cloudGlbAudioMatches
+                        ? "Perbarui MP3"
+                        : "Simpan MP3"}
+                  </span>
+                </button>
+              )}
+
+              {cloudGlbAudioMatches && (
+                <span className="text-[11px] font-medium text-emerald-300/90 whitespace-nowrap">
+                  MP3 Permanen Siap
+                </span>
+              )}
             </div>
           )}
         </div>
